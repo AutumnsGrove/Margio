@@ -49,7 +49,8 @@ explicitly instead.
 Force-push and deletion blocked, linear history, required checks on push, secret scanning and push
 protection on, Dependabot on, default workflow permissions read, no self-hosted runner, no
 `pull_request_target`. Pull requests are the preferred route; she pushes to `main` occasionally.
-Merge commits or rebase, **never squash** — squash merging is turned off on the repository.
+**Never squash** — squash merging is turned off on the repository, and with required linear
+history that leaves rebase as the only PR merge method.
 
 ## Public-repo rules that apply to every run
 
