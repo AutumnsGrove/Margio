@@ -71,3 +71,79 @@ README port map and `homelab/docs/margio.md`. Next free becomes 8902.
 
 Settled 2026-12-18 (from the pitch). `~/Margio/data/vault` is the truth; SQLite is an index plus version and
 sync history. Files changed on disk outside the app are picked up by a watcher and attributed to `fs`.
+
+## D9 — Identity lock: `Tailscale-User-Login` on everything except `/healthz`
+
+Settled 2026-12-18 (Q&A round 2). Every route except `/healthz` refuses a request whose `Tailscale-User-Login`
+header is missing or is not her tailnet identity — the header `tailscale serve` injects. Host + Origin guards
+stay as the floor beneath it, and `/healthz` is the single exemption so Meridian and the post-boot check can
+poll it (the loopback probe is allowed by the Host allowlist). Warbler, Harbor and Glimmer already run this
+lock; notes are the most personal data on the box.
+
+## D10 — Vault layout: folders allowed, Obsidian-compatible
+
+Settled 2026-12-18 (Q&A round 2). Notes may live in folders, nested freely; new notes land at the vault root
+by default. `[[Note]]` resolves by filename regardless of path and rewrites on move; the sidebar shows the
+folder tree; graph clustering can use folders. An Obsidian vault drops in as-is. Costs accepted: a move is a
+real sync event (`kind: move`), and filename collisions need a rule written with the schema.
+
+## D11 — Import: AutumnsGarden, test folder first, markdown-only first
+
+Settled 2026-12-18 (Q&A round 2). The vault to import is `~/AutumnsGarden` (2,110 notes, 2.6 GB, Journal
+1.7 G, `thumbnails/` 376 M cache, Archive/Notes/Bookmarks/Certifications; 1,011 notes with wikilinks, 383
+with `![[embeds]]`, no canvases). The importer runs against **a small test folder first**, like AmberSync's
+test vault, before touching the real vault. Then AutumnsGarden is imported **markdown-only first**: folders
+and frontmatter verbatim, `.obsidian/` config and `thumbnails/` never imported, dataview blocks left as code
+fences. Attachments come in a second pass (D12 capability exists from day one; the import pass is split).
+
+## D12 — Attachments: images from day one, PDFs later
+
+Settled 2026-12-18 (Q&A round 2). Paste/drop an image → a content-addressed blob in `vault/attachments/`,
+riding the same sync cursor as notes, shown inline. Screenshots are the thing she would miss first, so the
+blob table and sync path are designed in from the start. PDFs are a later slice (viewer, thumbnails).
+
+## D13 — AI slice, first feature: ask your notes
+
+Settled 2026-12-18 (Q&A round 2), **deliberately open-ended** ("this one is open ended on purpose"). First
+feature is RAG Q&A that cites `[[notes]]`: embeddings computed locally with the box's Ollama
+(`nomic-embed-text`), generation via OpenRouter following the house `decide` contract. No fixed model or
+feature contract yet; provider boundaries go in the service doc before the first call.
+
+## D14 — Integrations: an ingest API, not raw file drops
+
+Settled 2026-12-18 (Q&A round 2). Other services send docs through `POST /api/ingest` with a per-service
+token and structured JSON (title, body, metadata) → one canonical note per service/doc, created through the
+same single-writer path as everything else. The pitch names Sepia, pixelsort-go, Harbor and Outpost; which
+gets wired first is settled when that slice is scheduled.
+
+## D15 — Desktop app: a real local-folder replica; toolkit open (not Tauri)
+
+Settled 2026-12-18 (Q&A round 2). When the desktop app lands (after the PWA) it owns a real folder of `.md`
+files on the Mac, Obsidian-like, and syncs through the same sync client; the server vault stays canonical.
+**She does not like the vibe of Tauri** ("we can explore our options later for this one") — the toolkit is
+open and revisited when that slice is scheduled. The sync client is written as a plain DOM-free TS module
+from day one so any shell can reuse it.
+
+## D16 — Phone default: quick capture, appending to today's note
+
+Settled 2026-12-18 (Q&A round 2), **deliberately open-ended** as a gesture to design: "this is our chance to
+make a really nice gesture to ingest stuff into." The starting point is a **composer sheet**: type, send, and
+the text lands at the end of today's daily note (under a timestamp) and the sheet closes back to where you
+were; a desktop shortcut opens the same sheet. Daily notes default to `Journal/YYYY` to match the existing
+vault (a working default, revisit if the layout changes). Share-target and voice-first capture are named
+candidates for a later, nicer gesture.
+
+## D17 — Visual and interaction direction
+
+Settled 2026-12-18 (Q&A rounds 2–3).
+
+- **Writing-first layout, panes on demand**: the note is a centered column; a slim rail opens the note list
+  as a slide-over; backlinks live in a footer strip or slide-over, never a permanent right pane.
+- **Dark only, estate palette**: warm near-black field (`#15120f`), warm ink, amber accent (`#d9a066`); one
+  theme done well.
+- **Editor modes: Live Preview + Reading mode** — two modes on the same document; no raw-source mode and no
+  split preview in v1.
+- **Markdown extras kept working**: task lists `- [ ]` (interactive checkboxes), frontmatter YAML (read and
+  edit), highlights `==text==` and callouts `> [!note]`, embeds `![[Note]]` / `![[image.png]]`, math
+  (`$...$` / `$$...$$`) and syntax highlighting in code fences, and **Mermaid** diagrams rendered from fenced
+  code blocks (she called it "pela, pele" — the thing is Mermaid; not made by Obsidian, open source).

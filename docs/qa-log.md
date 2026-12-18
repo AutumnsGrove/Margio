@@ -52,3 +52,66 @@ conflict action against the authoritative base.
 
 See `PLAN.md` "Open questions (Q&A round 2)": identity lock, vault layout (flat vs folders), importing an
 existing vault, attachments, AI first feature, integrations, desktop app shape, phone capture default.
+
+## Round 2 — 2026-12-18 — import, integrations, desktop, capture, taste
+
+**Q: Which vault? (three `.obsidian` folders found on disk)**
+> AutumnsGarden. Note: "a test folder first like ambersync"
+
+(`~/AutumnsGarden`: 2,110 `.md`, 2.6 GB; Journal 1.7 G, thumbnails/ 376 M, Archive 170 M; 1,011 notes with
+wikilinks, 383 with `![[embeds]]`, no canvases; dataview / Raindrop highlights / quickadd / daily notes in
+Journal/2026. AmberSync Test Vault on Desktop has 1 note.) → D11.
+
+**Q: Import scope?**
+> "Markdown only first, attachments later" → D11 (no `thumbnails/`, no `.obsidian/`).
+
+**Q: How should other services get their docs into the vault?** (files / ingest API / mirror / later)
+> "An ingest API: POST /api/ingest" → D14.
+
+**Q: Desktop app shape?**
+> "A real local-folder replica, like Obsidian". Note: "i dont like the vibe of tauri. we can explore our
+> options later for this one" → D15.
+
+**Q: Phone default?**
+> "Quick capture box, appends to today's note". Note: "this is alos open ended - im not quite SURE YET but
+> this is our chance tpo make a really nice gesture to ingest stuff into" → D16.
+
+## Round 3 — 2026-12-18 — identity, layout, attachments, AI, and the taste calls
+
+(Questions 1–5 of round 2 of the Q&A tool; listed here in the order asked.)
+
+**Q: Identity lock?** (Tailscale-User-Login on everything except /healthz / on /api only / Host+Origin only)
+> "Tailnet identity on everything except /healthz" → D9.
+
+**Q: Vault layout?** (folders Obsidian-compatible / flat Bear-like / fixed app folders)
+> "Folders allowed, Obsidian-compatible" → D10.
+
+**Q: Attachments?** (images day one / text-only / images + PDFs)
+> "Images from day one; PDFs later" → D12.
+
+**Q: AI slice first feature?**
+> "Ask your notes — Q&A that cites [[notes]]". Note: "and this one is open ended on purpose" → D13.
+
+**Q: Desktop layout?** (three panes / writing-first panes on demand / two panes + drawers)
+> "Writing-first, panes on demand" → D17.
+
+**Q: Theme?** (dark only estate / warm paper light / both follow system)
+> "Dark only, estate palette" → D17.
+
+**Q: Markdown extras?** (multi-select)
+> Task lists, Frontmatter properties (YAML), Highlights + callouts, Embeds, Math + syntax highlighting —
+> and: "we can bring in pela, pele, i think is what its called.... its a damn.... mermaid chart rendered
+> made by the team at obsidian but its open source" → D17. (The thing is **Mermaid**, the open-source
+> diagram-from-text renderer that Obsidian itself supports; not made by Obsidian.)
+
+**Q: Editor modes?** (Live Preview + Reading / + source / live only / + split preview)
+> "Live Preview + Reading mode" → D17.
+
+**Q: Quick capture gesture?** (composer sheet / share target / voice-first / sheet + share)
+> "A composer sheet: type, send, it's in today's note" → D16; the gesture stays open-ended.
+
+## Remaining, deliberately open
+
+See `PLAN.md` "Remaining questions (deliberately open)": capture gesture beyond the composer sheet, desktop
+toolkit (not Tauri), ingest order among the four services, daily-note folder default, attachments second-pass
+sizing.

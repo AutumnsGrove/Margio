@@ -13,7 +13,7 @@ Go binary with an embedded SvelteKit PWA.
   [`docs/CI.md`](docs/CI.md)
 - **Dependencies:** [`STACK.md`](STACK.md)
 
-Status: planning + stage-0 skeleton (2026-12-18). Not deployed. Port **8901** is reserved in the homelab.
+Status: planning complete through Q&A rounds 1–3 + stage-0 skeleton (2026-12-18). Not deployed. Port **8901** is reserved in the homelab (PR #21 merged).
 
 ## How to run it
 
