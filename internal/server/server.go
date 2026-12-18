@@ -1,27 +1,36 @@
-// Package server holds Margio's HTTP surface: the health endpoint now, the vault API and the embedded
-// shell later. It never touches a note, a database or a clock in a health response (docs/STANDARDS.md).
+// Package server holds Margio's HTTP surface: the health endpoint and the embedded shell now, the vault API
+// and the sync engine later. A health response never touches a note, a database or a clock
+// (docs/STANDARDS.md).
 package server
 
 import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io/fs"
 	"log/slog"
 	"net/http"
+	"path"
+	"strings"
 	"time"
 )
 
-// Server is the HTTP service: the route table and the build string it reports on /healthz.
+// Server is the HTTP service: the route table, the build string it reports on /healthz, and the embedded
+// frontend it serves at /.
 type Server struct {
 	version string
 	log     *slog.Logger
+	static  fs.FS
 	mux     *http.ServeMux
 }
 
-// New builds the route table for a given build version. log must be non-nil.
-func New(version string, log *slog.Logger) *Server {
-	s := &Server{version: version, log: log, mux: http.NewServeMux()}
+// New builds the route table for a given build version. log must be non-nil. static is the built frontend
+// (webui.Dist in the real binary); nil or an FS with no index.html means the shell was never built, and /
+// answers 404 until `make web` fills it.
+func New(version string, log *slog.Logger, static fs.FS) *Server {
+	s := &Server{version: version, log: log, static: static, mux: http.NewServeMux()}
 	s.mux.HandleFunc("GET /healthz", s.handleHealthz)
+	s.mux.Handle("GET /", s.staticHandler())
 	return s
 }
 
@@ -46,6 +55,29 @@ func (s *Server) handleHealthz(w http.ResponseWriter, _ *http.Request) {
 		return
 	}
 	_, _ = w.Write(append(body, '\n'))
+}
+
+// staticHandler serves the embedded frontend. A path that is not a file is a client-side route, so it gets
+// the shell (index.html); a checkout before the first web build has no shell and answers 404.
+func (s *Server) staticHandler() http.Handler {
+	if s.static == nil {
+		return http.NotFoundHandler()
+	}
+	files := http.FileServerFS(s.static)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		name := strings.TrimPrefix(path.Clean(r.URL.Path), "/")
+		if name != "" {
+			if info, err := fs.Stat(s.static, name); err == nil && !info.IsDir() {
+				files.ServeHTTP(w, r)
+				return
+			}
+		}
+		if _, err := fs.Stat(s.static, "index.html"); err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		http.ServeFileFS(w, r, s.static, "index.html")
+	})
 }
 
 // Run serves on addr until ctx is cancelled, then shuts down gracefully. It returns nil after a clean

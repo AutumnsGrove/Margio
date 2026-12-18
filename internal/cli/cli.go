@@ -11,6 +11,7 @@ import (
 
 	"github.com/AutumnsGrove/margio/internal/server"
 	"github.com/AutumnsGrove/margio/internal/version"
+	"github.com/AutumnsGrove/margio/internal/webui"
 )
 
 // DefaultAddr is loopback only on purpose: tailscale serve is the only way in (docs/STANDARDS.md).
@@ -59,7 +60,7 @@ func runServe(ctx context.Context, args []string, stderr io.Writer) int {
 	}
 
 	log := slog.New(slog.NewTextHandler(stderr, nil))
-	if err := server.New(version.Version, log).Run(ctx, *addr); err != nil {
+	if err := server.New(version.Version, log, webui.Dist()).Run(ctx, *addr); err != nil {
 		fmt.Fprintf(stderr, "margio: serve: %v\n", err)
 		return 1
 	}

@@ -7,7 +7,7 @@ configuration project — is deliberately left out.
 
 The name is a blend of **Folio** (a leaf of a book) and **Margins** (where the notes go), settled 2026-12-18.
 
-**Status:** planning + stage-0 skeleton (2026-12-18). No feature code yet. This file is the source of truth
+**Status:** planning + stage-0 skeleton (2026-12-18). No feature code yet; S0 landed. This file is the source of truth
 for **what** and **why**; if another doc disagrees, this one wins and the other doc is wrong.
 
 ## What it is for
@@ -186,7 +186,7 @@ polish, and the UI exists first as the thinnest thing that can write a note.
 
 | # | Slice | Status |
 |---|---|---|
-| S0 | Skeleton and rules: repo, docs, Go module, `/healthz`, Makefile, SvelteKit placeholder | **in progress** (2026-12-18) |
+| S0 | Skeleton and rules: repo, docs, Go module, `/healthz`, Makefile, SvelteKit placeholder | **done 2026-12-18** — `make check` green, `/healthz` two fields, `/` serves the embedded shell. GitHub remote + `pi-review.json` arrive with the remote |
 | S1 | A way in: compose, Dockerfile, install, Host/Origin + identity lock, `/` serves the shell | not started |
 | X1 | **Sync spike** (timeboxed): server version log + two fake clients, offline edits, conflict, lost response, crash mid-sync | not started |
 | S3 | Data layer: vault dir, SQLite schema + migrations, FTS5 check, fs watcher, `snapshot`, `doctor` | not started |

@@ -18,3 +18,4 @@ internal/webui/dist/*
 
 # local dev data
 /data/
+web/build/

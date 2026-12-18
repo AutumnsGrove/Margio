@@ -1,0 +1,44 @@
+/* Tokens first, then the shell's reset. Plain CSS custom properties, no framework (docs/STANDARDS.md). */
+:root {
+  color-scheme: dark;
+  --bg: #15120f;
+  --ink: #ece5da;
+  --ink-dim: #a99e8f;
+  --rule: #2c2620;
+  --accent: #d9a066;
+
+  --font-ui: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-prose: ui-serif, Georgia, 'Iowan Old Style', serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+}
+
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font: 16px / 1.55 var(--font-ui);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+a {
+  color: var(--accent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
