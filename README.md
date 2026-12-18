@@ -1,0 +1,33 @@
+# Margio
+
+A personal markdown notebook with only the good parts: live-preview writing, wikilinks and backlinks, tags,
+full-text search, daily notes, and a force-directed graph — offline-first, with its own sync engine, as one
+Go binary with an embedded SvelteKit PWA.
+
+- **What and why:** [`PLAN.md`](PLAN.md) (source of truth)
+- **Settled calls:** [`docs/DECISIONS.md`](docs/DECISIONS.md)
+- **The survey behind the design:** [`docs/RESEARCH.md`](docs/RESEARCH.md)
+- **Q&A log:** [`docs/qa-log.md`](docs/qa-log.md)
+- **Rules for agents:** [`CLAUDE.md`](CLAUDE.md) (constraints) and [`AGENTS.md`](AGENTS.md) (workflow)
+- **Standards, testing, CI:** [`docs/STANDARDS.md`](docs/STANDARDS.md), [`docs/TESTING.md`](docs/TESTING.md),
+  [`docs/CI.md`](docs/CI.md)
+- **Dependencies:** [`STACK.md`](STACK.md)
+
+Status: planning + stage-0 skeleton (2026-12-18). Not deployed. Port **8901** is reserved in the homelab.
+
+## How to run it
+
+Nothing to run yet beyond the skeleton:
+
+```bash
+make check        # fmt, vet, lint, tests, guard — the only command to remember
+```
+
+## Layout
+
+```
+cmd/margio/          thin entry point (serve, version)
+internal/            all logic: server, (later) vault, store, sync, cli
+web/                 SvelteKit PWA, built into internal/webui/dist and embedded
+docs/                research, decisions, qa log, standards, testing, CI
+```
