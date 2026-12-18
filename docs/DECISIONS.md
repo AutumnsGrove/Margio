@@ -173,3 +173,17 @@ rationale is replaced by this entry and by the corrected paragraph in `docs/CI.m
 risk: `@main` is owner-only, a bot-authored pull request receives no repository secrets, and the App
 installation token minted for the review is narrowed to `contents: read`. Revisit triggers are unchanged,
 and a narrower exposure needs an explicit secret mapping in the generator (a pi-extensions change).
+
+## D20 — Supersede D19's bot-PR sentence: bot PRs from a same-repo branch do get the secrets
+
+Settled 2026-12-18, again from pi-review reading the docs back. D19 listed "a bot-authored pull request
+receives no repository secrets" as a risk bound. That is only true for runs GitHub withholds secrets from on
+its own (a `GITHUB_TOKEN`-triggered run, and Dependabot PRs). The generated caller's `pull_request` condition
+checks just `draft == false` and `head.repo.full_name == github.repository`, and the settings leave
+`triggers.skipBots` false, so a bot's PR from a same-repo branch does run with `secrets: inherit`; the
+`user.type != 'Bot'` guard sits only on the `issue_comment` trigger. D18's decision still stands and D19's
+other corrections hold; the risk bound in `docs/CI.md` and this entry is now the enforced list: owner-only
+`@main`, fork PRs excluded by the head-repo check, issue-comment triggers excluding bots, and the review's
+installation token narrowed to `contents: read` — with a bot-authored PR explicitly **not** one of them until
+`skipBots` is turned on. Bounds about GitHub's own behavior are worth checking against the condition before
+they are written down.

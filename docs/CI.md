@@ -30,11 +30,16 @@ at `@main` with `secrets: inherit`, which is a deliberate exception to the pin-b
 about what that exposes: `inherit` hands **every** repository secret to whatever that ref contains today —
 the provider key and the App's id and private key — because the generator has no explicit secret mapping.
 The reusable workflow is the reviewer itself, and the point of the exception is that a fix there reaches
-every installed repository without a commit here. What bounds the risk is that `@main` is pushable only
-from the owner's account, that a bot-authored pull request is handed no repository secrets at all, and
-that the installation token minted for the review carries `contents: read` — the job token is not read-only,
-though: `contents: read` plus `pull-requests: write` and `issues: write` is what lets it post the review and
-comment. `pi.version` (left unset) decides which pi CLI the job installs. Every *other* action in this
+every installed repository without a commit here. What actually bounds the risk: `@main` is pushable only
+from the owner's account; the `pull_request` condition requires a non-draft PR whose head is a branch in
+this repository, so fork PRs never reach the job; `issue_comment` triggers accept only
+OWNER/MEMBER/COLLABORATOR comments, never a bot's; and the installation token minted for the review
+carries `contents: read`. The job token is not read-only, though: `contents: read` plus
+`pull-requests: write` and `issues: write` is what lets it post the review and comment. Do not count on
+bot-authored PRs being safe — the `pull_request` condition has no author check and the settings leave
+`triggers.skipBots` false, so a bot's PR from a same-repo branch does reach the job with every secret
+(only a GitHub-token- or Dependabot-triggered run has secrets withheld by GitHub itself); turn `skipBots`
+on if that ever stops being theoretical. `pi.version` (left unset) decides which pi CLI the job installs. Every *other* action in this
 repository is pinned by full commit SHA. If the reviewer is ever pointed at untrusted fork code, or the
 App gains any push permission, this exception goes and the generator pins a release and maps secrets
 explicitly instead.
