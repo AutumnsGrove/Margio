@@ -147,3 +147,16 @@ Settled 2026-12-18 (Q&A rounds 2–3).
   edit), highlights `==text==` and callouts `> [!note]`, embeds `![[Note]]` / `![[image.png]]`, math
   (`$...$` / `$$...$$`) and syntax highlighting in code fences, and **Mermaid** diagrams rendered from fenced
   code blocks (she called it "pela, pele" — the thing is Mermaid; not made by Obsidian, open source).
+
+## D18 — pi-review caller runs from `@main`, a documented exception to pin-by-SHA
+
+Settled 2026-12-18 while onboarding the reviewer. The generated `.github/workflows/pi-review.yml` calls
+`AutumnsGrove/pi-extensions/.github/workflows/pi-review-reusable.yml@main` with `secrets: inherit`, which
+pi-review's own first review flagged against the pin-by-full-SHA rule in `docs/CI.md`. Chose to keep `@main`
+and write the exception down (in `docs/CI.md` under Jobs) rather than hand-pinning a SHA: the workflow is
+generated and `REUSABLE_REF` is hardcoded in the generator, so a hand edit is reverted on the next
+`/pi-review install`/`settings` save, and the shared-job design exists so one fix in pi-extensions reaches
+every repository. Risk is bounded by `@main` being owner-only, the caller declaring which secrets the job
+may use, and the review token staying `contents: read`. Every other action stays pinned by SHA. If the
+reviewer is ever pointed at untrusted fork code or the repo leaves the estate, drop the exception and pin a
+release SHA in the generator (a pi-extensions change, not one made from here).

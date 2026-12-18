@@ -21,9 +21,17 @@ One `ci.yml` on push to `main` and every PR, path-filtered, `concurrency` cancel
 | `deps` | `dependency-review-action` (advisory unless PRs are required) |
 | `codeql` | Go and TypeScript, weekly too |
 
-`.github/pi-review.json` is copied from `pixelsort-go/.github/pi-review.json` unchanged except
-`paths.exclude` if needed, and the workflow is generated from the JSON. Do not push while `pi-review` is
-reading.
+`.github/pi-review.json` is written by `/pi-review install` with the current schema defaults (the same
+shape `pixelsort-go` started from; `paths.exclude` is the only per-repo knob today), and the workflow is
+rendered from the JSON — edit the settings file, never the YAML. Do not push while `pi-review` is reading.
+
+The rendered caller runs the job from `AutumnsGrove/pi-extensions/.github/workflows/pi-review-reusable.yml`
+at `@main` with `secrets: inherit`, which is a deliberate exception to the pin-by-SHA rule below. The
+reusable workflow is the reviewer itself, and the point of the exception is that a fix there reaches every
+installed repository without a commit here; `@main` is reachable only from the owner's account, the caller
+declares exactly which secrets the job may see, and `pi.version` (left unset) decides which pi CLI the job
+installs. Every *other* action in this repository is pinned by full commit SHA. If the reviewer ever runs
+untrusted code on a shared fork, this exception goes and the generator pins a release instead.
 
 ## Repository settings (from Sepia's REPO-SETTINGS.md)
 
@@ -37,6 +45,6 @@ protection on, Dependabot on, default workflow permissions read, no self-hosted 
   ("Synthetic note 1: the quick brown fox…").
 - No secrets in the repo or in CI output; `gitleaks` on the diff is the backstop.
 - No test or CI step reaches a live model provider or the internet beyond module/package downloads.
-- Action versions pinned by full commit SHA; Docker base images pinned by digest and kept fresh by
-  Dependabot.
+- Action versions pinned by full commit SHA (the one exception is the pi-review caller, documented under
+  Jobs); Docker base images pinned by digest and kept fresh by Dependabot.
 - `:latest` is moved **after** the Trivy scan passes, so the watcher cannot resolve an unscanned digest.
