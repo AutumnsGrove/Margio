@@ -7,10 +7,11 @@ configuration project — is deliberately left out.
 
 The name is a blend of **Folio** (a leaf of a book) and **Margins** (where the notes go), settled 2026-12-18.
 
-**Status:** planning complete through Q&A rounds 1–3 (2026-12-18) + stage-0 skeleton landed. No feature code
-yet. This file is the source of truth for **what** and **why**; if another doc disagrees, this one wins and
-the other doc is wrong. Settled calls are numbered in `docs/DECISIONS.md` (D1–D17); her own words are in
-`docs/qa-log.md`.
+**Status:** planning complete through Q&A rounds 1–3 + the build brief (2026-12-18); stage-0 skeleton
+landed. No feature code yet. This file is the source of truth for **what** and **why**; if another doc
+disagrees, this one wins and the other doc is wrong. Settled calls are numbered in `docs/DECISIONS.md`
+(D1–D17), her own words are in `docs/qa-log.md`, and the build brief — invariants, concrete data model,
+HTTP API, limits, gates and per-slice acceptance criteria — is `docs/BUILD.md`.
 
 ## What it is for
 
@@ -73,7 +74,7 @@ publishing platform.
 
 ```
 SvelteKit PWA (static, embedded)         Go binary on Le Potato            ~/Margio/data/
-  CodeMirror 6 live preview  ◄──►  net/http API + WebSocket  ◄──►  vault/*.md  (the truth)
+  CodeMirror 6 live preview  ◄──►  net/http API (pull, not sockets)  ◄──►  vault/*.md  (the truth)
   local replica: IndexedDB             sync engine                  vault/attachments/  (blobs)
   outbox queue                         vault index, FTS5            margio.db  (SQLite: index,
   service worker shell                 fs watcher                               versions, sync log)
@@ -230,7 +231,7 @@ polish, and the UI exists first as the thinnest thing that can write a note.
 | # | Slice | Status |
 |---|---|---|
 | S0 | Skeleton and rules: repo, docs, Go module, `/healthz`, Makefile, SvelteKit placeholder | **done 2026-12-18** — `make check` green, `/healthz` two fields, `/` serves the embedded shell. Public GitHub remote created; `pi-review.json` and CI workflows to come |
-| S1 | A way in: compose, Dockerfile, install, Host/Origin + `Tailscale-User-Login` identity lock (D9), `/` serves the shell | not started |
+| S1 | A way in: compose, Dockerfile, install, Host/Origin + `Tailscale-User-Login` identity lock (D9), `margio healthcheck`, `ci.yml`, `/` serves the shell | not started |
 | X1 | **Sync spike** (timeboxed): server version log + two fake clients, offline edits, conflict, lost response, crash mid-sync | not started |
 | S3 | Data layer: vault dir (folders), `attachments/` blobs, SQLite schema + migrations, FTS5 check, fs watcher, `snapshot`, `doctor`, `margio import` CLI shape | not started |
 | S3b | Import: test folder first, then AutumnsGarden markdown-only pass; attachments second pass (D11) | not started |
@@ -246,7 +247,9 @@ polish, and the UI exists first as the thinnest thing that can write a note.
 | S13 | Desktop app: real local-folder replica over the same sync client; toolkit open (not Tauri) | later |
 | R | Release `v1.0.0` | not started |
 
-Each slice lands as a branch and a PR with docs in the same commit. Keep commits small and conventional.
+Each slice's acceptance criteria, tests, limits, API shapes and the gates that stop a session live in
+`docs/BUILD.md` §8 (the status column above is mirrored there in prose). Each slice lands as a branch and a PR
+with docs in the same commit. Keep commits small and conventional.
 
 ## Remaining questions (deliberately open)
 

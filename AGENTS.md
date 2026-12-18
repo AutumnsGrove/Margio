@@ -9,7 +9,9 @@ The hard constraints live in `CLAUDE.md`; if the two files disagree, `CLAUDE.md`
 3. `docs/qa-log.md` — what Autumn actually said, in her words.
 4. `CLAUDE.md` — the rules that do not bend.
 5. `docs/RESEARCH.md` — the survey behind the architecture (why D2/D3/D4 look like they do).
-6. `docs/STANDARDS.md`, `docs/TESTING.md`, `docs/CI.md`, `STACK.md` — code, tests, CI, dependencies.
+6. `docs/BUILD.md` — the build brief: invariants, concrete data model and HTTP API, limits, gates, and the
+   acceptance criteria for each slice.
+7. `docs/STANDARDS.md`, `docs/TESTING.md`, `docs/CI.md`, `STACK.md` — code, tests, CI, dependencies.
 
 ## Commands
 

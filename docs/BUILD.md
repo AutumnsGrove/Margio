@@ -1,0 +1,498 @@
+# Margio — build brief
+
+The standing brief for the build: the invariants, the concrete data model, the HTTP API, the limits, the
+gates that stop a session, and what "done" means for each slice. `PLAN.md` says **what** and **why**;
+`docs/DECISIONS.md` holds the settled calls (D1–D17); this file says **how the build runs** and is updated as
+slices land. If this file and `PLAN.md` disagree, stop and fix the wrong one.
+
+Written 2026-12-18, after Q&A rounds 1–3, before S1. A concrete thing here is a sketch with a slice attached
+("final at S3", "final at S4") — the invariants and rules are not sketches.
+
+## 1. Invariants
+
+Each one is written so a test or the architecture test can enforce it.
+
+1. **The vault directory is the truth.** Every note byte lives in `~/Margio/data/vault/`. Deleting
+   `margio.db` and running `margio reindex` loses nothing except history; that is a test.
+2. **One writer.** Everything that writes a vault file or the database goes through `internal/store`'s single
+   writer (one writer connection, serialised `IMMEDIATE` transactions) plus one reader pool. No other package
+   opens SQLite for writing; there is no second write path to vault files (the fs watcher feeds the same
+   writer).
+3. **Never lose a word.** A push whose `base_hash` does not equal the file's `head_hash` is refused with
+   `409 conflict`; both versions remain retrievable. Conflicts are resolved by a person's explicit choice.
+   A three-way merge is an explicit action against the base version — never a silent auto-merge. Deletes are
+   tombstones, never hard deletes of content.
+4. **Writes are atomic.** Vault files are written temp-file + fsync + rename (fsync the directory too);
+   database writes are in a transaction. A crash leaves the old file or the new file, never half of one.
+5. **`/healthz` returns exactly `{"status":"ok","version":"<v>"}`** and touches no database, model, clock or
+   lock. It is the only route exempt from the identity guard; `/api/ingest` is the only other route not
+   behind the identity header, and it requires a service token instead.
+6. **Auth on everything else.** Allowlisted `Host`; the operator's `Tailscale-User-Login` on every route
+   except the two above; state-changing requests and socket upgrades also need a matching `Origin`. Tokens
+   are compared in constant time and never logged.
+7. **No note content outside the vault.** Not in a log line, an error body, a fixture, a test, CI output, a
+   screenshot or a service-worker cache. Synthetic notes only.
+8. **Secrets only in `~/Margio/.env` (0600).** `doctor` reports present/empty/missing, never values.
+9. **The service worker caches the shell only** — never `/api/*`, `/healthz`, a socket upgrade or note
+   content. Versioned with the build; the shell is served `no-cache` with a validator, hashed assets
+   immutable.
+10. **Devices read and write only their local replica through the sync client.** No component fetches or
+    saves a note directly; the sync client (`web/src/lib/sync`, plain TS, no DOM or Svelte imports) is the
+    only note writer on a device. It is reused by a future desktop shell (D15).
+11. **No dependency without a `STACK.md` row.** Standard library first; pure Go, `CGO_ENABLED=0` except
+    `go test -race`; `modernc.org/sqlite`, never `mattn/go-sqlite3`.
+12. **No outbound call in the core.** The only deliberate exception is the AI slice (OpenRouter for answers;
+    Ollama on the box for embeddings), named in the service doc before the first call. No live model in a
+    test or CI.
+13. **Every slice is green, documented and committed.** `make check` passes; docs change in the same commit
+    as the code; a decision is appended to `docs/DECISIONS.md`, never edited into an old entry.
+
+## 2. Package layout and import rules
+
+```
+cmd/margio/               thin main → internal/cli (the only os.Exit)
+internal/cli/             subcommands: serve, version (now); snapshot, doctor, reindex, import,
+                          healthcheck, prune (added by their slices)
+internal/server/          HTTP: route table, guards (host, origin, identity, ingest token), handlers, shell
+internal/vault/           path validation, atomic file IO, markdown parse (wikilinks, embeds, tags,
+                          frontmatter), fs watcher
+internal/store/           SQLite: schema/migrations, single writer, reader pool, FTS, queries
+internal/sync/            version-log core: push/pull/conflict/cursor/idempotency (pure, no HTTP, no SQL)
+internal/importer/        markdown-folder importer (S3b)
+internal/webui/           embedded SvelteKit build (imported only by internal/cli)
+web/src/lib/sync/         DOM-free TS sync client: outbox, replica, three-way merge, transport interface
+web/src/lib/api/          typed fetch client, used by the sync transport and read endpoints
+web/src/lib/store/        IndexedDB replica behind one small module (raw API or a 1 KB helper)
+web/src/lib/editor/       CodeMirror 6 live-preview extensions + reading-mode renderer
+web/src/lib/graph/        d3-force layout shared by the full and local graph
+web/src/routes/           SvelteKit routes: capture, note, search, graph, conflict, settings
+```
+
+Import rules the architecture test enforces: `cmd/**` imports only `internal/cli`; nothing outside
+`internal/cli` imports `internal/webui`; no `os.Exit` outside `cmd/`; no `database/sql` outside
+`internal/store`; no `net/http` route handling outside `internal/server`; `internal/sync` imports only the
+standard library and `internal/store` types it is given; `web/src/lib/sync` imports no Svelte/DOM module.
+
+## 3. Data model (sketch — final columns at S3, rules stay)
+
+SQLite, `modernc.org/sqlite`, WAL, file mode `0600`, foreign keys on, `busy_timeout=5000`. Migrations are
+embedded (`internal/store/migrations/0001_init.sql`, …), append-only and positional; a typo in `0001` is
+fixed before S3 lands, and after that only a new migration.
+
+```sql
+CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);  -- schema_version, created_at
+
+-- Every file in the vault: notes (.md) and attachments.
+CREATE TABLE files (
+  id         INTEGER PRIMARY KEY,
+  path       TEXT NOT NULL UNIQUE,           -- vault-relative, '/'-separated, no leading slash
+  kind       TEXT NOT NULL CHECK (kind IN ('note','attachment')),
+  head_hash  TEXT NOT NULL,                  -- sha256 hex of the exact bytes at head
+  size       INTEGER NOT NULL CHECK (size >= 0),
+  created_at INTEGER NOT NULL,               -- unix ms, server clock
+  updated_at INTEGER NOT NULL,
+  deleted    INTEGER NOT NULL DEFAULT 0 CHECK (deleted IN (0,1))
+);
+
+-- Note bytes by hash: every accepted version, deduplicated.
+CREATE TABLE note_contents (
+  hash  TEXT PRIMARY KEY,
+  size  INTEGER NOT NULL,
+  bytes BLOB NOT NULL
+);
+
+-- Append-only history for every file. A version row is never updated or deleted (until prune).
+CREATE TABLE versions (
+  id          INTEGER PRIMARY KEY,
+  file_id     INTEGER NOT NULL REFERENCES files(id),
+  hash        TEXT NOT NULL,
+  size        INTEGER NOT NULL,
+  ts          INTEGER NOT NULL,
+  device      TEXT NOT NULL,                 -- device id, 'fs', 'import', 'reindex', 'ingest:<service>'
+  parent_hash TEXT,                          -- base_hash the mutation declared; NULL for creation
+  kind        TEXT NOT NULL CHECK (kind IN ('create','update','delete','move','restore'))
+);
+CREATE INDEX versions_by_file ON versions(file_id, id);
+
+-- Attachment bytes live on disk at files.path; the hash is identity for sync and dedupe.
+CREATE TABLE blobs (
+  hash       TEXT PRIMARY KEY,
+  size       INTEGER NOT NULL,
+  media_type TEXT NOT NULL,
+  path       TEXT NOT NULL                   -- canonical on-disk path for GET /api/blobs/{hash}
+);
+
+-- Markdown index: rebuildable, derived from note content, never the truth.
+CREATE TABLE links (
+  src_path TEXT NOT NULL,
+  dst_raw  TEXT NOT NULL,                    -- as written: 'Note', 'projects/x/sync', 'image.png'
+  dst_path TEXT,                             -- resolved vault path, NULL while unresolved
+  kind     TEXT NOT NULL CHECK (kind IN ('wikilink','embed','mdlink')),
+  UNIQUE (src_path, dst_raw, kind)
+);
+CREATE INDEX links_by_dst ON links(dst_path);
+
+CREATE TABLE tags (
+  path TEXT NOT NULL,
+  tag  TEXT NOT NULL,                        -- normalised lowercase, nested 'a/b' kept
+  PRIMARY KEY (path, tag)
+);
+
+CREATE VIRTUAL TABLE notes_fts USING fts5(
+  path UNINDEXED, title, body, tokenize = 'unicode61 remove_diacritics 2'
+);
+
+-- The sync cursor: one row per accepted change, monotonic seq.
+CREATE TABLE sync_log (
+  seq       INTEGER PRIMARY KEY AUTOINCREMENT,
+  ts        INTEGER NOT NULL,
+  device    TEXT NOT NULL,
+  path      TEXT NOT NULL,
+  from_path TEXT,                            -- old path for moves, else NULL
+  kind      TEXT NOT NULL CHECK (kind IN ('create','update','delete','move','restore','blob')),
+  head_hash TEXT,                            -- NULL for delete
+  deleted   INTEGER NOT NULL DEFAULT 0 CHECK (deleted IN (0,1))
+);
+
+CREATE TABLE devices (
+  id               TEXT PRIMARY KEY,         -- stable client-generated UUID v4, persisted per device
+  name             TEXT NOT NULL,
+  last_seen_at     INTEGER,
+  last_mutation_id INTEGER NOT NULL DEFAULT 0 -- contiguous per device; a gap is refused
+);
+
+CREATE TABLE mutations (                     -- idempotency: a retried mutation returns the stored result
+  device      TEXT NOT NULL,
+  mutation_id INTEGER NOT NULL,
+  result_json TEXT NOT NULL,
+  ts          INTEGER NOT NULL,
+  PRIMARY KEY (device, mutation_id)
+);
+```
+
+Rules that ride with the schema:
+
+- **Paths**: vault-relative, `/` separators, UTF-8, at most 512 bytes, no leading or trailing `/`, no segment
+  `.` or `..`, no `\` or NUL. A note path ends in `.md`. Only `attachments/` is reserved (pasted images);
+  every other folder is a user folder. Folders are implicit in paths — an empty folder does not sync.
+- **Wikilink resolution (D10)**: `[[Note]]` resolves by basename (without `.md`) among live notes, case-
+  insensitively; a path in the link (`[[projects/margio/sync]]`) resolves exactly; ambiguity prefers the
+  same folder, then the shortest path, then lexicographic order; unresolved is a dangling link (kept in the
+  index with `dst_path NULL` and shown as a "create this note" affordance). A basename-changing move rewrites
+  incoming basename-only links in the touched notes (one version per touched note, recorded in the log).
+- **Tags**: `#tag`, nested `#a/b`, letters/digits/`_`/`-`/`/` only; never inside code fences or inline code;
+  normalised to lowercase for the index.
+- **Frontmatter**: a leading `---` YAML block is parsed for the properties editor and stored byte-for-byte
+  when not edited (no re-serialisation). A malformed block is shown as text, not an error.
+- **Daily notes**: `Journal/YYYY/YYYY-MM-DD.md`; created on first write through a normal outbox mutation.
+- **Delete then re-create**: a tombstoned path may be re-created with `note.create` (`base_hash` absent).
+  `update`/`move` against a tombstoned file is refused with a deleted conflict — never a silent resurrection.
+- **History retention**: v1 keeps every version and every `sync_log` row. `margio prune` (later slice) is the
+  only thing that removes them, and when it does, `/api/sync/since` answers `410 resync_required` below the
+  retained floor.
+- **Import attribution**: the importer writes versions attributed to `import` (or `reindex` for a rebuild)
+  and never invents an `fs` version for a file it wrote itself.
+
+## 4. HTTP API (v1 contract — shapes frozen at S3)
+
+JSON UTF-8. Errors are `{"error":{"code":"…","message":"…"}}` with a short message that never contains note
+content: `invalid` 400, `unauthorized` 401, `forbidden` 403, `not_found` 404, `method_not_allowed` 405,
+`conflict` 409, `gap` 409, `resync_required` 410, `too_large` 413, `internal` 500. Note paths in routes are
+vault-relative with `/` separators, each segment URL-escaped.
+
+| Route | Auth | What it does |
+|---|---|---|
+| `GET /healthz` | none (exempt) | `{"status":"ok","version":"…"}` exactly; no state. |
+| `GET /api/status` | identity | `{version, notes, attachments, head_seq, schema_version}` — for the tile and debugging; counts and stamps only. |
+| `GET /api/notes?folder=&tag=&limit=&cursor=` | identity | List live notes: `{notes:[{path, hash, size, updated_at, title, tags}], next_cursor?}`; `limit` default 200, max 1000. |
+| `GET /api/notes/{path}` | identity | Head note: `{path, hash, size, updated_at, content}`; 404 if missing or deleted. |
+| `GET /api/search?q=&folder=&tag=&limit=` | identity | FTS5 bm25: `{results:[{path, title, snippet, score}]}`; snippet markers `[...]`. |
+| `GET /api/tags` | identity | `{tags:[{tag, count}]}` |
+| `GET /api/links/{path}` | identity | `{outgoing:[{dst_raw, dst_path, kind}], backlinks:[{path, kind}]}` |
+| `GET /api/graph` | identity | `{nodes:[{path, title, folder, tags}], edges:[{source, target, kind}]}` — resolved links only. |
+| `GET /api/versions/{path}` | identity | `{versions:[{id, hash, size, ts, device, kind, parent_hash}]}`, newest first. |
+| `GET /api/contents/{hash}` | identity | Raw bytes of any stored note version (`text/markdown; charset=utf-8`) — the merge base/head/incoming. |
+| `GET /api/blobs/{hash}` | identity | Raw attachment bytes with `blobs.media_type`; immutable by hash (`Cache-Control: private, max-age=31536000, immutable`). |
+| `GET /api/sync/since?seq=N&limit=` | identity | `{head_seq, ops:[{seq, ts, device, path, from_path?, kind, head_hash, deleted}], more}`; `410 resync_required` if `N` is below the retained floor. `limit` default 200, max 1000. |
+| `GET /api/sync/snapshot` | identity | `{head_seq, files:[{path, kind, head_hash, size, deleted, updated_at}]}` — full live state for bootstrap/resync. |
+| `POST /api/sync/push` | identity + Origin | A batch of outbox ops from one device (below). |
+| `PUT /api/blobs/{hash}` | identity + Origin | Raw attachment bytes, idempotent by hash; size and media type checked; hash mismatch → `invalid`. |
+| `POST /api/ingest` | service bearer token | `{path?, title, body, metadata?}` → writes/overwrites the service's canonical note (S12). |
+
+**Push** — `POST /api/sync/push`:
+
+```json
+{ "device": {"id": "<uuid>", "name": "Autumn's iPhone"},
+  "ops": [
+    {"mutation_id": 41, "kind": "note.create", "path": "Journal/2026/2026-12-18.md", "content": "…"},
+    {"mutation_id": 42, "kind": "note.update", "path": "ideas.md", "base_hash": "<sha256>", "content": "…"},
+    {"mutation_id": 43, "kind": "note.delete", "path": "old.md", "base_hash": "<sha256>"},
+    {"mutation_id": 44, "kind": "note.move",   "path": "ideas.md", "to_path": "projects/ideas.md", "base_hash": "<sha256>"},
+    {"mutation_id": 45, "kind": "blob.put",    "path": "attachments/2026/12/shot.png", "hash": "<sha256>", "size": 51234, "media_type": "image/png"}
+  ] }
+```
+
+- Ops apply in order **until the first non-ok result**; the response is `200` with per-op results so far, and
+  the client leaves the unapplied rest in the outbox. `note.create` on a live path → `conflict` (`exists`).
+  `update`/`delete`/`move` with a stale `base_hash` → `conflict`; against a tombstoned file → `conflict`
+  (`deleted`). `blob.put` with no matching uploaded bytes → `invalid`. Result codes: `ok`, `conflict`,
+  `invalid`, `too_large`; a `conflict` carries `{path, base_hash, head_hash, head_deleted}` and the client
+  stops the batch there.
+- `base_hash` is the hash of the version the edit started from; for a creation it is absent. Every accepted
+  op appends one `versions` row and one `sync_log` row in the same transaction.
+- **Idempotency**: `mutation_id` is a per-device contiguous counter starting at 1, assigned inside the same
+  IndexedDB transaction that writes the local edit and the outbox entry. A duplicate `(device, mutation_id)`
+  returns the stored result (no second version); a gap returns `409 gap` and the client resends from the
+  missing id (its FIFO outbox makes it contiguous).
+- A delete sets `files.deleted = 1` and keeps `head_hash`; content stays in `note_contents` so history and
+  restore work.
+- **No server-side merge endpoint.** The client computes the three-way merge (`merge3(base, ours, theirs)` in
+  `web/src/lib/sync`) after fetching `GET /api/contents/{base_hash}` and the head, and pushes the result as a
+  normal update with `base_hash` = the current head. Base/ours/theirs stay visible until the person chooses
+  keep mine, keep theirs, or merge.
+
+**WebSocket / SSE**: not in v1. The client polls (push-then-pull on startup, `online`, `visibilitychange`→
+visible, after a local write debounced, and every 30 s while visible). A push channel (SSE) is a later
+nicety and must not change the sync contract.
+
+## 5. The sync client (DOM-free TS, `web/src/lib/sync`)
+
+- **Replica** in IndexedDB: `notes` (path, hash, content, updated_at, deleted), `blobs` (Blob by hash),
+  `outbox` (`seq` autoIncrement, `mutation_id`, kind, path, base_hash, content/blob, `status:
+  pending|conflict`, conflict detail), `meta` (`deviceId`, `deviceName`, `lastMutationId`, `cursor`,
+  `lastSyncedAt`). One module (`web/src/lib/store/`) owns the database name, version and migrations; the
+  sync client talks to it through an interface so the spike's tests can use an in-memory implementation.
+- **Local write = one transaction**: put the note content (marked dirty with a local placeholder hash) and
+  append the outbox entry with its `mutation_id` (reading and bumping `meta.lastMutationId`) in the same
+  readwrite transaction. After a crash the two exist or neither does.
+- **Sync loop**: push first, then pull; strict FIFO; delete an outbox entry only after the server's ok
+  result; one flusher per origin via `navigator.locks.request('margio-sync', {ifAvailable: true})`; triggers
+  as above; network failures back off 2 s → 60 s (capped, jittered) and never block editing. Background Sync
+  is Chromium-only, so it is an optimisation, never the path.
+- **Conflict flow**: an op that returns `conflict` is kept in the outbox as `conflict` with
+  `{base_hash, head_hash, head_deleted}`. The UI offers base / ours / theirs (fetched by hash),
+  keep mine (push with `base_hash` = current head), keep theirs (drop the op and take the head), or merge
+  (`merge3` against the base, then push with `base_hash` = current head). A `deleted` conflict says "deleted
+  on another device" and offers keep as a new note or discard — never a silent resurrection.
+- **Full replica**: a fresh device (or one answering `410 resync_required`) fetches `/api/sync/snapshot`,
+  then prefetches note contents and referenced blobs in the background so every note reads offline. The
+  first full sync of the real vault (~2,110 notes) is the acceptance case for this.
+- **`merge3`**: line-based three-way merge (Myers diff of base→ours and base→theirs); non-overlapping hunks
+  apply both; overlapping or adjacent edits become per-hunk conflicts the UI resolves. Property tests:
+  identity, no-loss, and convergence of non-conflicting edits.
+
+## 6. Limits
+
+| Limit | Value |
+|---|---|
+| Note content | ≤ 1 MiB UTF-8 (`too_large` above) |
+| Attachment blob | ≤ 8 MiB; media types `image/png`, `image/jpeg`, `image/webp`, `image/gif` only (v1) |
+| JSON request body | ≤ 4 MiB generally; `POST /api/sync/push` ≤ 16 MiB |
+| Push batch | ≤ 200 ops; one batch in flight per device |
+| Pull page | default 200 ops, max 1000; snapshot response ≤ 8 MiB (the real 2,110-note snapshot is ~0.5 MiB) |
+| Ingest | title ≤ 200 chars, body ≤ 1 MiB, path ≤ 512 bytes; slug `[a-z0-9-]+`, ≤ 80 chars |
+| Vault path | ≤ 512 bytes; segments no `.`/`..`/`\`/NUL; no leading or trailing `/`; notes end `.md` |
+| Server timeouts | `ReadHeaderTimeout` 5 s, `ReadTimeout` 30 s, `WriteTimeout` 60 s, `IdleTimeout` 120 s; handler context deadline 10 s (blob upload 60 s) |
+| Error body | ≤ 1 KiB, never contains note content |
+| Path validation | fuzzed; `..`, absolute paths, NUL, overlong — all refused with `invalid` |
+
+## 7. Gates and triggers — when a session stops and asks her
+
+- **Before building UI** (S4, S7's graph look, S8's icons): mockups approved by her. She owns taste; ask with
+  concrete frames and options (the Q&A tool / previews), never propose and assume.
+- **Before a new dependency**: a `STACK.md` row and a sentence on why stdlib is not enough; anything
+  large or licence-awkward is her call.
+- **Before touching the box**: deploy, R2 bucket/token creation, the Meridian issue and tile, anything
+  outside the repo. Bucket names and tokens are hers.
+- **Before an outbound provider call**: boundary written in the service doc; for S11 she picks/approves the
+  provider and model at the time (the AI slice was left open-ended on purpose).
+- **Before changing a shipped migration**: never edit `000N`; add a migration and an invariant note.
+- **Before reopening a settled decision (D1–D17)**: say so plainly and append a superseding entry.
+- **When a slice would run past roughly twice its expected size**: stop, write
+  `docs/handoffs/YYYY-MM-DD-<gate>.md`, hand off — do not quietly shrink an acceptance criterion.
+- **When a house-sheet rule is deliberately broken**: record the divergence in `docs/DECISIONS.md`.
+
+## 8. Slice plans and acceptance criteria
+
+The status table lives in `PLAN.md`; each row there points at the slice below. "Done when" is the gate — a
+slice is not done because the code exists.
+
+### S1 — A way in
+
+- **Lands**: `Dockerfile` (web stage + Go stage pinned to `$BUILDPLATFORM`, runtime
+  `gcr.io/distroless/static-debian12:nonroot` per-arch; pins by digest; version ldflag; `HEALTHCHECK`
+  `/margio healthcheck` asking itself on loopback); `docker-compose.yml` (bridge network,
+  `127.0.0.1:${MARGIO_PORT}:8080`, `read_only`, `cap_drop: [ALL]`, `no-new-privileges`, tmpfs `/tmp`,
+  `user: 1000:1000`, `./data:/data`, `./update-signal:/update-signal`, `restart: unless-stopped`, no
+  `build:` key); `.env.example`; `deploy/install.sh` (idempotent: creates `~/Margio`, `data/`,
+  `update-signal/`, writes `.env` only if missing, refuses a port owned by something else, pulls, starts,
+  waits for health); the guards in `internal/server` — Host allowlist, Origin, `Tailscale-User-Login`
+  equality on every route except `/healthz`, `/healthz` exempt from identity and Origin; `margio healthcheck`
+  subcommand; `.github/workflows/ci.yml` (go + web jobs copied from Sepia, trimmed to what exists; pi-review
+  is already installed); docs: `docs/INSTALL.md` skeleton.
+- **Done when**: `docker compose up -d` on the laptop serves `/` and `/healthz` on loopback; requests to
+  `/api/*` without the identity header → 403, with it + matching Host → passes guards, with a foreign Origin
+  → 403; `/healthz` answers with none of the headers; `make check` and CI green; guards have happy/bad/sad
+  tests and a fuzz target for the header validators.
+- **Gates**: none expected. (The container binding `0.0.0.0:8080` inside the bridge namespace is not the
+  host-interface trap — the published port is loopback-only.)
+
+### X1 — Sync spike (timeboxed, ~1 day)
+
+- **Goal**: prove D2 end to end before anything depends on it. Promote what survives; write up what was
+  measured in `docs/spikes/sync.md`; no UI, no editors.
+- **Lands**: `internal/sync` pure core (push/pull/conflict/cursor/idempotency over a minimal in-process
+  store with the §3 tables it needs); `web/src/lib/sync` core (outbox, replica interface, `merge3`,
+  transport interface); tests.
+- **Done when** the five scenarios in `docs/TESTING.md` "X1 acceptance" pass and the property test (random
+  accepted interleavings on N replicas converge to identical heads, no accepted content ever lost) is green.
+  The spike report lists what was slower or harder than the plan and what it means.
+- **Gates**: none. This is the slice that de-risks the rest.
+
+### S3 — Data layer
+
+- **Lands**: `internal/store` full schema/migrations `0001`, single writer + reader pool, FTS5 confirmed
+  (`modernc.org/sqlite` `sqlite_fts5` build tag recorded in `STACK.md`, Makefile and CI), `internal/vault`
+  (path validation, atomic write, markdown parse, fs watcher via `fsnotify` — its own `STACK.md` row),
+  `internal/sync` promoted and wired to the real store, `internal/server` real push/pull/blob/notes routes,
+  CLI: `snapshot` (`VACUUM INTO`), `doctor` (binding, data dir writable, `.env` mode/owner, db mode,
+  backup heartbeat — exits non-zero with an actionable sentence naming each check), `reindex` (rebuild
+  index from the vault without minting versions), `healthcheck`.
+- **Done when**: a `.md` dropped into the vault is indexed and versioned `fs` within 1 s; the push/pull path
+  persists versions + `sync_log` in one transaction; deleting `margio.db` and running `reindex` restores
+  identical notes/links/tags/FTS and heads on a seeded vault; the app's own writes do not echo back as `fs`
+  versions (hash compare); migration test and FTS5 query test exist; path validation fuzz target with seeds
+  passes; `doctor` names each check on the box.
+- **Gate**: schema is append-only from here.
+
+### S3b — Import
+
+- **Lands**: `internal/importer`, `margio import --from <dir> [--mode notes|attachments] [--apply]` (dry-run
+  by default, prints counts + collisions + unresolved links + dataview block count); **test folder first**
+  (the AmberSync Test Vault, 1 note, then a small real folder copy) before the real vault; then the
+  AutumnsGarden **markdown-only pass** — `.obsidian/` and `thumbnails/` never imported, folders and
+  frontmatter verbatim, dataview blocks left as fences. The attachments pass is its own later run.
+- **Done when**: the test folder imports byte-identically (frontmatter + body); the real pass reconciles its
+  count against a dry-run count of `.md` files (2,110), sample notes are byte-identical, no `.obsidian/` or
+  `thumbnails/` path exists in the index, link/backlink counts are recorded, a second run is a no-op (adds
+  no versions), and a dry run writes nothing.
+- **Gates**: run the real vault pass only after the test folder is checked with her.
+
+### S4 — Editor and shell
+
+- **Lands**: mockups first (`mockups/` frames for editor, reading, note list slide-over, backlinks strip,
+  quick capture, search, conflict, graph, settings; each becomes a named Playwright state); tokens in
+  `web/src/app.css` (dark estate palette); `web/src/lib/editor` — CM6 live preview extensions for headings,
+  emphasis, inline code, links, images, task checkboxes (interactive), tables, frontmatter properties,
+  highlights, callouts, math (KaTeX), fenced code highlighting, Mermaid widget (lazy), wikilink/embed
+  display; Reading mode renderer; note open/save through the sync client (debounced ~500 ms, local replica +
+  outbox); writing-first shell (slim rail, slide-over note list, backlinks footer strip).
+- **Done when**: editing round-trips byte-for-byte (property test on a markdown corpus); every extra renders
+  in Playwright; Reading mode toggles; phone and laptop layouts both reachable and axe-clean; 44 px targets,
+  focus rings, reduced motion; `make check` + web checks green.
+- **Gates**: mockups approved by her before UI code; her input on the rail icon set.
+
+### S5 — Links, backlinks, tags
+
+- **Lands**: wikilink/embed/mdlink/tag parser in `internal/vault` (code-fence and inline-code exclusion,
+  frontmatter aware) with fuzz seeds; resolution rule as in §3; index writers; backlinks panel + tag list and
+  tag filter UI; `[[` and `#` autocomplete in the editor; embed transclusion rendering; create-on-click for
+  a dangling `[[Note]]`; move/rename rewrites incoming basename-only links (one version per touched note,
+  recorded in the log).
+- **Done when**: resolution table tests + parser fuzz green; backlinks match the index on the real vault;
+  rename produces the expected versions and the graph stays consistent; tags exclude code; Playwright states
+  green.
+
+### S6 — Search, daily notes, quick capture
+
+- **Lands**: FTS5 query + snippets, search UI (desktop shortcut, slide-over), folder and tag filters; daily
+  notes at `Journal/YYYY/YYYY-MM-DD.md` auto-created on first write through a normal outbox mutation; quick
+  capture composer sheet (mobile default; desktop shortcut; appends `- HH:MM <text>` to today's note);
+  note list with titles and recent-first sort.
+- **Done when**: search results and snippets correct with a seeded vault; daily note is created once and
+  not on read-only visits; the composer sheet appends offline (queued in the outbox) and lands on sync;
+  mobile viewport opens to the composer sheet; axe green.
+
+### S7 — Graph
+
+- **Lands**: `web/src/lib/graph` d3-force layout shared by the full graph and a note's local graph;
+  deterministic node order (sorted by path); weaker/longer edges across folders (Polaris's lesson: same-
+  folder strength 0.6 / distance 70, cross-folder 0.15 / 170, charge −90, collide 26, 300 ticks); full graph
+  page with pan/zoom, click-to-open, search/filter; local note graph (1-hop).
+- **Done when**: same input → identical coordinates (snapshot test); layout of the real vault within the
+  agreed budget (measure and record — e.g. under 500 ms for ~2,100 nodes); `/api/graph` shape test; an
+  accessible list fallback for the canvas; axe green.
+- **Gates**: graph look/feel mockup approved before code.
+
+### S8 — Offline PWA
+
+- **Lands**: `manifest.webmanifest` + icon set rendered from one master SVG via `homelab/scripts/make_icons.sh`
+  (master art agreed with her; maskable inside the safe zone, opaque `apple-touch-icon.png` linked);
+  service worker (precache build shell only, versioned with the build, **never** `/api/*`, `/healthz` or note
+  content); shell cache headers (`no-cache` + validator; `/_app/immutable/*` immutable); the shell names its
+  build; full-replica bootstrap (snapshot + background content and blob prefetch so every note reads
+  offline); conflict/merge UI (base / ours / theirs, keep mine / keep theirs / merge, deleted-on-device
+  flow, sync status chip); Playwright offline suite (offline write → reload → reconnect → sync → no lost
+  words, in WebKit and Chromium); route reachability audit.
+- **Done when**: Playwright offline suite green; SW cache test pins both halves (shell precached, no content
+  cached); header test green; first full sync of the real vault works; axe green.
+- **Gates**: icon master direction with her; mockups for the conflict view and capture sheet signed off.
+
+### S9 — Update handshake, Meridian, homelab deploy
+
+- **Lands**: `deploy/watcher/update.sh` + `<name>-update.path/.service`, `-tick.timer/.service` and
+  `deploy/watcher/test.sh` copied from Warbler's shape (digest-only targets, flock, atomic signals,
+  `json_escape`, snapshot, pin, pull, recreate, health poll, rollback, result on every path);
+  `.github/workflows/docker-publish.yml` (multi-arch, SBOM, Trivy, `:latest` moved after the scan);
+  `.github/workflows/ci.yml` brought up to the full house set; the app's update screen (requested / check /
+  result / heartbeat / "the updater is not installed"); **file the Meridian planning issue** (owed); install
+  on the potato; `deploy/meridian/*`; `docs/UPDATE.md`, `docs/INSTALL.md`; homelab README service entry +
+  Quick Access row + port-map row stops saying reserved + backup row; `homelab/docs/margio.md` live page
+  with troubleshooting; `service-healthcheck.sh` (`check_docker_health margio` + `check_http`).
+- **Done when**: a real commit on `main` publishes an image; the watcher installs it; a deliberately broken
+  image fails health and rolls back with the snapshot restored; `result` is valid JSON on every path; tile
+  green, all four buttons work, audit log has a receipt; post-boot check passes.
+
+### S10 — Backups
+
+- **Lands**: `margio snapshot` (VACUUM INTO) wired into `<name>-backup.service` + `.timer` (nightly, jittered);
+  vault tar + DB snapshot → encrypted rclone → R2 `margio-backups` (bucket + scoped token created by her);
+  integrity check; prune 30; read-back compare; restore runbook in `docs/INSTALL.md`.
+- **Done when**: a restore drill into an empty directory matches counts and hashes; the job has run once;
+  the backup nightly timer is documented in the service doc.
+- **Gates**: bucket/remote creation and the token are hers.
+
+### S11 — AI: ask your notes (optional, open-ended)
+
+- **Lands**: embeddings (`nomic-embed-text` via the box's Ollama; chunk ≈ 500 tokens with overlap; vectors
+  stored in SQLite and searched by brute-force cosine in Go — no vector extension), `margio embed`
+  backfill job; `POST /api/ask` retrieve top-k → OpenRouter (nova `decide`, model approved by her at the
+  time) → answer with `[[note]]` citations; an ask panel in the UI; boundary and provider written in the
+  service doc; an operator-run `make eval` against a fixture corpus.
+- **Done when**: fake-world tests for retrieval/citations; boundary documented in `homelab/docs/margio.md`;
+  no model in tests or CI; one real eval run recorded.
+- **Gates**: she approves provider/model/feature scope at scheduling; the boundary is written before the
+  first outbound call.
+
+### S12 — Ingest API
+
+- **Lands**: `POST /api/ingest` per §4 with per-service tokens in `~/Margio/.env` (names never values);
+  canonical path convention (`services/<service>/<slug>.md` by default, explicit `path` accepted);
+  attribution `ingest:<service>`; overwrite semantics (the service owns its path); a `curl` example and a
+  short integration doc per wired service; wire whichever of Sepia, pixelsort-go, Harbor, Outpost she
+  picks first.
+- **Done when**: happy/bad/sad tests (valid token → note appears on the sync cursor; wrong/absent token →
+  401; unknown service → 403; oversize → 413; invalid path → 400); tokens absent from logs and errors; a
+  real `curl` from the potato lands a note visible through sync.
+
+### S13 — Desktop app (later, out of v1)
+
+- **Lands**: toolkit chosen **with her** (Tauri is out, D15); a shell that owns a real local folder of `.md`
+  files and drives the shared `web/src/lib/sync` client against the same API.
+- **Gate**: toolkit decision is hers. Do not start before v1 ships.
+
+### R — Release
+
+- `v1.0.0` tag on a green `main`, GitHub release notes saying what it does and does not, image digest named,
+  homelab changelog line, service doc status moved to production, the four drills re-run (`/healthz`, the
+  tile, an update, a restore).

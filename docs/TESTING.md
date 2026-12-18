@@ -30,7 +30,8 @@ the client outbox and three-way merge logic.
   minimum: markdown link/tag parsing, note path validation, sync push payload decoding, cursor parsing.
 - **Property tests for the sync engine**: any interleaving of accepted pushes and pulls on N replicas ends
   with every replica at the same head hashes, and no accepted content is ever lost. Conflicts always keep
-  both versions. A retried mutation never applies twice.
+  both versions. A retried mutation never applies twice. For `merge3`: identity, no-loss, and convergence
+  of non-conflicting edits (docs/BUILD.md §5).
 - **Coverage floors per critical package**, never a global percentage; floors only go up.
 - **Frontend**: Vitest for pure logic (outbox, sync client, markdown ↔ editor), Testing Library for
   behaviour, Playwright against the real binary with the fake world, axe on every state. Offline behaviour
@@ -53,8 +54,9 @@ Before any of the engine is trusted, a scripted scenario must pass:
 3. A client crashes between writing the note and writing the outbox (and the reverse) — after restart there
    is either both or neither. (The write is one IndexedDB transaction; a Go-side equivalent for the server's
    store transaction.)
-4. A delete on device A and an edit on device B offline: no silent resurrection and no silent loss; the
-   person is asked or the tombstone wins by a documented rule.
+4. A delete on device A and an edit on device B offline: the edit's push is refused with a `deleted`
+   conflict (never a silent resurrection, never a silent loss); the UI asks the person: keep the edit as a
+   new note, or discard it (docs/BUILD.md §4).
 5. A client offline past the tombstone horizon does a full resync and matches the server's heads exactly.
 
 ## Definition of done for a slice

@@ -9,11 +9,12 @@ Go binary with an embedded SvelteKit PWA.
 - **The survey behind the design:** [`docs/RESEARCH.md`](docs/RESEARCH.md)
 - **Q&A log:** [`docs/qa-log.md`](docs/qa-log.md)
 - **Rules for agents:** [`CLAUDE.md`](CLAUDE.md) (constraints) and [`AGENTS.md`](AGENTS.md) (workflow)
+- **Build brief (invariants, data model, API, limits, gates, slice acceptance):** [`docs/BUILD.md`](docs/BUILD.md)
 - **Standards, testing, CI:** [`docs/STANDARDS.md`](docs/STANDARDS.md), [`docs/TESTING.md`](docs/TESTING.md),
   [`docs/CI.md`](docs/CI.md)
 - **Dependencies:** [`STACK.md`](STACK.md)
 
-Status: planning complete through Q&A rounds 1–3 + stage-0 skeleton (2026-12-18). Not deployed. Port **8901** is reserved in the homelab (PR #21 merged).
+Status: planning complete through Q&A rounds 1–3 + the build brief + stage-0 skeleton (2026-12-18). Not deployed. Port **8901** is reserved in the homelab (PR #21 merged); pi-review is installed on the repo.
 
 ## How to run it
 
@@ -29,5 +30,5 @@ make check        # fmt, vet, lint, tests, guard — the only command to remembe
 cmd/margio/          thin entry point (serve, version)
 internal/            all logic: server, (later) vault, store, sync, cli
 web/                 SvelteKit PWA, built into internal/webui/dist and embedded
-docs/                research, decisions, qa log, standards, testing, CI
+docs/                build brief, research, decisions, qa log, standards, testing, CI
 ```
