@@ -21,9 +21,28 @@ One `ci.yml` on push to `main` and every PR, path-filtered, `concurrency` cancel
 | `deps` | `dependency-review-action` (advisory unless PRs are required) |
 | `codeql` | Go and TypeScript, weekly too |
 
-`.github/pi-review.json` is copied from `pixelsort-go/.github/pi-review.json` unchanged except
-`paths.exclude` if needed, and the workflow is generated from the JSON. Do not push while `pi-review` is
-reading.
+`.github/pi-review.json` is written by `/pi-review install` with the current schema defaults (the same
+shape `pixelsort-go` started from; `paths.exclude` is the only per-repo knob today), and the workflow is
+rendered from the JSON — edit the settings file, never the YAML. Do not push while `pi-review` is reading.
+
+The rendered caller runs the job from `AutumnsGrove/pi-extensions/.github/workflows/pi-review-reusable.yml`
+at `@main` with `secrets: inherit`, which is a deliberate exception to the pin-by-SHA rule below. Be exact
+about what that exposes: `inherit` hands **every** repository secret to whatever that ref contains today —
+the provider key and the App's id and private key — because the generator has no explicit secret mapping.
+The reusable workflow is the reviewer itself, and the point of the exception is that a fix there reaches
+every installed repository without a commit here. What actually bounds the risk: `@main` is pushable only
+from the owner's account; the `pull_request` condition requires a non-draft PR whose head is a branch in
+this repository, so fork PRs never reach the job; `issue_comment` triggers accept only
+OWNER/MEMBER/COLLABORATOR comments, never a bot's; and the installation token minted for the review
+carries `contents: read`. The job token is not read-only, though: `contents: read` plus
+`pull-requests: write` and `issues: write` is what lets it post the review and comment. Do not count on
+bot-authored PRs being safe — the `pull_request` condition has no author check and the settings leave
+`triggers.skipBots` false, so a bot's PR from a same-repo branch does reach the job with every secret
+(only a GitHub-token- or Dependabot-triggered run has secrets withheld by GitHub itself); turn `skipBots`
+on if that ever stops being theoretical. `pi.version` (left unset) decides which pi CLI the job installs. Every *other* action in this
+repository is pinned by full commit SHA. If the reviewer is ever pointed at untrusted fork code, or the
+App gains any push permission, this exception goes and the generator pins a release and maps secrets
+explicitly instead.
 
 ## Repository settings (from Sepia's REPO-SETTINGS.md)
 
@@ -37,6 +56,6 @@ protection on, Dependabot on, default workflow permissions read, no self-hosted 
   ("Synthetic note 1: the quick brown fox…").
 - No secrets in the repo or in CI output; `gitleaks` on the diff is the backstop.
 - No test or CI step reaches a live model provider or the internet beyond module/package downloads.
-- Action versions pinned by full commit SHA; Docker base images pinned by digest and kept fresh by
-  Dependabot.
+- Action versions pinned by full commit SHA (the one exception is the pi-review caller, documented under
+  Jobs); Docker base images pinned by digest and kept fresh by Dependabot.
 - `:latest` is moved **after** the Trivy scan passes, so the watcher cannot resolve an unscanned digest.

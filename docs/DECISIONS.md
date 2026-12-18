@@ -147,3 +147,43 @@ Settled 2026-12-18 (Q&A rounds 2–3).
   edit), highlights `==text==` and callouts `> [!note]`, embeds `![[Note]]` / `![[image.png]]`, math
   (`$...$` / `$$...$$`) and syntax highlighting in code fences, and **Mermaid** diagrams rendered from fenced
   code blocks (she called it "pela, pele" — the thing is Mermaid; not made by Obsidian, open source).
+
+## D18 — pi-review caller runs from `@main`, a documented exception to pin-by-SHA
+
+Settled 2026-12-18 while onboarding the reviewer. The generated `.github/workflows/pi-review.yml` calls
+`AutumnsGrove/pi-extensions/.github/workflows/pi-review-reusable.yml@main` with `secrets: inherit`, which
+pi-review's own first review flagged against the pin-by-full-SHA rule in `docs/CI.md`. Chose to keep `@main`
+and write the exception down (in `docs/CI.md` under Jobs) rather than hand-pinning a SHA: the workflow is
+generated and `REUSABLE_REF` is hardcoded in the generator, so a hand edit is reverted on the next
+`/pi-review install`/`settings` save, and the shared-job design exists so one fix in pi-extensions reaches
+every repository. Risk is bounded by `@main` being owner-only, the caller declaring which secrets the job
+may use, and the review token staying `contents: read`. Every other action stays pinned by SHA. If the
+reviewer is ever pointed at untrusted fork code or the repo leaves the estate, drop the exception and pin a
+release SHA in the generator (a pi-extensions change, not one made from here).
+
+## D19 — D18's security rationale was wrong; supersede it with the actual exposure
+
+Settled 2026-12-18, after pi-review read D18 back. D18 said the caller "declares which secrets the job may
+use" and left the impression that the job token is read-only. Both are false: the generated caller uses
+`secrets: inherit`, so the reusable workflow at `@main` receives **every** repository secret (provider key,
+App id, App private key) and the generator in `pi-extensions` has no explicit secret-mapping option; the job
+token grants `contents: read` **and** `pull-requests: write` and `issues: write`, which is what posting the
+review needs. D18 stands only for the decision (keep `@main`, document the exception, do not hand-pin); its
+rationale is replaced by this entry and by the corrected paragraph in `docs/CI.md`. What actually bounds the
+risk: `@main` is owner-only, a bot-authored pull request receives no repository secrets, and the App
+installation token minted for the review is narrowed to `contents: read`. Revisit triggers are unchanged,
+and a narrower exposure needs an explicit secret mapping in the generator (a pi-extensions change).
+
+## D20 — Supersede D19's bot-PR sentence: bot PRs from a same-repo branch do get the secrets
+
+Settled 2026-12-18, again from pi-review reading the docs back. D19 listed "a bot-authored pull request
+receives no repository secrets" as a risk bound. That is only true for runs GitHub withholds secrets from on
+its own (a `GITHUB_TOKEN`-triggered run, and Dependabot PRs). The generated caller's `pull_request` condition
+checks just `draft == false` and `head.repo.full_name == github.repository`, and the settings leave
+`triggers.skipBots` false, so a bot's PR from a same-repo branch does run with `secrets: inherit`; the
+`user.type != 'Bot'` guard sits only on the `issue_comment` trigger. D18's decision still stands and D19's
+other corrections hold; the risk bound in `docs/CI.md` and this entry is now the enforced list: owner-only
+`@main`, fork PRs excluded by the head-repo check, issue-comment triggers excluding bots, and the review's
+installation token narrowed to `contents: read` — with a bot-authored PR explicitly **not** one of them until
+`skipBots` is turned on. Bounds about GitHub's own behavior are worth checking against the condition before
+they are written down.
