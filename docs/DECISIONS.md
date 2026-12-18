@@ -160,3 +160,16 @@ every repository. Risk is bounded by `@main` being owner-only, the caller declar
 may use, and the review token staying `contents: read`. Every other action stays pinned by SHA. If the
 reviewer is ever pointed at untrusted fork code or the repo leaves the estate, drop the exception and pin a
 release SHA in the generator (a pi-extensions change, not one made from here).
+
+## D19 — D18's security rationale was wrong; supersede it with the actual exposure
+
+Settled 2026-12-18, after pi-review read D18 back. D18 said the caller "declares which secrets the job may
+use" and left the impression that the job token is read-only. Both are false: the generated caller uses
+`secrets: inherit`, so the reusable workflow at `@main` receives **every** repository secret (provider key,
+App id, App private key) and the generator in `pi-extensions` has no explicit secret-mapping option; the job
+token grants `contents: read` **and** `pull-requests: write` and `issues: write`, which is what posting the
+review needs. D18 stands only for the decision (keep `@main`, document the exception, do not hand-pin); its
+rationale is replaced by this entry and by the corrected paragraph in `docs/CI.md`. What actually bounds the
+risk: `@main` is owner-only, a bot-authored pull request receives no repository secrets, and the App
+installation token minted for the review is narrowed to `contents: read`. Revisit triggers are unchanged,
+and a narrower exposure needs an explicit secret mapping in the generator (a pi-extensions change).

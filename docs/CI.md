@@ -26,12 +26,18 @@ shape `pixelsort-go` started from; `paths.exclude` is the only per-repo knob tod
 rendered from the JSON — edit the settings file, never the YAML. Do not push while `pi-review` is reading.
 
 The rendered caller runs the job from `AutumnsGrove/pi-extensions/.github/workflows/pi-review-reusable.yml`
-at `@main` with `secrets: inherit`, which is a deliberate exception to the pin-by-SHA rule below. The
-reusable workflow is the reviewer itself, and the point of the exception is that a fix there reaches every
-installed repository without a commit here; `@main` is reachable only from the owner's account, the caller
-declares exactly which secrets the job may see, and `pi.version` (left unset) decides which pi CLI the job
-installs. Every *other* action in this repository is pinned by full commit SHA. If the reviewer ever runs
-untrusted code on a shared fork, this exception goes and the generator pins a release instead.
+at `@main` with `secrets: inherit`, which is a deliberate exception to the pin-by-SHA rule below. Be exact
+about what that exposes: `inherit` hands **every** repository secret to whatever that ref contains today —
+the provider key and the App's id and private key — because the generator has no explicit secret mapping.
+The reusable workflow is the reviewer itself, and the point of the exception is that a fix there reaches
+every installed repository without a commit here. What bounds the risk is that `@main` is pushable only
+from the owner's account, that a bot-authored pull request is handed no repository secrets at all, and
+that the installation token minted for the review carries `contents: read` — the job token is not read-only,
+though: `contents: read` plus `pull-requests: write` and `issues: write` is what lets it post the review and
+comment. `pi.version` (left unset) decides which pi CLI the job installs. Every *other* action in this
+repository is pinned by full commit SHA. If the reviewer is ever pointed at untrusted fork code, or the
+App gains any push permission, this exception goes and the generator pins a release and maps secrets
+explicitly instead.
 
 ## Repository settings (from Sepia's REPO-SETTINGS.md)
 
