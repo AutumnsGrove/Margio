@@ -186,7 +186,7 @@ polish, and the UI exists first as the thinnest thing that can write a note.
 
 | # | Slice | Status |
 |---|---|---|
-| S0 | Skeleton and rules: repo, docs, Go module, `/healthz`, Makefile, SvelteKit placeholder | **done 2026-12-18** — `make check` green, `/healthz` two fields, `/` serves the embedded shell. GitHub remote + `pi-review.json` arrive with the remote |
+| S0 | Skeleton and rules: repo, docs, Go module, `/healthz`, Makefile, SvelteKit placeholder | **done 2026-12-18** — `make check` green, `/healthz` two fields, `/` serves the embedded shell. public GitHub remote created 2026-12-18; `pi-review.json` and CI workflows to come |
 | S1 | A way in: compose, Dockerfile, install, Host/Origin + identity lock, `/` serves the shell | not started |
 | X1 | **Sync spike** (timeboxed): server version log + two fake clients, offline edits, conflict, lost response, crash mid-sync | not started |
 | S3 | Data layer: vault dir, SQLite schema + migrations, FTS5 check, fs watcher, `snapshot`, `doctor` | not started |
