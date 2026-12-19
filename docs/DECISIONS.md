@@ -187,3 +187,293 @@ other corrections hold; the risk bound in `docs/CI.md` and this entry is now the
 installation token narrowed to `contents: read` — with a bot-authored PR explicitly **not** one of them until
 `skipBots` is turned on. Bounds about GitHub's own behavior are worth checking against the condition before
 they are written down.
+
+## D21 — Working name Reverie, provisional; nothing renamed yet
+
+Settled 2026-12-19 (Q&A round 4), explicitly **not final**: she is unhappy with Margio (D1) and said "let's just
+call it reverie for now. It's likely going to change again." Until she settles a name, conversation and new
+mockup copy may say Reverie, but D1 stands, no code, module path, image name, port-reservation text or
+homelab doc is renamed, and the repo keeps `margio` everywhere. When a final name is chosen, a new entry
+supersedes D1 and lists the rename scope. Note for that entry: Reverie is also a name she has considered for
+another grove service, so choosing it here means retiring it there. Her taste, for the next round of names:
+dreamy atmosphere, and the mouthfeel of Obsidian (firm, mineral, three beats), not sleep imagery.
+
+## D22 — Capture is note-first, with a slip box (proposed)
+
+Proposed 2026-12-19 from Q&A round 5; she agreed with the direction ("what if we did that?"), not yet with
+every detail. D16 stands (a composer sheet), but its shape widens: the `+` starts a **note**, not only a line
+in today's journal. Destinations: a new note (with a folder picker, default `Inbox`), a **fleeting** note
+(Inbox, tag `fleeting`, waits in the slip box) or today's journal. "Also log it in today's journal under the
+date" is a toggle, **off by default**. The slip box is a screen that lists fleeting notes with a suggestion for
+each (append to a close note, link a person, make a new permanent note); nothing moves until she taps and
+"let it go" moves to Trash, never deletes. The model is the FLAP loop (capture, process, write) from
+No Boilerplate's Obsidian videos: process daily while the thought is fresh. Everything is still a markdown
+file; the slip box is a view over `Inbox/` and the `fleeting` tag, not a second store. Open: what she meant
+exactly by "append to the journal with the specific date" (read here as the toggle above), and whether the
+slip box nudges daily.
+
+## D23 — Link suggestions: embeddings propose, a small model picks among about ten, she decides (proposed)
+
+Proposed 2026-12-19. Her worry: a decision model "is limited to about 256 options". Answer: the model never
+sees the vault. Three tiers, cheapest first. (1) **Names** match deterministically against the People folder
+(file name plus `aliases`), no model, no guessing. (2) **Meaning**: the S11 embedding index (BUILD S11) gives
+cosine top-k, k about 8 to 10, over the whole vault however large; this alone drives "Suggested links", the
+graph's dashed edges and "Related by meaning" in search. (3) **Choosing**: only when a decision is wanted
+("which of these does this fleeting note belong to?") nova `decide` picks among those ten, so the option
+limit never binds. Offline or without the server, a plain word-overlap match gives weaker suggestions. Every
+suggestion is a tap; accepting one is an ordinary note edit (one new version). This pulls the embedding part of
+S11 earlier than the "ask your notes" part, and needs a `STACK.md` row and her approval of the model before it
+is built (BUILD S11 gates).
+
+## D24 — Margin notes ("vines") are `^1` plus a `^1:` line (proposed)
+
+Proposed 2026-12-19. Inspired by `vines` in her Lattice repo (gutter notes pinned to an anchor: a side column
+on wide screens, inline after the anchor on small ones) and theverge.com. In the file: `^1` after the words,
+and a line `^1: the note` anywhere. A setting turns margin rendering on or off; off, the numbers stay and the
+notes render as a list, so the file never changes and stays readable in any other editor. Math is parsed
+before the marker so `$n^2$` is unaffected. Open: she may prefer the standard footnote form `[^1]` (other
+tools render it); the mockup follows her wording.
+
+## D25 — Widgets are fenced blocks; bookmarks are a markdown file (proposed)
+
+Proposed 2026-12-19. A widget is a fenced block whose first line is the word `widget` and a name, with `key:
+value` lines inside: `tasks`, `recent`, `inbox`, `bookmarks` to start. It is plain text in the file, so
+nothing is lost without the app, and a widget only reads; it never writes. Bookmarks (notes, a heading or
+block, a pasted URL) live in `_margio/bookmarks.md` so they sync and survive like any note (D2, "everything is
+a markdown file"); suggestions to bookmark come from pasted links and often opened notes.
+
+## D26 — Icons are Lucide, bundled (proposed)
+
+Proposed 2026-12-19, at her invitation ("Lucide icons... that's like house icon pack"). It matches the line in
+`STACK.md` ("Lucide components if any are needed, bundled") and the house sheet. The mockups inline Lucide
+1.94.0 (ISC). In the real build each icon is imported as a component and bundled; nothing is fetched at
+runtime. A `STACK.md` row is added in the same commit as this entry.
+
+## D27 — A command palette, reached by pulling down from the top bar (proposed)
+
+Proposed 2026-12-19 from her idea ("a command palette like Obsidian and VS Code have... maybe we swipe down
+from the top bar area... that's where we can put a little bit of everything"). It is the quick switcher
+(review item G2) with a `>` in front: one box, notes by default and grouped commands after `>`. Desktop:
+Ctrl+Shift+P. Phone: pull down from the top bar, with a visible handle and a tap as the fallback (a swipe is
+not discoverable and not testable in the mockups). New features may land as commands before they earn a
+button. Open: the gesture, ordering by use, and commands that act on a selection once the AI slice exists.
+
+## D28 — Palette: pinned and recent commands, hold-to-pin, + also opens it, AI tasks are commands (proposed)
+
+Proposed 2026-12-19, building on D27 with her answers (Q&A round 5c). The palette has no mode pill. Pinned
+commands, then Recent, then the full grouped list. Holding (or right clicking) a command offers Pin or Unpin.
+The + button opens capture on a tap and the palette on a hold, so there are several ways in. AI tasks (compose
+from this note, turn the selection into tasks, summarize, draft from fleeting notes, ask your notes) are
+commands in their own group, planned with the AI slice (S11). Standing rule: a new function in the app is
+registered as a command, so the palette is always the complete list of what the app can do. Pins and recents
+are per device, stored in settings, not in the vault. Open: the exact hold gesture on +, whether pins sync.
+
+## D29 — Literature shelf and an embedded Listen player (proposed)
+
+Proposed 2026-12-19 (Q&A round 5e). Highlights and notes from Harbor (saved articles) and Glimmer (books) arrive
+as plain markdown notes in a top-level `Literature/` folder, each with its source, quotes and her notes, and a
+stable id comment per quote so a re-import updates instead of duplicating. The apps push through a write-only,
+per-service bearer door (the S12 ingest API); the notebook writes the files, so D2 holds and neither app is read
+from. Neither app exports highlights automatically yet, so each gains full markdown export; this is a request to
+those repos, not a change made here. A setting, Reading, chooses where new highlights go: the slip box, or only
+logged in Literature. Either way the note exists. The slip box has no daily nudge, no overdue banner and no
+count; "Let it go" moves the note to `Archive/`, which stays searchable and restorable, never to Trash.
+Listen: any note or Literature item can be read aloud by Glimmer's own player, embedded as an iframe pinned to
+the top, with Glimmer's word highlighting. The iframe is first-party (Glimmer on the same tailnet) and is a
+deliberate, narrow exception to "no third-party script at runtime": it must be served from an allowlisted
+Glimmer origin, needs a frame-src entry in the notebook's CSP, and carries a per-consumer Glimmer token whose
+name only appears in docs (`GLIMMER_TOKEN_<CONSUMER>`). Nothing it plays is stored in the vault. Depends on
+Glimmer shipping its `/embed/{id}` route (its S6, surface still undecided); until then the notebook could link
+out. Open: whether a highlight made while listening saves straight to the source note.
+
+## D30 — Markdown stays the truth; SQLite stays the index and history (proposed)
+
+Proposed 2026-12-19 (Q&A round 5f). Restates D8 and adds one thing. The files are the truth because the notebook
+is meant to be the central markdown repository for every homelab app: other tools, git, grep and a file manager
+must read the vault directly, and an export can never drift from what is stored. SQLite already is the sidecar:
+the rebuildable index plus the version and sync history. Because the history exists only there, the backup unit
+is one bundle: the vault directory plus a consistent copy of the database (`VACUUM INTO`), written by the
+`snapshot` command as a single archive. That gives the one-file backup she likes in SQLite-first apps without
+making the database the truth. Costs accepted: a file watcher, atomic writes, and a reindex on a rebuild.
+
+## D31 — Every screen has a visible way in (proposed)
+
+Proposed 2026-12-19 (Q&A round 5g). Rule: every screen is reachable from a visible control, never only from the
+command palette. Laptop: the left rail carries Notes, Search, Today, Slip box, Literature, Graph and, at the
+bottom, Settings. Phone: the tab bar is Notes, Search, +, Today and More, and More lists Slip box, Literature,
+Graph, Trash, Settings and the palette. Note-level screens (History, Links) live in the note menu. The mockups
+should carry a walker test that follows visible controls from the editor and fails on an unreachable screen, and
+the real app should carry the same test; neither exists yet. New screens added later must be added to More or the rail in the same commit. Graph moved
+off the phone tab bar to make room; she can say if it should come back.
+
+## D32 — Books: link out to Glimmer first, no epub in the vault yet (proposed)
+
+Proposed 2026-12-19 (Q&A round 5g). Storing whole books is a later goal. Until then the notebook does not parse
+epubs: a Literature note for a book carries its Glimmer link and an "Open in Glimmer" action, and the epub stays
+in Glimmer. Revisit when Glimmer's own vault (its S5) lands, since two stores of the same book would break the
+one-copy rule. If books ever move here they are attachments (blobs next to the vault), and the epub parser is a
+`STACK.md` row decided then. Open: whether Literature notes for books should embed the cover.
+
+## D33 — D30 settled: one storage mode, no SQLite-first or D1 mode (settled)
+
+Settled 2026-12-19 (Q&A round 5h). Markdown files are the truth and SQLite stays the index and history, as D8 and
+D30 say. There is no SQLite-first mode and no storage-comparison spike. A hosted or Cloudflare D1 version is far
+out of scope and is not designed for now. Reason in her words: the sync engine, file changes included, is far
+simpler when the files are the truth. Keep storage calls behind a narrow interface only because that is good
+structure anyway, not to prepare a second backend. The daily R2 backup and the one-bundle `snapshot` from D30 stand.
+
+## D34 — Margin notes are standard footnotes (settled)
+
+Settled 2026-12-19 (Q&A round 5i). Amends D24: a margin note is `[^1]` in the text and a `[^1]: text` line,
+the standard footnote form, so other markdown tools read the vault. She will mostly never type it: the Margin
+note button and shortcut write both parts. Mockups updated. The `$n^2$` math case is unaffected.
+
+## D35 — Ingest order, models, automatic frontmatter, daily notes, phone storage (proposed)
+
+Proposed 2026-12-19 (Q&A round 5i), from her answers.
+- **Ingest order (S12):** Harbor first, since it already enriches what it saves (tags, kind, summary). Glimmer
+  next; both need full markdown export, and every homelab app is to export markdown the same way (shared shape
+  still to be drafted).
+- **Models:** all model calls go through Nova to OpenRouter. Embeddings use whatever Nova offers that is cheapest
+  and best for this use. A future chat loop uses Nova with a DeepSeek flash model she named; the exact model id
+  is checked against OpenRouter when that slice is scheduled, not assumed here. No key in the repo.
+- **Frontmatter is the app's job:** title, tags, dates, aliases and source fields are kept in sync and sorted
+  automatically, in a fixed key order, without her touching them, in the way Harbor enriches items. Rules to
+  settle when drawn: which keys the app owns versus which are left verbatim (D17 keeps unknown keys untouched),
+  and that an automatic change is a version she can undo, never a silent rewrite.
+- **Daily notes:** default time zone is US Eastern (America/New_York), including its daylight saving changes;
+  the day boundary hour is still open.
+- **Templates:** later. When built they are an easy, visible picker, not a settings dig.
+- **Markdown syntax:** the editor should make richer syntax easy through buttons, commands and suggestions, so
+  she never has to remember it. A link-syntax audit of the real vault comes before S4 finalises renderers (G6).
+- **Journals:** her existing journal-to-Obsidian sync keeps running; importing them is a manual, later step.
+- **Phone storage (open):** a 2.6 GB vault cannot be fully replicated on a phone, and a lot of the data will live
+  in browser storage. Needs a load-on-demand design for note bodies and attachments (G15). Not decided.
+
+## D36 — Desktop: a sync agent first, a native Swift app as the later target (proposed)
+
+Proposed 2026-12-19 (Q&A round 5j). Amends D15. First, a small background agent mirrors a real folder of `.md`
+files on the Mac against the server over the same API, and the editor is the installed PWA. No window toolkit is
+chosen, which answers her dislike of Tauri. Later, a native SwiftUI Mac app is the target; she wants to learn
+Swift and this is a good first full app. Rules for the agent: the server stays canonical and the single writer
+(D2); an edit made in the folder, even while the agent was not running, becomes a normal change with its
+`base_hash` on the next start and goes through the same conflict path, so nothing is lost. Shared sync fixtures
+(JSON cases for base hashes, 409s, tombstones) must pass in both the TypeScript client and the agent, so the two
+cannot drift. The agent keeps every note body on the Mac but fetches large attachments when first opened.
+Open: the agent's language (Go is the working assumption) and whether it needs a menu-bar item.
+
+## D37 — Phone: fast first, bodies load on demand (proposed)
+
+Proposed 2026-12-19 (Q&A round 5j). Speed beats completeness on the phone. The shell opens straight to capture
+and never waits on the network or the database (precached shell only, per the service-worker rule). The device
+keeps a light replica: the title and path index of the whole vault, today's note, recents, bookmarks, pinned
+notes, the outbox, and any body she has opened, cached with a size cap and evicted least recently used. Other
+bodies are fetched when opened and search falls back to the server when online. Attachments are never bulk
+downloaded. Her worry about bulk sync is accepted: a full replica is a desktop concern only. Budgets to set and
+measure when the shell exists (not promised yet): time to a typing cursor from a cold start, and from a warm one.
+Open: the cache cap, and whether the title index is small enough to keep fully (about 2,110 notes, so likely).
+
+## D38 — A capture door modelled on Harbor's, through a public append-only Worker (proposed)
+
+Proposed 2026-12-19 (Q&A round 5j). An iOS Shortcut posts text with a bearer token to a small public Cloudflare
+Worker that can only append to a queue (no read path), and the server on the potato pulls the queue over the
+tailnet. Margio itself still listens only on loopback behind `tailscale serve`; nothing inbound is added, so the
+exposure rule holds. The pull is not a second writer: the poller hands each item to the same single write path
+as `POST /api/ingest` (S12), as a `note.create` with source `shortcut`, landing in `Inbox/` as a fleeting note so
+it appears in the slip box; she can instead pick a folder in the Shortcut. A leaked token can add junk and
+nothing else, and is revocable from settings; only its hash is stored. The Shortcut fails loudly on a bad token
+or no network, keeps the text, and never claims success. A tailnet-only `/quick` page is the no-token fallback,
+as in Harbor. Open: a separate Worker for Margio or a shared one with Harbor (a separate one is the lower-blast
+radius default), and the token name, which goes in docs only. Needs a `STACK.md` row for the Worker's runtime
+if any dependency is added there.
+
+## D39 — Storage and sync behaviour are options, not fixed modes (proposed)
+
+Proposed 2026-12-19 (Q&A round 5j). Amends D36 and D37. Keeping every note on the Mac is the default but a
+setting, and so is how much each device keeps (everything, recents and bookmarks only, or titles only), how large
+the cache is, and whether attachments download automatically. Each device chooses for itself, and the choice is
+stored per device in settings, not in the vault. The defaults are the fast ones from D37 on the phone and
+everything on the Mac. Rule for the real app: a new storage or sync behaviour ships with its setting, and the
+sync engine never assumes a device holds a given note.
+
+## D40 — Capture door: its own Worker, lands in Inbox, slip box files into folders (settled)
+
+Settled 2026-12-19 (Q&A round 5j). Resolves the two open points in D38. The Margio Worker is separate from
+Harbor's, with its own queue and tokens. Shortcut text lands in `Inbox/` as a fleeting note by default, so it
+shows in the slip box. The slip box can move a note into any folder from its card (Move to folder), and a note
+can be sent back to the slip box from its menu, so filing is reversible both ways. Moves go through the normal
+single write path.
+
+## D41 — One shared markdown export shape for every app (proposed)
+
+Proposed 2026-12-19 (Q&A round 5k). Every homelab app exports to the shape in `docs/EXPORT.md`: one file per
+item, Obsidian-style frontmatter in a fixed key order with `source_app` and `source_id`, files under
+`Literature/<App>/` (non-reading Harbor items under `Saved/<kind>/`), and app-owned sections marked with
+comments so a re-send updates only those and never her own words. Text only in version 1. This keeps the vault
+the central markdown repository (D30) and the apps' exports interchangeable. Harbor adapts first, Glimmer next.
+Open: the exact comment syntax after a fuzz test of the section parser, and the day this is requested from
+Harbor's and Glimmer's repos (this repo only documents the contract).
+
+## D42 — Daily note day: midnight, one home zone, set in the vault (settled)
+
+Settled 2026-12-19 (Q&A round 5l). Settles the open part of D35 and review gap G9. The day starts at midnight by
+default; settings offer 3 am and 4 am, where Today opens the previous day's note before that hour. One home time
+zone decides the day for every device, default `America/New_York` (she is in Atlanta, GA), so a day is the same
+note everywhere and a clock that disagrees cannot make two notes. Changing the zone is one setting if she moves;
+daylight saving follows the zone automatically. The setting lives in `_margio/settings.md` in the vault, so it
+syncs and survives a restore. The server computes "today" from this zone, never from the device or the wall clock
+in tests (the clock is injected). Edge cases to test: the spring and autumn clock changes, a note created at
+11:59 pm that syncs after midnight, and a zone change on a day that already has a note.
+
+## D43 — Highlights made while listening (settled)
+
+Settled 2026-12-19 (Q&A round 5m). Closes the open point in D29. Reading a Glimmer book or a saved article: the
+highlight is made in Glimmer's player, Glimmer stores it (it stays the one owner, so there is no two-way sync and
+no second store, per its D38) and pushes the updated export to the notebook straight away. The quote then appears
+in the source's Literature note, in the app's marked highlights section (D41), and goes to the slip box or stays
+only logged according to the Reading setting (D29). Listening to one of her own notes: the sentence is wrapped in
+`==...==` in the note itself, which is plain markdown any editor reads; her words are wrapped, never changed, and
+the edit is an ordinary note change through the single write path. Either way she sees a short toast with Undo and
+playback does not pause. Undo of a Glimmer highlight deletes it in Glimmer, which then pushes again. A highlight
+the push could not deliver is kept in Glimmer and retried, so nothing is lost. Needs Glimmer to push on change,
+which is a request to that repo.
+
+## D44 — Phone cache default, gzip, and a batch bodies endpoint (settled, numbers to be measured)
+
+Settled 2026-12-19 (Q&A round 5n). Closes the open cache cap in D37, with the real numbers still to be measured.
+- **Phone default is medium:** the whole title and path index, today's note, recents, bookmarks, pinned notes, and
+  the bodies of a rolling history of her last 200 opened notes, or a total size cap if that is reached first
+  (long "auto journals" of a couple of thousand words are bigger than a typical note), least recently used
+  evicted. Attachments are never bulk-downloaded. Still a setting per device (D39).
+- **The cache is disposable and the outbox is precious:** unsent edits, and today's note, are never evicted. The
+  app asks the browser to keep its storage and shows the result in settings (review gap G4).
+- **Compression:** gzip, from Go's standard library, on API responses and the precompressed shell. Brotli needs
+  a dependency and a `STACK.md` row, so it waits for a measurement that justifies it. Images are never
+  recompressed; any size savings come from serving smaller derivatives later. Tailscale already encrypts the link.
+- **A batch bodies endpoint is in the plan now:** `POST /api/contents/batch`, up to 100 hashes, an 8 MiB response
+  cap, `missing` for anything left out. She wants a good transit path in place before images and more apps make
+  it matter, even if first measurements show a small win today.
+- **To measure before locking the cap:** total bytes of the `.md` files only, the largest note, bytes for 200
+  typical opens, and first-sync time with and without the batch. Only numbers go in the repo, never note content.
+
+## D45 — Reconciling D4, D15, invariants 10 and 12, and the intake sheet (proposed)
+
+Proposed 2026-12-19 (pi-review of PR #4). Supersedes the parts of earlier entries below; `PLAN.md` and
+`docs/BUILD.md` are edited in the same commit to match.
+- **D4 (full offline replica) is amended by D37, D39 and D44.** Every device keeps an offline replica, but how much
+  is a per-device option: the Mac every note body by default, the phone a medium set. D35's "phone storage not
+  decided" is superseded by D44.
+- **D15 and D4's shared-client rule are amended by D36.** The desktop agent is a second sync implementation, so
+  BUILD invariant 10 now says it must pass the same JSON sync fixtures as the TypeScript client (base hashes, 409s,
+  tombstones, idempotent ids). BUILD S13 and the `PLAN.md` S13 row say the same.
+- **BUILD invariant 12 and the intake sheet gain one named exception.** Besides the AI slice, the capture door
+  (D38, D40) is an outbound call: the server polls its own separate Cloudflare Worker queue. Boundary, to be
+  written into the capture door's service doc before the first call: the Worker holds only captured text until the
+  server acknowledges it, then deletes it, and unacknowledged items expire after a set time (proposed 14 days);
+  it has no read path; each token is hashed, scoped to append, rate limited, and each item is size capped
+  (proposed 64 KiB); no content is logged; the Worker never sees the vault. The poll is not a second writer: items
+  go through the single write path. No live Worker in tests or CI: a hand-written fake behind an interface.
+- **S12 paths:** apps that follow `docs/EXPORT.md` use its paths; the `services/<service>/<slug>.md` default stays
+  for services that do not. `Saved/<kind-slug>/` uses a normalised slug of `kind`, so free text can never become
+  an unsafe path segment.
+- **Margin notes:** the `PLAN.md` remaining-questions item no longer lists `^1` versus `[^1]` as open (D34).

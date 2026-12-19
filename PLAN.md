@@ -17,8 +17,9 @@ HTTP API, limits, gates and per-slice acceptance criteria — is `docs/BUILD.md`
 
 One person: Autumn. Devices: a MacBook Air, an iPhone (installed to the Home Screen via `tailscale serve`),
 and later a Mac mini. The vault lives on Le Potato (`~/Margio/data/vault`, a directory of `.md` files plus
-`attachments/`) and is served on the tailnet; every device keeps a full offline replica so writing works with
-no connection.
+`attachments/`) and is served on the tailnet; every device keeps an offline replica so writing works with
+no connection. How much each device keeps is a per-device option (D39, D44): the Mac keeps every note body by
+default, the phone keeps a medium set and fetches the rest on open.
 
 The job to be done: think in notes. Write quickly, link freely, find anything by search or by graph, and
 never lose a word to a sync bug. It is not a wiki for a team, not a second brain with databases, not a
@@ -66,9 +67,9 @@ publishing platform.
   one canonical note per service/doc. The pitch names Sepia, pixelsort-go, Harbor and Outpost; which goes
   first is settled when that slice is scheduled.
 - **Desktop app (D15):** a real local-folder replica, Obsidian-like — owns a folder of `.md` files on the Mac
-  and syncs through the same sync client; the server vault stays canonical. **The toolkit is open (not
-  Tauri)** — revisit when the desktop slice is scheduled. The sync client is written DOM-free from day one
-  so any shell can reuse it.
+  and syncs against the same API; the server vault stays canonical. **First a small sync agent, later a native
+  SwiftUI app (D36); not Tauri.** The agent is a second sync implementation, kept honest by shared sync
+  fixtures that the TypeScript client also passes. The TS client is still written DOM-free from day one.
 
 ## Architecture, in one page
 
@@ -194,7 +195,7 @@ canvases; plugins include dataview, Raindrop highlights, quickadd and daily note
 - **Secrets**: none required for the core app; ingest tokens (per service) and, if AI lands, `OPENROUTER_KEY`
   live in `~/Margio/.env` (mode 0600), names only in docs. Public repo means synthetic notes only in
   fixtures, tests and CI logs.
-- **Outbound calls**: none for the core. Documented as a deliberate exception when AI lands (OpenRouter).
+- **Outbound calls**: none for the core. Two deliberate exceptions, each with its boundary written in a service doc: the AI slice (OpenRouter, via Nova) and the capture door's poll of its own small Cloudflare Worker queue (D45).
 
 ## Intake sheet (from homelab/docs/project-start.md §4)
 
@@ -210,16 +211,16 @@ canvases; plugins include dataview, Raindrop highlights, quickadd and daily note
 | Backup | Own R2 bucket `margio-backups`, nightly, 30 days; restore drill before it counts. **Bucket does not exist yet** |
 | Exposure | loopback + `tailscale serve`; no exception, no Funnel, no accounts |
 | Identity lock | Enforce `Tailscale-User-Login` on every route except `/healthz`; Host+Origin beneath it (D9) |
-| Outbound calls | none in the core; the AI slice will name OpenRouter and put the boundary in the service doc |
+| Outbound calls | none in the core; two named exceptions: the AI slice (OpenRouter) and the capture door poll (D45), each with its boundary in a service doc |
 | Secrets | none core; per-service ingest tokens and `OPENROUTER_KEY` names only if those slices land, in `~/Margio/.env` 0600 |
 | Models/providers | AI slice: OpenRouter (nova decide) for answers + local Ollama `nomic-embed-text` embeddings; ask-your-notes first (D13) |
 | Irreversible actions in UI | Deleting a note or a version, restore-from-version. Deletes are tombstones (restorable from version history); destructive UI confirms |
 | Limits | request body cap (1 MB notes, 8 MB attachments), batch cap on sync push, deadlines on every network call, cursor page size. Exact table lands with the data layer |
-| Mockups | none yet — needed before the editor slice; layout/theme direction settled (D17) |
+| Mockups | interactive, in `mockups/` (PR #4), reviewed in Q&A rounds 4 and 5; layout/theme direction settled (D17), later features proposed in D22 to D26 |
 | Meridian | everyday section, build stamp vital; actions restart/stop/start/update; snippets in `homelab/docs/margio.md` (PR #21); planning-time issue still to file |
 | Installable app | manifest + icon set + service worker **yes** (offline requires the worker). Icon master: to draw |
 | Post-boot check | `check_docker_health` + `check_http http://localhost:8901/healthz` |
-| Cloudflare Worker | no |
+| Cloudflare Worker | the core: no. The optional capture door (D38, D40) has its own separate Worker and queue, see D45 |
 | Licence | MIT |
 
 ## Build order and status
@@ -237,14 +238,14 @@ polish, and the UI exists first as the thinnest thing that can write a note.
 | S3b | Import: test folder first, then AutumnsGarden markdown-only pass; attachments second pass (D11) | not started |
 | S4 | Editor: CM6 live preview + Reading mode, extras (tasks, frontmatter, highlights/callouts, embeds, math, Mermaid), note open/save, writing-first shell, dark estate palette | not started |
 | S5 | Links: wikilinks, file-resolved links, backlinks, tags, embed transclusion, autocomplete | not started |
-| S6 | Search + daily notes (`Journal/YYYY`) + quick capture composer sheet | not started |
+| S6 | Search + daily notes (`Journal/YYYY`) + quick capture composer sheet; round 5 proposes widening capture to note-first with a slip box (D22) | not started |
 | S7 | Graph: d3-force, full + local | not started |
 | S8 | Offline PWA: IndexedDB replica, outbox, sync client (DOM-free TS), conflict/merge UI, blob sync, service worker | not started |
 | S9 | Update handshake + Meridian tile + homelab service doc + post-boot check + Meridian issue | not started |
 | S10 | Backups: R2 bucket, nightly timer, restore drill | not started |
 | S11 | AI: ask your notes (local embeddings, OpenRouter answers citing `[[notes]]`) — optional, open-ended | not started |
-| S12 | Ingest API: `POST /api/ingest` with per-service tokens; wire service docs (Sepia, pixelsort-go, Harbor, Outpost — order at scheduling) | not started |
-| S13 | Desktop app: real local-folder replica over the same sync client; toolkit open (not Tauri) | later |
+| S12 | Ingest API: `POST /api/ingest` with per-service tokens; wire service docs (Sepia, pixelsort-go, Harbor, Glimmer, Outpost; order at scheduling; Harbor and Glimmer highlights land in `Literature/`, D29) | not started |
+| S13 | Desktop: a small sync agent mirroring a real folder, shared sync fixtures with the TS client (D36); a SwiftUI Mac app later | later |
 | R | Release `v1.0.0` | not started |
 
 Each slice's acceptance criteria, tests, limits, API shapes and the gates that stop a session live in
@@ -266,6 +267,14 @@ scheduled:
    the vault layout changes.
 5. **Attachments second pass + sizes**: the AutumnsGarden attachments pass (after the markdown-only import)
    needs a size/upload plan once the importer has run on the test folder.
+
+6. **Capture shape (D22 to D26, proposed)**: note-first capture and the slip box; what "append to the journal
+   with the specific date" means; (settled: no daily nudge, D40-era answers in Q&A round 5e; margin notes are `[^1]`, D34); widget
+   names beyond the first four; where suggestions sit (links panel, chips, graph). The interactive mockups
+   carry each as a question.
+7. **Suggestions need the embedding index** (BUILD S11): decide whether that part ships before "ask your
+   notes", and approve the embedding model, before any slice relies on it.
+8. **The name** (D21): provisional, still open.
 
 ## Non-goals for v1
 

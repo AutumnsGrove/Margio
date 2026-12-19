@@ -115,3 +115,234 @@ Journal/2026. AmberSync Test Vault on Desktop has 1 note.) → D11.
 See `PLAN.md` "Remaining questions (deliberately open)": capture gesture beyond the composer sheet, desktop
 toolkit (not Tauri), ingest order among the four services, daily-note folder default, attachments second-pass
 sizing.
+
+## Round 4 — 2026-12-19 — the name, again
+
+Margio "sucks" as a name; she wants something better. Four rounds of candidates were offered (page and
+margin words, growing things and domestic words; then dreamy and sleep words; then light and air words).
+
+> "Reverie feels kind of nice. I mean... I am tracking down my thoughts over time. I could say I slept on it
+> or something. It is a service in the grove but im not sold on the idea for that one anyways."
+> "Not doing it for me. Let's keep drafting. Feel... dreamy" / "No not actually dream. Just stay dreamy.
+> That's the vibe im liking."
+> "Let's just call it reverie for now. It's likely going to change again. I'm gonna sleep on it. It just
+> still doesn't feel right. I like how obsidian feels in the mouth. It also feels like it fits what the app
+> does. It's like taking down the notes and stuff. It just feels right"
+
+Read: the atmosphere she wants is dreamy and soft; the mouthfeel she wants is Obsidian's (firm, mineral,
+rhythmic, a material that suits taking notes). → D21 (working name only).
+
+## Round 5 — 2026-12-19 — the mockups, first feedback
+
+She went through the interactive mockups (`mockups/`, PR #4) and answered in prose. Working name for now: "the
+notebook". Her words, by theme:
+
+**Capture and the slip box.** "I really like the quick capture vibe... I'd like it to capture an individual
+note, not just append to the daily note." / "what if we did that [a Zettelkasten]?" She watched No Boilerplate
+(Tris Oaten) on Obsidian for learning: fleeting notes, atomic notes, a slip box, building up a vault. Capture
+destinations: "new note, add to daily note, etc." / "I think that appends to the journal with the specific
+date is an option that we can toggle, default to being off." The Earlier today list: "not super sold."
+Wants "suggested bookmark additions" in the editor.
+
+**Smart links.** A contact book with names auto-linked to People notes; fleeting-to-permanent triage; similar
+notes by embeddings. Concern: a decision model "is limited to about 256 options". The graph "is not that
+useful" because she is "bad at cross-linking", so surface connections instead (suggested links). The mockup
+graph "doesn't look like real d3" (it is a hand-rolled deterministic layout standing in for it).
+
+**Margin notes.** Inspired by theverge.com and her `vines` feature in grove.place (Lattice repo). Markdown
+form: a superscript caret and a number, `^1`, pointing to the margin. A toggle in a (very big) settings panel.
+
+**Top bar and editor.** Sync status "preferably smaller, and preferably less spacing" next to copy link and
+the writing/viewing toggle (she likes copy link, will rarely use view mode, wants it kept). An overflow menu
+for hidden tools. The title gets clipped: "word wrapping... 2 or 3 lines". She likes chips, properties, Mermaid,
+table, math, highlighted code and the callout; wants a smart keyboard-accessory bar like Obsidian's (also in
+quick capture: bold, italic, annotation caret) as shortcuts and a bar. The "little comment box" would look
+better as a callout. Widgets "via fenced backtick blocks", with a variety.
+
+**Navigation and screens.** Likes the bottom nav (items not final) and "especially" the always-visible + in
+the middle. New note should be easy, with a way to choose the folder. Note list should show nesting; the
+Folders tab should show nested folders ("Journal 2026"). Likes backlinks, word count, history, daily note
+with timeline, search, conflict ("looks like a diff"), trash, sync/settings, first sync. Did not know where
+the search folder/tag chips come from (they are vault-derived filters; now labelled). Wants FTS5 plus "magic".
+Needs "a big settings panel". Icons: "You're more than welcome to use Lucide icons... That's like house icon
+pack." A desktop app (MacBooks, Mac mini) that syncs files for faster reads is a future item (D15).
+
+She said she would sleep on it and send more tomorrow. → D22 to D26 (all proposals; she has not said yes to
+the specifics, only to the direction), mockups and plan docs updated. The name stays open (D21).
+
+## Round 5b — 2026-12-19 — a command palette
+
+> "what about a command palette like obsidian and vscode have?... maybe we swipe down from the top bar area?
+> ... we could show the panel properly open, of course, but i mean like i won't be able to do the action here.
+> ... that's where we can put a little bit of everything. it'll be nice to add features into there"
+
+→ D27. The mockup shows the palette open (Command palette tab, or the handle on the phone top bar).
+
+## Round 5c — 2026-12-19 — palette details
+
+> "it doesnt need the 'commands' pill in there. we could have it be plus on the plus button as well! im ok with
+> multiple invocations. and for the commands at the top.... YES. we have a way to show recent uses, and a way to
+> 'pin' by holding down on a command and selecting a button. and YES itll be a way to quick compose with ai
+> tasks as well for sure for sure. like i said. we add a function to the app, and the command ends up here"
+
+Read: the + button also opens the palette (read here as a hold; tap still captures). Pinned and Recent sit at
+the top; holding a command pins it. AI tasks (compose, summarize, turn into tasks) are commands. Rule: every
+new function in the app registers a command. → D27 updated by D28.
+
+## Round 5d — 2026-12-19 — settings navigation
+
+> "i dont like the settings menu. i'd rather it be nested menus with a bac button than a weird pill thing at the top"
+
+→ Settings is now a grouped list of sections; each opens its own page with a back button, on phone and desktop.
+No decision needed (layout only); noted here so the pill row is not brought back.
+
+## Round 5e — 2026-12-19 — the slip box, Literature, Harbor and Glimmer
+
+> "it dosent need ot be a dialy nudge sort of thing. i dont want this to feel like a chore. and let it go is an
+> archive thing. ... we have two apps i want to integrate here. harbor, and glimmer. ... glimmer has plans to have
+> future consumers where their app gains a mini glimmer to basically do the read aloud pipeline there. i want that
+> as a part of this notebook app as well"
+
+Answers to the three slip-box questions: no daily nudge (it must not feel like a chore); "Let it go" archives;
+Literature is a shelf for what she reads and listens to.
+
+> "proposal one sounds amazing. dont want it to feel like too much - just a light touch ... harbor and glimmer both
+> are going ot need full markdown export support ... i want ALL my homelab apps to have good markdown export ...
+> this will become the central markdown repository. proposal 2. this makes a lot of sense. proposal three. yes."
+
+> "i think we have an embed player in the iframe, that when started has the iframe like sticky on the top ...
+> and does the glimmer highlighting in the reader experience." On Literature: "option a ... a settings toggle ...
+> maybe at some points i want highlights to go to the slipbox automatically. maybe at another point i want it to
+> just get logged and nothing more."
+
+→ D29 (Literature and the Listen player). The slip box loses its counts, banner and daily framing; the rail shows
+a quiet dot, not a number.
+
+## Round 5f — 2026-12-19 — SQLite or markdown as the truth
+
+> "see just about every app i use is basically a sqlite DB that carrys all the info. makes backing up super
+> easily. but the plan for this is a big bundle of markdown files. should we have a sidecar-like sqlite DB ...
+> or sqlite first where all data lives in the DB but can easily be exported ... or like.... just markdown? ...
+> will it be RIGHT for the goal of this app."
+
+→ Answered in conversation; D30 (proposed) keeps D8 and adds a one-file backup bundle. Open for her to confirm.
+
+## Round 5g — 2026-12-19 — reachability, books, two storage modes
+
+> "how do u get to the literature panel.... we need to make sure every panel has a way to actually GET TO IT. ...
+> how do we open the settings panel? obviously this stuff could be opened from the command palette... sure. but
+> like. we need an obvious way in."
+
+→ D31. The phone tab bar gains More; the laptop rail gains Literature. A walker test (still to write) should fail
+if any screen cannot be reached from visible controls.
+
+> "storing the actual damn books in here. that might be a much later thing but... epub support???? ... or we could
+> just have it shell out entirely to glimmer and be like 'wanna read this epub? open it in glimmer'"
+
+> "i think we do a test where we build it to be markdown first but have a mode where you can be sqlite first. ...
+> imagine one day i bring this to a real service. we could just easily port the sqlite first method to being d1 ...
+> so maybe we have both approaches supported? from the get go? would that be difficult?"
+
+→ Answered in conversation. D32 (proposed): books stay in Glimmer for now. D30 is not changed: a storage
+interface is kept narrow so a second backend is possible later, but only the files backend is built first.
+
+## Round 5h — 2026-12-19 — storage settled
+
+> "oh yeah omg i totally forgot about the entirety of the sync engine when it comes to supporting file changes and
+> stuff. oh yeah. markdown would be like 200x easier when it comes to that. we keep sqlite going, and sure, it can
+> sync with our engine as well. but maybe yeah that d1 business can stay super super far out of the way. and thats ok."
+
+→ D30 confirmed by her; D33 records what stays out of scope.
+
+## Round 5i — 2026-12-19 — open questions answered
+
+> "for 1 the standard approach. the goal here is the editor feels so nice that i never need to type that syntax
+> anyways so i'd rather long term compatibility."
+
+→ Margin notes are stored as standard footnotes `[^1]` (D34).
+
+> "lets do harbor first. it already has enrichments of data and so on."
+
+> "3. whatever is cheapest and best on openrouter. nova provides embedding tools for our usecase ... if we end up
+> with a chat interface - itll use nova for the loop, and the latest deepseek v4.1 flash 1214 model. also thru
+> nova, thru openrouter."
+
+> "the title, metadata, frontmatter, all of it should try and keep them in sync in as magical of a feeling as
+> possible. i always struggle to keep my frontmatter properly sorted and if it could be automatic? that would be
+> amazing. harbor already does a system like this where its enriched ... daily notes. im in EST, so we can
+> default it to that. templates.... maybe, but a further out thing. ... link stuff, we can do an audit i guess ...
+> i want to use more markdown syntax but i want to make it as easy to do as possible without remembering nuanced
+> syntax. ill likely start using this MAINLY first ... i can manually import those later. ... phone storage ...
+> obsidian is kind of a load on demand thing.... this whole thing might end up being a lot of browser cached
+> data lol."
+
+→ D35 (ingest order, embeddings and models, automatic frontmatter, EST daily notes, templates deferred, link audit,
+phone storage open). Next topic she chose: the desktop app.
+
+## Round 5j — 2026-12-19 — desktop, phone storage, a capture door
+
+> "we can do option a, with option d as a future target. i do want to try development in swift again. ... selective
+> sync.... yeah. that makes somewhat sense. im still not the most sure about this whole bulk syncing to a phone
+> idea. that part is worrying me a bit. i want this app to feel lightning fast. the faster it loads, the better.
+> because i think fast, and i want to record as soon as i think of it. that might also mean we need a way to do a
+> shortcut on ios quick capture or something where i can write in there and it auto lands to a specific folder ...
+> we did a quick capture shortcut for harbor where we launched a cloudflare worker and it handled ingestion and
+> connection with the potato over tailscale ... theres a bearer in the shortcut on the device it was super
+> convenient. what if we had something like that, but for this????"
+
+→ D36 (desktop), D37 (phone storage and speed), D38 (a capture door modelled on Harbor's).
+
+> "oh also for mac keeping all notes locally- yes. but its an option if that makes sense. its all an option."
+
+→ D39.
+
+> "separate worker for sure for sure. i'd also say inbox is the default landing spot, because then we get our slip
+> box view where i can easily move it back and forth later. we need to make sure that view can put things into
+> folders"
+
+→ D38 settled on both points (below); the slip box gets a folder picker.
+
+## Round 5k — 2026-12-19 — the shared export shape
+
+She asked for the shared export shape to be drafted, with questions. Answers (all recommended options):
+- Frontmatter keys: Obsidian-style (`title`, `created`, `updated`, `tags`, `aliases`, plus `source_app`,
+  `source_id`, `source_url`).
+- Folders: per app under `Literature/`; non-reading Harbor items under `Saved/<kind>/`.
+- Re-sending: the app owns only its marked sections and never touches text around them.
+- Attachments: text first, files later.
+
+→ D41 and `docs/EXPORT.md`.
+
+## Round 5l — 2026-12-19 — the day boundary
+
+> "lets do the day boundary. im in atlanta ga. make sure its configurable so if i move i can change it"
+
+Answers: the new day starts at midnight (3 am and 4 am are choices in settings); one home time zone for every
+device; stored in the vault. → D42.
+
+## Round 5m — 2026-12-19 — highlights made while listening
+
+She asked to settle where a highlight made while listening goes. Answers (all recommended options):
+- Glimmer owns the highlight and pushes the updated export to the notebook straight away.
+- Highlighting in one of her own notes wraps the sentence in `==highlight==` in the note itself.
+- Feedback is a tiny toast with Undo; playback never pauses.
+
+→ D43.
+
+## Round 5n — 2026-12-19 — phone cache and the transit path
+
+> "we can use gzip. i think the phone keeps maybe a medium amount of stuff by default. things like note text
+> obviously. titles. today, recents, bookmarks, and a rolling history of maybe the past 200 notes ive opened. its
+> either 200 or a cap of a certain size amount because some of my journals are 'auto journals' ... a couple thousand
+> words ... i bet most of that size is coming from attachments. not text. ... we should add batch bodies endpoint
+> to the plan. even if the measurements show it wont help a lot right NOW i might scale this and add image
+> support later ... having a great transit endpoint makes things better when its needed."
+
+→ D44.
+
+## Round 5o — 2026-12-19 — pi-review on PR #4
+
+pi-review found that D36 to D40 contradicted settled docs (D4, BUILD invariants 10 and 12, the PLAN intake sheet),
+that three places in the mockups still showed the day boundary as open, that filing from the slip box left a
+duplicate, that a repeat highlight corrupted markdown, and that `Saved/<kind>/` used free text in a path. All were
+fixed; D45 is the superseding entry. No new answers from her.

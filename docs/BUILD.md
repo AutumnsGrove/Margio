@@ -38,12 +38,14 @@ Each one is written so a test or the architecture test can enforce it.
    immutable.
 10. **Devices read and write only their local replica through the sync client.** No component fetches or
     saves a note directly; the sync client (`web/src/lib/sync`, plain TS, no DOM or Svelte imports) is the
-    only note writer on a device. It is reused by a future desktop shell (D15).
+    only note writer on a device. The future desktop sync agent (D36) is a second implementation, held to the
+    same JSON sync fixtures (base hashes, 409s, tombstones, idempotent ids) that this client passes.
 11. **No dependency without a `STACK.md` row.** Standard library first; pure Go, `CGO_ENABLED=0` except
     `go test -race`; `modernc.org/sqlite`, never `mattn/go-sqlite3`.
-12. **No outbound call in the core.** The only deliberate exception is the AI slice (OpenRouter for answers;
-    Ollama on the box for embeddings), named in the service doc before the first call. No live model in a
-    test or CI.
+12. **No outbound call in the core.** Two deliberate exceptions, each named in its service doc before the first
+    call: the AI slice (OpenRouter for answers; Ollama on the box for embeddings) and the capture door's poll of
+    its own Cloudflare Worker queue (D45). No live model or Worker in a test or CI; both sit behind an interface
+    with a hand-written fake.
 13. **Every slice is green, documented and committed.** `make check` passes; docs change in the same commit
     as the code; a decision is appended to `docs/DECISIONS.md`, never edited into an old entry.
 
@@ -212,6 +214,7 @@ vault-relative with `/` separators, each segment URL-escaped.
 | `GET /api/graph` | identity | `{nodes:[{path, title, folder, tags}], edges:[{source, target, kind}]}` — resolved links only. |
 | `GET /api/versions/{path}` | identity | `{versions:[{id, hash, size, ts, device, kind, parent_hash}]}`, newest first. |
 | `GET /api/contents/{hash}` | identity | Raw bytes of any stored note version (`text/markdown; charset=utf-8`) — the merge base/head/incoming. |
+| `POST /api/contents/batch` | identity + Origin | `{hashes:[...]}` (at most 100) → `{contents:[{hash, content}], missing:[hash]}`. Many note bodies in one gzipped response, for first sync and the phone's catch-up. A malformed hash is `invalid`; the response is capped at 8 MiB and a request that would exceed it returns what fits, with the rest in `missing`. Read-only. |
 | `GET /api/blobs/{hash}` | identity | Raw attachment bytes with `blobs.media_type`; immutable by hash (`Cache-Control: private, max-age=31536000, immutable`). |
 | `GET /api/sync/since?seq=N&limit=` | identity | `{head_seq, ops:[{seq, ts, device, path, from_path?, kind, head_hash, deleted}], more}`; `410 resync_required` if `N` is below the retained floor. `limit` default 200, max 1000. |
 | `GET /api/sync/snapshot` | identity | `{head_seq, files:[{path, kind, head_hash, size, deleted, updated_at}]}` — full live state for bootstrap/resync. |
@@ -274,6 +277,11 @@ nicety and must not change the sync contract.
   keep mine (push with `base_hash` = current head), keep theirs (drop the op and take the head), or merge
   (`merge3` against the base, then push with `base_hash` = current head). A `deleted` conflict says "deleted
   on another device" and offers keep as a new note or discard — never a silent resurrection.
+- **Replica size is per device (D39, D44)**: the desktop keeps every note body. The phone's default is medium:
+  the whole title and path index, today, recents, bookmarks and pinned notes, plus a rolling history of the last
+  200 opened notes or a size cap, whichever is reached first, with least recently used evicted. Unsent outbox
+  entries and today's note are never evicted. Bodies are fetched with `POST /api/contents/batch`. The notes below
+  describe the full replica the desktop keeps.
 - **Full replica**: a fresh device (or one answering `410 resync_required`) fetches `/api/sync/snapshot`,
   then prefetches note contents and referenced blobs in the background so every note reads offline. The
   first full sync of the real vault (~2,110 notes) is the acceptance case for this.
@@ -289,6 +297,7 @@ nicety and must not change the sync contract.
 | Attachment blob | ≤ 8 MiB; media types `image/png`, `image/jpeg`, `image/webp`, `image/gif` only (v1) |
 | JSON request body | ≤ 4 MiB generally; `POST /api/sync/push` ≤ 16 MiB |
 | Push batch | ≤ 200 ops; one batch in flight per device |
+| Batch bodies | ≤ 100 hashes per request; response ≤ 8 MiB |
 | Pull page | default 200 ops, max 1000; snapshot response ≤ 8 MiB (the real 2,110-note snapshot is ~0.5 MiB) |
 | Ingest | title ≤ 200 chars, body ≤ 1 MiB, path ≤ 512 bytes; slug `[a-z0-9-]+`, ≤ 80 chars |
 | Vault path | ≤ 512 bytes; segments no `.`/`..`/`\`/NUL; no leading or trailing `/`; notes end `.md` |
@@ -409,6 +418,10 @@ slice is not done because the code exists.
   notes at `Journal/YYYY/YYYY-MM-DD.md` auto-created on first write through a normal outbox mutation; quick
   capture composer sheet (mobile default; desktop shortcut; appends `- HH:MM <text>` to today's note);
   note list with titles and recent-first sort.
+- **Proposed widening (D22, not yet agreed)**: capture starts a note (new, fleeting in `Inbox/`, or today's
+  journal; the journal log line is a toggle, off by default), a slip box screen lists fleeting notes, and a
+  format bar and margin notes (D24) and bookmarks (D25) arrive with the editor. Settle the scope when S6 is
+  scheduled; the mockups in `mockups/` show every piece.
 - **Done when**: search results and snippets correct with a seeded vault; daily note is created once and
   not on read-only visits; the composer sheet appends offline (queued in the outbox) and lands on sync;
   mobile viewport opens to the composer sheet; axe green.
@@ -430,8 +443,8 @@ slice is not done because the code exists.
   (master art agreed with her; maskable inside the safe zone, opaque `apple-touch-icon.png` linked);
   service worker (precache build shell only, versioned with the build, **never** `/api/*`, `/healthz` or note
   content); shell cache headers (`no-cache` + validator; `/_app/immutable/*` immutable); the shell names its
-  build; full-replica bootstrap (snapshot + background content and blob prefetch so every note reads
-  offline); conflict/merge UI (base / ours / theirs, keep mine / keep theirs / merge, deleted-on-device
+  build; replica bootstrap sized per device (D39, D44): snapshot, then bodies by the batch endpoint, the
+  desktop all of them, the phone its medium default; conflict/merge UI (base / ours / theirs, keep mine / keep theirs / merge, deleted-on-device
   flow, sync status chip); Playwright offline suite (offline write → reload → reconnect → sync → no lost
   words, in WebKit and Chromium); route reachability audit.
 - **Done when**: Playwright offline suite green; SW cache test pins both halves (shell precached, no content
@@ -474,10 +487,15 @@ slice is not done because the code exists.
 - **Gates**: she approves provider/model/feature scope at scheduling; the boundary is written before the
   first outbound call.
 
+- **Proposed (D23)**: the embedding index may ship before "ask your notes" because link suggestions, related
+  notes and slip-box triage use it: cosine top-k over the vault, and a `decide` call only among about ten
+  candidates. Needs her approval of the model and a `STACK.md` row first.
+
 ### S12 — Ingest API
 
 - **Lands**: `POST /api/ingest` per §4 with per-service tokens in `~/Margio/.env` (names never values);
-  canonical path convention (`services/<service>/<slug>.md` by default, explicit `path` accepted);
+  canonical path convention (`services/<service>/<slug>.md` by default, explicit `path` accepted; apps that
+  follow `docs/EXPORT.md` (D41) use its paths instead: `Literature/<App>/` and `Saved/<kind-slug>/`);
   attribution `ingest:<service>`; overwrite semantics (the service owns its path); a `curl` example and a
   short integration doc per wired service; wire whichever of Sepia, pixelsort-go, Harbor, Outpost she
   picks first.
@@ -487,9 +505,10 @@ slice is not done because the code exists.
 
 ### S13 — Desktop app (later, out of v1)
 
-- **Lands**: toolkit chosen **with her** (Tauri is out, D15); a shell that owns a real local folder of `.md`
-  files and drives the shared `web/src/lib/sync` client against the same API.
-- **Gate**: toolkit decision is hers. Do not start before v1 ships.
+- **Lands**: a small sync agent (D36) that owns a real local folder of `.md` files and syncs against the same
+  API, passing the shared sync fixtures the TS client passes; a native SwiftUI app is the later target.
+  Edits made in the folder while the agent was not running become normal changes on the next start.
+- **Gate**: agent language and menu-bar item are hers. Do not start before v1 ships.
 
 ### R — Release
 
