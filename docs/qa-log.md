@@ -278,3 +278,16 @@ interface is kept narrow so a second backend is possible later, but only the fil
 
 → D35 (ingest order, embeddings and models, automatic frontmatter, EST daily notes, templates deferred, link audit,
 phone storage open). Next topic she chose: the desktop app.
+
+## Round 5j — 2026-12-19 — desktop, phone storage, a capture door
+
+> "we can do option a, with option d as a future target. i do want to try development in swift again. ... selective
+> sync.... yeah. that makes somewhat sense. im still not the most sure about this whole bulk syncing to a phone
+> idea. that part is worrying me a bit. i want this app to feel lightning fast. the faster it loads, the better.
+> because i think fast, and i want to record as soon as i think of it. that might also mean we need a way to do a
+> shortcut on ios quick capture or something where i can write in there and it auto lands to a specific folder ...
+> we did a quick capture shortcut for harbor where we launched a cloudflare worker and it handled ingestion and
+> connection with the potato over tailscale ... theres a bearer in the shortcut on the device it was super
+> convenient. what if we had something like that, but for this????"
+
+→ D36 (desktop), D37 (phone storage and speed), D38 (a capture door modelled on Harbor's).

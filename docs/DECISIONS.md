@@ -349,3 +349,40 @@ Proposed 2026-12-19 (Q&A round 5i), from her answers.
 - **Journals:** her existing journal-to-Obsidian sync keeps running; importing them is a manual, later step.
 - **Phone storage (open):** a 2.6 GB vault cannot be fully replicated on a phone, and a lot of the data will live
   in browser storage. Needs a load-on-demand design for note bodies and attachments (G15). Not decided.
+
+## D36 — Desktop: a sync agent first, a native Swift app as the later target (proposed)
+
+Proposed 2026-12-19 (Q&A round 5j). Amends D15. First, a small background agent mirrors a real folder of `.md`
+files on the Mac against the server over the same API, and the editor is the installed PWA. No window toolkit is
+chosen, which answers her dislike of Tauri. Later, a native SwiftUI Mac app is the target; she wants to learn
+Swift and this is a good first full app. Rules for the agent: the server stays canonical and the single writer
+(D2); an edit made in the folder, even while the agent was not running, becomes a normal change with its
+`base_hash` on the next start and goes through the same conflict path, so nothing is lost. Shared sync fixtures
+(JSON cases for base hashes, 409s, tombstones) must pass in both the TypeScript client and the agent, so the two
+cannot drift. The agent keeps every note body on the Mac but fetches large attachments when first opened.
+Open: the agent's language (Go is the working assumption) and whether it needs a menu-bar item.
+
+## D37 — Phone: fast first, bodies load on demand (proposed)
+
+Proposed 2026-12-19 (Q&A round 5j). Speed beats completeness on the phone. The shell opens straight to capture
+and never waits on the network or the database (precached shell only, per the service-worker rule). The device
+keeps a light replica: the title and path index of the whole vault, today's note, recents, bookmarks, pinned
+notes, the outbox, and any body she has opened, cached with a size cap and evicted least recently used. Other
+bodies are fetched when opened and search falls back to the server when online. Attachments are never bulk
+downloaded. Her worry about bulk sync is accepted: a full replica is a desktop concern only. Budgets to set and
+measure when the shell exists (not promised yet): time to a typing cursor from a cold start, and from a warm one.
+Open: the cache cap, and whether the title index is small enough to keep fully (about 2,110 notes, so likely).
+
+## D38 — A capture door modelled on Harbor's, through a public append-only Worker (proposed)
+
+Proposed 2026-12-19 (Q&A round 5j). An iOS Shortcut posts text with a bearer token to a small public Cloudflare
+Worker that can only append to a queue (no read path), and the server on the potato pulls the queue over the
+tailnet. Margio itself still listens only on loopback behind `tailscale serve`; nothing inbound is added, so the
+exposure rule holds. The pull is not a second writer: the poller hands each item to the same single write path
+as `POST /api/ingest` (S12), as a `note.create` with source `shortcut`, landing in `Inbox/` as a fleeting note so
+it appears in the slip box; she can instead pick a folder in the Shortcut. A leaked token can add junk and
+nothing else, and is revocable from settings; only its hash is stored. The Shortcut fails loudly on a bad token
+or no network, keeps the text, and never claims success. A tailnet-only `/quick` page is the no-token fallback,
+as in Harbor. Open: a separate Worker for Margio or a shared one with Harbor (a separate one is the lower-blast
+radius default), and the token name, which goes in docs only. Needs a `STACK.md` row for the Worker's runtime
+if any dependency is added there.
