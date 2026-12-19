@@ -6,51 +6,18 @@ const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
-const ICONS = {
-  notes: '<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 12h6M9 16h6"/>',
-  search: '<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/>',
-  daily: '<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/>',
-  graph: '<circle cx="6" cy="7" r="2.2"/><circle cx="18" cy="6" r="2.2"/><circle cx="12" cy="18" r="2.2"/><path d="M8 8l8-1.5M7.2 9l3.8 7M16.8 8l-3.8 8"/>',
-  plus: '<path d="M12 5v14M5 12h14"/>',
-  prefs: '<path d="M5 7h9M18 7h1M5 17h1M10 17h9"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>',
-  history: '<path d="M4 12a8 8 0 1 0 2.5-5.8"/><path d="M4 4v4h4M12 8v4l3 2"/>',
-  link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
-  outline: '<path d="M5 6h14M8 12h11M11 18h8"/>',
-  chevL: '<path d="M15 5l-7 7 7 7"/>',
-  chevR: '<path d="M9 5l7 7-7 7"/>',
-  chevD: '<path d="M5 9l7 7 7-7"/>',
-  dots: '<circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/>',
-  check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
-  sync: '<path d="M20 11a8 8 0 0 0-14-4M4 4v4h4M4 13a8 8 0 0 0 14 4M20 20v-4h-4"/>',
-  x: '<path d="M6 6l12 12M18 6L6 18"/>',
-  trash: '<path d="M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13"/>',
-  folder: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
-  tag: '<path d="M4 4h8l8 8-8 8-8-8z"/><circle cx="8.5" cy="8.5" r="1"/>',
-  command: '<path d="M9 9h6v6H9zM9 9V7a2 2 0 1 0-2 2h2M15 9h2a2 2 0 1 0-2-2v2M9 15H7a2 2 0 1 0 2 2v-2M15 15v2a2 2 0 1 0 2-2h-2"/>',
-  book: '<path d="M4 5h6a2 2 0 0 1 2 2v12a2 2 0 0 0-2-2H4zM20 5h-6a2 2 0 0 0-2 2v12a2 2 0 0 1 2-2h6z"/>',
-  pen: '<path d="M5 19l1-4L16 5l3 3L9 18z"/>',
-  send: '<path d="M12 19V6M6 12l6-6 6 6"/>',
-  image: '<rect x="4" y="5" width="16" height="14" rx="2"/><circle cx="9" cy="10" r="1.5"/><path d="M5 18l5-5 4 4 2-2 3 3"/>',
-  task: '<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 12l3 3 5-6"/>',
-  undo: '<path d="M9 7L4 12l5 5"/><path d="M4 12h10a5 5 0 0 1 0 8h-3"/>',
-  download: '<path d="M12 4v11M7 11l5 5 5-5M5 20h14"/>',
-  phone: '<rect x="7" y="3" width="10" height="18" rx="2"/><path d="M11 18h2"/>',
-  laptop: '<rect x="5" y="5" width="14" height="10" rx="1.5"/><path d="M3 19h18"/>',
-  alert: '<path d="M12 4l9 16H3z"/><path d="M12 10v4M12 17v.5"/>',
-  cloudoff: '<path d="M3 3l18 18"/><path d="M7.5 7.8A5 5 0 0 0 7 18h10.5M10 6.2A5 5 0 0 1 17 9a4 4 0 0 1 3.4 5.3"/>',
-  doc: '<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/>',
-  zoomin: '<path d="M12 5v14M5 12h14"/>',
-  zoomout: '<path d="M5 12h14"/>',
-  list: '<path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/>',
-  restore: '<path d="M4 12a8 8 0 1 1 2.5 5.8"/><path d="M4 20v-4h4"/>',
-};
 const ic = (n, c = '') => `<svg class="i ${c}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n] || ''}</svg>`;
 
 const abtn = (act, arg, inner, cls = '', label = '', extra = '') =>
   `<button class="${cls}" data-act="${act}" data-arg="${esc(arg ?? '')}"${label ? ` aria-label="${esc(label)}"` : ''} ${extra}>${inner}</button>`;
 
 const NOTE_BY_TITLE = Object.fromEntries(NOTES.map((n) => [n[0], n]));
-const FOLDERS = ['Projects', 'Notes', 'Ideas', 'Journal/2026', 'Archive'];
+const FOLDERS = ['Projects', 'Notes', 'Notes/Kitchen', 'Ideas', 'People', 'Inbox', 'Journal', 'Journal/2026', 'Archive'];
+const TOPS = ['Projects', 'Notes', 'Ideas', 'People', 'Inbox', 'Journal', 'Archive'];
+const topOf = (f) => f.split('/')[0];
+const depth = (f) => f.split('/').length - 1;
+const pathShow = (f) => f.split('/').join(' / ');
+const inFolder = (n, f) => n[1] === f || n[1].startsWith(f + '/');
 const CUR = 'Slow software';
 const TODAY_PATH = 'Journal/2026/2026-12-19.md';
 const flag = (id, tip = '') => `<span class="flag" title="${esc(tip)}">${id}</span>`;
@@ -75,14 +42,29 @@ const S = {
   active: null,
   activeDev: null,
   listTab: 'notes',
-  openFolders: { Projects: true },
+  openFolders: { Projects: true, Notes: true, Journal: true, 'Journal/2026': false },
   panelTab: 'links',
   query: 'slow',
   qFolder: null,
   qTag: null,
   swq: '',
   swi: 0,
-  capText: '',
+  capText: 'Ask Maya whether the studio has a projector for the workshop talk',
+  capDest: 'note',
+  capFolder: 'Inbox',
+  capTitle: '',
+  capLog: false,
+  folderMenu: false,
+  menu: false,
+  extra: [],
+  bookmarks: BOOKMARKS0.slice(),
+  smartGone: {},
+  inbox: INBOX.slice(),
+  setSec: 'sync',
+  vineOpen: { 1: true },
+  gSugg: false,
+  gOrph: false,
+  opt: { vines: true, editorBar: true, suggest: true, contacts: true, bookmarkHints: true, embeddings: true, widgets: true, readFirst: false, props: true, capLog: false, defDest: 'note', folderMode: 'inbox' },
   daily: DAILY_ENTRIES.slice(),
   versions: HISTORY.slice(),
   histSel: 7,
@@ -118,6 +100,7 @@ function inline(src) {
   s = s.replace(/==([^=]+)==/g, '<mark>$1</mark>');
   s = s.replace(/~~([^~]+)~~/g, '<s>$1</s>');
   s = s.replace(/\$([^$\s][^$]*)\$/g, (m, x) => `<span class="math-i">${x.replace(/\^(\w+)/g, '<sup>$1</sup>').replace(/_(\w+)/g, '<sub>$1</sub>')}</span>`);
+  s = s.replace(/\^(\d+)(?![\w])/g, (m, n) => `<sup class="vn${S.vineOpen[n] ? ' on' : ''}" data-act="vine" data-arg="${n}" role="button" tabindex="0" aria-label="Margin note ${n}">${n}</sup>`);
   s = s.replace(/(^|\s)#([a-z][\w/-]*)/gi, '$1<span class="tg">#$2</span>');
   s = s.replace(/\u0000(\d+)\u0000/g, (m, i) => `<code class="inl">${codes[i]}</code>`);
   return s;
@@ -131,6 +114,8 @@ function kind(raw) {
   if (/^- /.test(raw)) return 'li';
   if (/^> \[!/.test(raw)) return 'callout';
   if (/^>/.test(raw)) return 'quote';
+  if (/^\^\d+: /.test(raw)) return 'vinedef';
+  if (/^```widget/.test(raw)) return 'widget';
   if (/^```mermaid/.test(raw)) return 'mermaid';
   if (/^```/.test(raw)) return 'code';
   if (/^\$\$/.test(raw)) return 'math';
@@ -218,6 +203,32 @@ function trailSVG() {
   <circle cx="70" cy="160" r="5" fill="#d9a066"/><circle cx="540" cy="40" r="5" fill="#15120f" stroke="#d9a066" stroke-width="2"/></svg>`;
 }
 
+
+/* ---- widgets: a fenced block whose first line is the word widget and a name */
+function openTasks() {
+  const live = S.doc.filter((r) => /^- \[ \] /.test(r)).map((r) => [r.replace(/^- \[ \] /, ''), 'Slow software']);
+  return live.concat([['Book the studio for January', 'Weekend workshop'], ['Refill the stove fuel', 'Packing list']]);
+}
+function widgetHTML(raw) {
+  const ls = raw.split('\n');
+  const name = (/^```widget\s+(\w+)/.exec(ls[0]) || [])[1] || 'unknown';
+  const wrap = (icon, title, body, foot = '') => `<div class="widget"><div class="wt">${ic(icon, 'sm')}<b>${title}</b><span class="wn">widget ${esc(name)}</span></div>${body}${foot ? `<div class="wf">${foot}</div>` : ''}</div>`;
+  if (name === 'tasks') {
+    const t = openTasks();
+    return wrap('checks', 'Open tasks', `<ul>${t.map(([x, from]) => `<li><span>${inline(x)}</span><span class="from">${esc(from)}</span></li>`).join('')}</ul>`, `${t.length} open across the vault`);
+  }
+  if (name === 'recent') {
+    return wrap('clock', 'Recently edited', `<ul>${NOTES.filter((n) => n[1] !== 'Inbox').sort((a, b) => ageMin(a[5]) - ageMin(b[5])).slice(0, 4).map((n) => `<li><span class="wl" data-act="open" data-arg="${esc(n[0])}">${esc(n[0])}</span><span class="from">${n[5]}</span></li>`).join('')}</ul>`);
+  }
+  if (name === 'inbox') {
+    return wrap('inbox', 'Slip box', `<ul>${S.inbox.slice(0, 3).map((x) => `<li><span>${esc(x.title)}</span><span class="from">${x.age}</span></li>`).join('') || '<li><span>Nothing waiting</span></li>'}</ul>`, `<button class="wl" data-act="go" data-arg="inbox">${S.inbox.length} waiting. Process them</button>`);
+  }
+  if (name === 'bookmarks') {
+    return wrap('bookmark', 'Bookmarks', `<ul>${S.bookmarks.map((b) => `<li><span>${esc(b.title)}</span><span class="from">${b.kind}</span></li>`).join('')}</ul>`);
+  }
+  return wrap('widget', 'Unknown widget', `<p class="note">No widget called "${esc(name)}". Known: tasks, recent, inbox, bookmarks.</p>`);
+}
+
 function renderBlock(raw, i) {
   switch (kind(raw)) {
     case 'fm': return fmHTML(raw);
@@ -234,8 +245,10 @@ function renderBlock(raw, i) {
       const m = /^> \[!(\w+)\]\s*(.*)$/.exec(ls[0]);
       const type = m[1].toLowerCase();
       const body = ls.slice(1).map((l) => l.replace(/^>\s?/, '')).join(' ');
-      return `<div class="callout ${type}"><div class="ct">${ic(type === 'warning' ? 'alert' : 'doc', 'sm')} ${esc(m[2] || type)}</div><div>${inline(body)}</div></div>`;
+      return `<div class="callout ${type}"><div class="ct">${ic(type === 'warning' ? 'alert' : type === 'tip' ? 'tip' : 'info', 'sm')} ${esc(m[2] || type)}</div><div>${inline(body)}</div></div>`;
     }
+    case 'vinedef': { const m = /^\^(\d+):\s*([\s\S]*)$/.exec(raw); return `<div class="vine"><span class="vn">${m[1]}</span><span>${inline(m[2]) || '<em>Write the margin note</em>'}</span></div>`; }
+    case 'widget': return widgetHTML(raw);
     case 'mermaid': return mermaidSVG(raw);
     case 'code': {
       const ls = raw.split('\n');
@@ -248,7 +261,7 @@ function renderBlock(raw, i) {
     case 'embed': {
       const t = /!\[\[([^\]|]*)/.exec(raw)[1];
       const n = NOTE_BY_TITLE[t];
-      return `<div class="embed"><div class="et">${ic('doc', 'sm')} ${esc(t)}</div><p>${n ? esc(n[4]) : 'This note does not exist yet.'}</p></div>`;
+      return `<div class="callout embed"><div class="ct">${ic('doc', 'sm')} ${esc(t)}<span class="emb">embedded note</span></div><div>${n ? esc(n[4]) : 'This note does not exist yet.'}</div></div>`;
     }
     case 'hr': return '<hr>';
     default: return raw.trim() ? `<p>${inline(raw)}</p>` : '<p>&nbsp;</p>';
@@ -265,30 +278,25 @@ function blockInner(i, dev) {
 
 /* ------------------------------------------------------------ chrome pieces */
 function chip(p) {
-  const m = {
-    synced: ['Synced', ''],
-    syncing: ['Syncing', 'syncing'],
-    offline: [p ? 'Offline, 3' : 'Offline, 3 waiting', 'offline'],
-    conflict: [p ? '1 conflict' : '1 conflict to resolve', 'conflict'],
-  }[S.sync];
-  return `<button class="chip ${m[1]}" data-act="go" data-arg="${S.sync === 'conflict' ? 'conflict' : 'prefs'}" aria-label="Sync status: ${m[0]}"><i></i>${m[0]}</button>`;
+  const m = { synced: 'Synced', syncing: 'Syncing', offline: 'Offline, 3 changes waiting', conflict: '1 conflict to resolve' }[S.sync];
+  return `<button class="sdot ${syncDot()}" data-act="go" data-arg="${S.sync === 'conflict' ? 'conflict' : 'prefs'}" aria-label="Sync status: ${m}" title="${m}"><i></i></button>`;
 }
 
 function syncDot() { return { synced: '', syncing: 'sync', offline: 'off', conflict: 'conf' }[S.sync]; }
 
-const baseOf = () => (['editor', 'reading', 'notes', 'links', 'history'].includes(S.screen) ? 'editor' : S.screen);
-
 function rail() {
   const cur = (ids) => (ids.includes(S.screen) && !S.sheet ? 'true' : 'false');
+  const n = S.inbox.length;
   return `<nav class="rail" aria-label="Main">
     ${abtn('go', 'editor', 'M', 'logo', 'Margio, back to the note', 'style="width:44px;height:36px"')}
     <button class="rbtn" data-act="go" data-arg="notes" aria-label="Notes" aria-current="${cur(['notes'])}">${ic('notes')}</button>
     <button class="rbtn" data-act="go" data-arg="search" aria-label="Search" aria-current="${cur(['search'])}">${ic('search')}</button>
-    <button class="rbtn" data-act="go" data-arg="daily" aria-label="Daily note" aria-current="${cur(['daily'])}">${ic('daily')}</button>
+    <button class="rbtn" data-act="go" data-arg="daily" aria-label="Today" aria-current="${cur(['daily'])}">${ic('daily')}</button>
+    <button class="rbtn" data-act="go" data-arg="inbox" aria-label="Slip box, ${n} waiting" aria-current="${cur(['inbox'])}">${ic('inbox')}${n ? `<span class="badge">${n}</span>` : ''}</button>
     <button class="rbtn" data-act="go" data-arg="graph" aria-label="Graph" aria-current="${cur(['graph'])}">${ic('graph')}</button>
-    <button class="rbtn cap" data-act="go" data-arg="capture" aria-label="Quick capture">${ic('plus')}</button>
+    <button class="rbtn cap" data-act="capnew" aria-label="New note">${ic('plus')}</button>
     <span class="spacer"></span>
-    <button class="rbtn" data-act="go" data-arg="prefs" aria-label="Sync and settings" aria-current="${cur(['prefs', 'trash', 'firstsync', 'conflict'])}">${ic('sync')}<span class="dot ${syncDot()}"></span></button>
+    <button class="rbtn" data-act="go" data-arg="prefs" aria-label="Settings" aria-current="${cur(['prefs', 'trash', 'firstsync', 'conflict'])}">${ic('prefs')}<span class="dot ${syncDot()}"></span></button>
   </nav>`;
 }
 
@@ -297,59 +305,181 @@ function tabbar() {
   return `<nav class="tabbar" aria-label="Main">
     ${t('notes', 'notes', 'Notes', ['notes'])}
     ${t('search', 'search', 'Search', ['search'])}
-    <button class="tb cap" data-act="go" data-arg="capture" aria-label="Quick capture"><span class="circ">${ic('plus')}</span></button>
-    ${t('daily', 'daily', 'Today', ['daily'])}
+    <button class="tb cap" data-act="capnew" aria-label="New note"><span class="circ">${ic('plus')}</span></button>
+    ${t('daily', 'daily', 'Today', ['daily', 'inbox'])}
     ${t('graph', 'graph', 'Graph', ['graph'])}
   </nav>`;
+}
+
+/* ---- suggestions: people from the contact book, links to bookmark, related notes */
+const SUGGESTED_FOR_CUR = [['Capture gestures', 0.74], ['Keyboard shortcuts I use', 0.55], ['Loose thought about doors', 0.48]];
+const closeness = (x) => (x >= 0.7 ? 'Close match' : 'Related');
+function smartItems() {
+  if (!S.opt.suggest) return [];
+  const out = [];
+  if (S.opt.contacts && !S.smartGone.maya && S.doc.some((r) => /\bMaya\b(?! Chen)/.test(r) && !/\[\[Maya/.test(r))) out.push({ id: 'maya', icon: 'user', text: 'Maya is in your contacts', act: 'Link to Maya Chen' });
+  if (S.opt.bookmarkHints && !S.smartGone.url && !S.bookmarks.some((b) => b.title === 'example.org/essays/slow-web') && S.doc.some((r) => /https?:\/\//.test(r))) out.push({ id: 'url', icon: 'bookmark', text: 'Pasted link in this note', act: 'Save as bookmark' });
+  if (!S.smartGone.rel && !S.linked['Capture gestures']) out.push({ id: 'rel', icon: 'sparkles', text: 'Close match: Capture gestures', act: 'Link it' });
+  if (!S.smartGone.fav && !S.bookmarks.some((b) => b.title === CUR && b.kind === 'note')) out.push({ id: 'fav', icon: 'bookmark', text: 'Opened 9 times this month', act: 'Bookmark this note' });
+  return out;
+}
+function smartRow(p) {
+  const it = smartItems().slice(0, p ? 2 : 3);
+  if (!it.length) return '';
+  return `<div class="smart" role="region" aria-label="Suggestions">${it.map((x) => `<span class="sg">${ic(x.icon, 'sm')}<span class="gt">${esc(x.text)}</span>${abtn('smart', x.id + ':apply', esc(x.act), 'sgo')}${abtn('smart', x.id + ':dismiss', ic('x', 'sm'), 'sgx', 'Dismiss')}</span>`).join('')}</div>`;
+}
+function applySmart(id, how) {
+  if (how === 'dismiss') { S.smartGone[id] = true; render(); return; }
+  S.smartGone[id] = true;
+  if (id === 'maya') { const i = S.doc.findIndex((r) => /\bMaya\b(?! Chen)/.test(r) && !/\[\[Maya/.test(r)); S.doc[i] = S.doc[i].replace(/\bMaya\b(?! Chen)/, '[[Maya Chen|Maya]]'); toast('Linked Maya to her contact note'); }
+  if (id === 'url') { S.bookmarks.push({ title: 'example.org/essays/slow-web', kind: 'url' }); toast('Saved as a bookmark'); }
+  if (id === 'rel') linkSuggested('Capture gestures');
+  if (id === 'fav') { S.bookmarks.unshift({ title: CUR, kind: 'note' }); toast('Bookmarked'); }
+  render();
+}
+function linkSuggested(t) {
+  S.linked[t] = true;
+  const last = S.doc.length - 1;
+  if (/^Related: /.test(S.doc[last])) S.doc[last] += ', [[' + t + ']]'; else S.doc.push('Related: [[' + t + ']]');
+  toast('Linked "' + t + '". One new version for this note.');
+}
+
+/* ---- format bar, shared by the desktop editor, the quick capture sheet and the phone keyboard accessory */
+const FMT = [
+  ['bold', 'bold', 'Bold', 'Ctrl+B'], ['italic', 'italic', 'Italic', 'Ctrl+I'], ['mark', 'mark', 'Highlight', 'Ctrl+Shift+H'],
+  ['link', 'link', 'Link a note', 'Ctrl+K'], ['tag', 'hash', 'Tag', ''], ['task', 'task', 'Task', 'Ctrl+Shift+T'],
+  ['callout', 'info', 'Callout', 'Ctrl+Shift+C'], ['vine', 'sup', 'Margin note', 'Ctrl+Alt+M'], ['bookmark', 'bookmark', 'Bookmark', 'Ctrl+D'],
+];
+function fmtButtons(withKeys) {
+  return FMT.map(([id, icon, label, key]) => abtn('fmt', id, ic(icon), 'fb', label + (key && withKeys ? ' (' + key + ')' : ''), `title="${esc(label + (key ? ', ' + key : ''))}"`)).join('');
+}
+function fmtbar() {
+  return `<div class="fmtbar" role="toolbar" aria-label="Format">${fmtButtons(true)}<span class="grow"></span><span class="hintk">${ic('keyboard', 'sm')} Shortcuts work too</span></div>`;
+}
+function nextVine(text) { const ns = [...text.matchAll(/\^(\d+):/g)].map((m) => +m[1]); return (ns.length ? Math.max(...ns) : 0) + 1; }
+function applyFmt(id) {
+  S.menu = false;
+  const cap = S.sheet === 'capture';
+  const ta = cap ? $('[data-in="cap"]') : null;
+  const raw = cap ? null : $('.raw');
+  if (id === 'bookmark') {
+    if (cap) { S.capBookmark = !S.capBookmark; render(); toast(S.capBookmark ? 'Will be bookmarked when sent' : 'Bookmark removed'); return; }
+    const has = S.bookmarks.findIndex((b) => b.title === CUR && b.kind === 'note');
+    if (has >= 0) { S.bookmarks.splice(has, 1); toast('Bookmark removed'); } else { S.bookmarks.unshift({ title: CUR, kind: 'note' }); toast('Bookmarked "' + CUR + '"'); }
+    render(); return;
+  }
+  if (!ta && !raw) { toast('Click a block first, then format it'); return; }
+  const wrap = { bold: ['**', '**'], italic: ['*', '*'], mark: ['==', '=='], link: ['[[', ']]'], tag: ['#', ''], task: ['- [ ] ', ''], callout: ['> [!note] ', '\n> '] }[id];
+  if (ta) {
+    const a = ta.selectionStart, b = ta.selectionEnd, sel = ta.value.slice(a, b);
+    if (id === 'vine') {
+      const n = nextVine(ta.value);
+      ta.setRangeText('^' + n, a, b, 'end');
+      ta.value = ta.value.replace(/\s*$/, '') + '\n\n^' + n + ': ';
+    } else ta.setRangeText(wrap[0] + sel + wrap[1], a, b, 'end');
+    S.capText = ta.value; ta.focus();
+    $$('[data-in="capbtn"]').forEach((x) => { x.disabled = !S.capText.trim(); });
+    updateCapSuggest();
+    return;
+  }
+  raw.focus();
+  const sel = getSelection().toString();
+  if (id === 'vine') {
+    const n = nextVine(S.doc.join('\n'));
+    document.execCommand('insertText', false, '^' + n);
+    const i = +raw.dataset.i;
+    S.doc[i] = raw.innerText.replace(/\n$/, '');
+    S.doc.splice(i + 1, 0, '^' + n + ': ');
+    S.vineOpen[n] = true;
+    S.active = i + 1; S.focusNext = true; render();
+    return;
+  }
+  document.execCommand('insertText', false, wrap[0] + sel + wrap[1]);
 }
 
 function strip(p) {
   const n = NOTE_BY_TITLE[CUR];
   return `<div class="strip">
     <button data-act="go" data-arg="links" aria-label="Open links panel">${ic('link', 'sm')} Linked from <b>${incoming(CUR).length}</b></button>
-    ${p ? '' : `<button data-act="go" data-arg="links">${ic('search', 'sm')} <b>2</b> unlinked</button><button data-act="go" data-arg="links">${ic('chevR', 'sm')} <b>${n[3].length + 1}</b> links out</button>`}
+    ${p ? '' : `<button data-act="go" data-arg="links">${ic('sparkles', 'sm')} <b>${SUGGESTED_FOR_CUR.length}</b> suggested</button><button data-act="go" data-arg="links">${ic('chevR', 'sm')} <b>${n[3].length + 1}</b> links out</button>`}
     <span class="grow"></span>
     <span>${n[6].toLocaleString('en-US')} words</span>
   </div>`;
 }
 
 /* ------------------------------------------------------------ document view */
+const markersIn = (raw) => (['p', 'li', 'task', 'quote'].includes(kind(raw)) ? [...raw.replace(/\$[^$]*\$/g, '').matchAll(/\^(\d+)(?![\w])/g)].map((m) => +m[1]) : []);
 function docView(p, dev) {
   const reading = S.screen === 'reading';
-  const blocks = S.doc.map((raw, i) => `<div class="blk${S.active === i && S.activeDev === dev && !reading ? ' active' : ''}${reading ? ' ro' : ''}" data-i="${i}">${blockInner(i, dev)}</div>`).join('');
+  const defOf = (n) => S.doc.findIndex((r) => new RegExp('^\\^' + n + ': ').test(r));
+  const attached = new Set();
+  if (S.opt.vines) S.doc.forEach((r) => markersIn(r).forEach((n) => { const j = defOf(n); if (j >= 0) attached.add(j); }));
+  const blk = (i, extra = '', inner = null) => `<div class="blk${S.active === i && S.activeDev === dev && !reading ? ' active' : ''}${reading ? ' ro' : ''}${extra}" data-i="${i}">${inner === null ? blockInner(i, dev) : inner}</div>`;
+  const blocks = S.doc.map((raw, i) => {
+    if (attached.has(i)) return '';
+    if (kind(raw) === 'vinedef') return blk(i, ' vd flow');
+    const vs = S.opt.vines ? markersIn(raw).map((n) => [n, defOf(n)]).filter(([, j]) => j >= 0) : [];
+    const kids = vs.map(([n, j]) => blk(j, ' vd' + (S.vineOpen[n] ? ' open' : ''))).join('');
+    return blk(i, vs.length ? ' hasv' : '', blockInner(i, dev) + kids);
+  }).join('');
   const modes = `<div class="modes" role="group" aria-label="Mode">
-    <button data-act="go" data-arg="editor" aria-pressed="${!reading}">${ic('pen', 'sm')}${p ? '' : ' Live'}</button>
-    <button data-act="go" data-arg="reading" aria-pressed="${reading}">${ic('book', 'sm')}${p ? '' : ' Reading'}</button></div>`;
+    <button data-act="go" data-arg="editor" aria-pressed="${!reading}" aria-label="Writing mode" title="Writing">${ic('pen', 'sm')}</button>
+    <button data-act="go" data-arg="reading" aria-pressed="${reading}" aria-label="Viewing mode" title="Viewing">${ic('book', 'sm')}</button></div>`;
+  const cluster = `${chip(p)}${abtn('copylink', '', ic('link'), 'ibtn', 'Copy link to this note', 'title="Copy link"')}${modes}${abtn('menu', '', ic('dots'), 'ibtn', 'More', `aria-expanded="${S.menu}" aria-haspopup="menu"`)}`;
   const top = p
-    ? `${abtn('go', 'notes', ic('chevL'), 'ibtn', 'Notes')}<div class="crumb" style="flex:1"><b>${CUR}</b></div>${modes}${abtn('go', 'links', ic('link'), 'ibtn', 'Links and history')}${chip(true)}`
-    : `<div class="crumb"><b>Projects</b> / ${CUR}</div><span class="grow"></span>${modes}${abtn('go', 'history', ic('history'), 'ibtn', 'History')}${abtn('go', 'links', ic('link'), 'ibtn', 'Links and outline')}${chip(false)}`;
-  return { top, body: `<article class="doc${reading ? ' reading' : ''}">${blocks}</article>`, foot: strip(p) };
+    ? `${abtn('go', 'notes', ic('chevL'), 'ibtn', 'Notes')}<div class="ttlbox"><span class="pth">Projects /</span><span class="ttl3">${esc(DOC_TITLE)}</span></div><div class="cluster">${cluster}</div>`
+    : `<div class="ttlbox"><span class="pth">Projects /</span><span class="ttl3">${esc(DOC_TITLE)}</span></div><div class="cluster">${cluster}</div>`;
+  const bar = S.opt.editorBar && !p && !reading ? fmtbar() : '';
+  return { top, body: `${bar}<article class="doc${reading ? ' reading' : ''}${S.opt.vines ? ' vines' : ''}">${blocks}</article>`, foot: (reading ? '' : smartRow(p)) + strip(p), tall: true };
+}
+
+function menuHTML(p) {
+  const bm = S.bookmarks.some((b) => b.title === CUR && b.kind === 'note');
+  const it = (act, arg, icon, label, extra = '') => `<button role="menuitem" class="mi${extra}" data-act="${act}" data-arg="${esc(arg)}">${ic(icon, 'sm')}<span>${label}</span></button>`;
+  return `<div class="scrim clear" data-act="menu"></div><div class="menu" role="menu" aria-label="More">
+    ${it('go', 'history', 'history', 'History')}${it('go', 'links', 'link', 'Links and outline')}
+    ${it('fmt', 'bookmark', 'bookmark', bm ? 'Remove bookmark' : 'Bookmark this note')}${it('toast', 'Move to folder (mockup)', 'folder', 'Move to folder')}
+    <hr>${it('optm', 'vines', 'sup', 'Margin notes: ' + (S.opt.vines ? 'on' : 'off'))}${it('optm', 'props', 'doc', 'Properties: ' + (S.opt.props ? 'shown' : 'hidden'))}
+    ${it('toast', 'Markdown file exported (mockup)', 'download', 'Export this note')}<hr>${it('toast', 'Moved to Trash, undo in Trash (mockup)', 'trash', 'Delete note', ' danger')}</div>`;
 }
 
 /* ------------------------------------------------------------ overlays */
+function allNotes() { return NOTES.concat(S.extra); }
+function fcount(f) { return allNotes().filter((n) => inFolder(n, f)).length; }
+function folderTree(parent = null) {
+  const kids = FOLDERS.filter((f) => (parent === null ? !f.includes('/') : f.startsWith(parent + '/') && depth(f) === depth(parent) + 1));
+  return kids.map((f) => {
+    const open = S.openFolders[f];
+    const direct = allNotes().filter((n) => n[1] === f);
+    const sub = FOLDERS.some((g) => g.startsWith(f + '/'));
+    const pad = `style="padding-left:${10 + depth(f) * 18}px"`;
+    const row = `<div class="treef" ${pad}>${abtn('fold', f, `${ic(open ? 'chevD' : 'chevR', 'sm')}${ic(open ? 'folderopen' : 'folder', 'sm')}<span>${esc(f.split('/').pop())}</span><span class="n">${fcount(f)}</span>`, 'tfmain', open ? 'Collapse ' + f : 'Expand ' + f)}${abtn('newin', f, ic('plus', 'sm'), 'ibtn sm', 'New note in ' + f)}</div>`;
+    const inner = open ? folderTree(f) + direct.map((n) => `<button class="nrow cur0 ${n[0] === CUR ? 'cur' : ''}" style="padding-left:${34 + depth(f) * 18}px" data-act="open" data-arg="${esc(n[0])}"><span class="t">${esc(n[0])}</span><span class="m">${n[5]}</span></button>`).join('') : '';
+    return row + inner;
+  }).join('');
+}
+
 function ovNotes(p) {
   const tabs = ['notes', 'folders', 'tags'];
   const tabsH = `<div class="ptabs" role="tablist">${tabs.map((t) => abtn('ltab', t, t[0].toUpperCase() + t.slice(1), 'ptab', '', `role="tab" aria-current="${S.listTab === t}"`)).join('')}</div>`;
   let list = '';
   if (S.listTab === 'notes') {
-    list = `<div class="sect"><span>Recent</span><span>Sorted by edit time</span></div>` +
-      NOTES.slice().sort((a, b) => ageMin(a[5]) - ageMin(b[5])).map((n) =>
-        `<button class="nrow ${n[0] === CUR ? 'cur' : ''}" data-act="open" data-arg="${esc(n[0])}"><span class="t">${esc(n[0])}</span><span class="m">${n[5]}</span><span class="p">${esc(n[1])}</span></button>`).join('');
+    const bm = S.bookmarks.map((b) => `<button class="nrow bm" data-act="${b.kind === 'url' ? 'toast' : 'open'}" data-arg="${esc(b.kind === 'url' ? 'Opens ' + b.title + ' (mockup)' : b.kind === 'block' ? b.of : b.title)}"><span class="t">${ic(b.kind === 'url' ? 'ext' : 'bookmark', 'sm')} ${esc(b.title)}</span><span class="m">${b.kind === 'note' ? '' : b.kind}</span></button>`).join('');
+    list = `<button class="slipbtn" data-act="go" data-arg="inbox">${ic('inbox')}<span><b>Slip box</b><span>${S.inbox.length} waiting to be processed</span></span>${ic('chevR', 'sm')}</button>
+      <div class="sect"><span>Bookmarks</span><span>${S.bookmarks.length}</span></div>${bm}
+      <div class="sect"><span>Recent</span><span>Sorted by edit time</span></div>` +
+      allNotes().slice().sort((a, b) => ageMin(a[5]) - ageMin(b[5])).map((n) =>
+        `<button class="nrow ${n[0] === CUR ? 'cur' : ''}" data-act="open" data-arg="${esc(n[0])}"><span class="t">${esc(n[0])}</span><span class="m">${n[5]}</span><span class="p">${ic('folder', 'sm')} ${esc(pathShow(n[1]))}</span></button>`).join('');
   } else if (S.listTab === 'folders') {
-    list = FOLDERS.map((f) => {
-      const items = NOTES.filter((n) => n[1] === f);
-      const open = S.openFolders[f];
-      return abtn('fold', f, `${ic(open ? 'chevD' : 'chevR', 'sm')}${ic('folder', 'sm')}<span>${esc(f)}</span><span class="n">${items.length}</span>`, 'treef') +
-        (open ? items.map((n) => `<button class="treef child nrow ${n[0] === CUR ? 'cur' : ''}" data-act="open" data-arg="${esc(n[0])}">${esc(n[0])}</button>`).join('') : '');
-    }).join('') + `<p class="note" style="padding:10px">Folders are real directories. Empty folders do not sync.</p>`;
+    list = folderTree() + `<p class="note" style="padding:10px">Folders are real directories, nested as deep as you like. The plus makes a note in that folder. Empty folders do not sync.</p>`;
   } else {
     const counts = {};
-    NOTES.forEach((n) => n[2].forEach((t) => { counts[t] = (counts[t] || 0) + 1; }));
+    allNotes().forEach((n) => n[2].forEach((t) => { counts[t] = (counts[t] || 0) + 1; }));
     list = `<div class="tagrow">${Object.entries(counts).sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).map(([t, c]) => abtn('tagq', t, `#${esc(t)} <span>${c}</span>`, 'tagpill')).join('')}</div>
       <p class="note" style="padding:4px 10px 10px">Nested tags such as writing/essays are kept whole. Tap one to search it.</p>`;
   }
   const head = `<div class="ph"><h2>Notes</h2>${abtn('newnote', '', ic('plus', 'sm') + ' New note', 'btn sm', 'New note')}${abtn('close', '', ic('x'), 'ibtn', 'Close')}</div>`;
-  const foot = `<div class="pfoot">${abtn('go', 'trash', ic('trash', 'sm') + ` Trash (${S.trash.length})`, 'btn sm')}<span style="flex:1"></span><span>${NOTES.length} notes</span></div>`;
+  const foot = `<div class="pfoot">${abtn('go', 'trash', ic('trash', 'sm') + ` Trash (${S.trash.length})`, 'btn sm')}<span style="flex:1"></span><span>${allNotes().length} notes</span></div>`;
   const cls = p ? 'panel full' : 'panel left';
   return (p ? '' : '<div class="scrim" data-act="close"></div>') + `<aside class="${cls}" aria-label="Notes">${head}${tabsH}<div class="pbody">${list}</div>${foot}</aside>`;
 }
@@ -370,6 +500,8 @@ function ovPanel(p) {
     const inc = incoming(CUR);
     body = `<div class="sect"><span>Linked from (${inc.length})</span></div>` +
       inc.map((t) => `<button class="blrow" data-act="open" data-arg="${esc(t)}"><span class="t">${ic('doc', 'sm')}${esc(t)}</span><span class="c">${inline(BACKLINK_CTX[t] || '')}</span></button>`).join('') +
+      `<div class="sect"><span>Suggested links (${SUGGESTED_FOR_CUR.filter(([t]) => !S.linked[t]).length})</span>${flag('R5', 'New in round 5: embeddings propose, you decide')}</div>` +
+      SUGGESTED_FOR_CUR.map(([t, sc]) => `<div class="blrow"><span class="t">${ic('sparkles', 'sm')}${esc(t)}<span class="cl ${sc >= 0.7 ? 'hi' : ''}">${closeness(sc)}</span></span><span class="meter"><i style="width:${Math.round(sc * 100)}%"></i></span><span class="c">${esc(NOTE_BY_TITLE[t][4])}</span>${S.linked[t] ? '<span class="tag ok">Linked</span>' : abtn('sugglink', t, ic('link', 'sm') + ' Link it', 'btn sm', '', 'style="justify-self:start;margin-top:4px"')}</div>`).join('') +
       `<div class="sect"><span>Unlinked mentions (${UNLINKED.length})</span>${flag('G6', 'Not in the plan yet')}</div>` +
       UNLINKED.map(([t, c]) => `<div class="blrow"><span class="t">${ic('doc', 'sm')}${esc(t)}</span><span class="c">${esc(c)}</span>${S.linked[t] ? '<span class="tag ok">Linked</span>' : abtn('linkit', t, ic('link', 'sm') + ' Link it', 'btn sm', '', 'style="justify-self:start;margin-top:4px"')}</div>`).join('') +
       `<div class="sect"><span>Links out (${NOTE_BY_TITLE[CUR][3].length + 1})</span></div>` +
@@ -392,17 +524,59 @@ function ovPanel(p) {
   return '<div class="scrim" data-act="close"' + (p ? '' : ' style="left:60px"') + '></div>' + `<aside class="${cls}" aria-label="Note details">${p ? '<div class="grab"></div>' : ''}${head}${tabsH}<div class="pbody">${body}</div></aside>`;
 }
 
+/* ---- quick capture */
+const STOP = new Set('that this with from have your about what when where which would there their them then than into just also more some like need want should could does whether before after over only very been were will'.split(' '));
+function capSuggest() {
+  const t = S.capText;
+  const out = { people: [], related: [] };
+  if (!t.trim() || !S.opt.suggest) return out;
+  if (S.opt.contacts) PEOPLE.forEach((pp) => {
+    const al = pp.aliases.find((a) => new RegExp('(^|[^\\[\\w])' + a + '(?![\\w\\]])').test(t));
+    if (al && !t.includes('[[' + pp.title)) out.people.push({ title: pp.title, alias: al });
+  });
+  const words = new Set((t.toLowerCase().match(/[a-z]{4,}/g) || []).filter((w) => !STOP.has(w)));
+  const skip = new Set(out.people.flatMap((x) => [x.alias.toLowerCase(), ...x.title.toLowerCase().split(' ')]));
+  const scored = allNotes().filter((n) => !['People', 'Inbox', 'Journal', 'Journal/2026'].includes(n[1]) && !t.includes('[[' + n[0] + ']]')).map((n) => {
+    const hay = new Set(((n[0] + ' ' + n[4] + ' ' + n[2].join(' ')).toLowerCase().match(/[a-z]{4,}/g) || []));
+    let hits = 0; words.forEach((w) => { if (!skip.has(w) && hay.has(w)) hits++; });
+    return [n[0], hits];
+  }).filter(([, h]) => h >= 2).sort((a, b) => b[1] - a[1]).slice(0, 3);
+  out.related = scored.map(([title, h]) => ({ title, close: h >= 3 }));
+  return out;
+}
+function capSuggestHTML() {
+  const sg = capSuggest();
+  if (!S.capText.trim()) return '<span class="note">Suggestions appear as you type: people from your contacts, and notes that sound related.</span>';
+  const chips = sg.people.map((x) => abtn('capins', 'p:' + x.title + ':' + x.alias, `${ic('user', 'sm')} Link ${esc(x.alias)} to ${esc(x.title)}`, 'sgchip')).concat(sg.related.map((x) => abtn('capins', 'r:' + x.title, `${ic('sparkles', 'sm')} ${esc(x.title)} <small>${x.close ? 'close match' : 'related'}</small>`, 'sgchip')));
+  return chips.length ? chips.join('') : '<span class="note">Nothing close yet. It will still be saved on its own.</span>';
+}
+function updateCapSuggest() { $$('[data-slot="capsg"]').forEach((e) => { e.innerHTML = capSuggestHTML(); }); }
+function capTitleOf() {
+  if (S.capTitle.trim()) return S.capTitle.trim();
+  const first = S.capText.trim().split('\n')[0].replace(/[#*>\[\]=^]/g, '').replace(/^- (\[ \] )?/, '');
+  return first.split(/\s+/).slice(0, 6).join(' ') || 'Untitled';
+}
 function ovCapture(p) {
   const queued = S.sync === 'offline';
-  const recent = S.daily.slice(-2).map((e) => `<div><time>${e.t}</time><span>${inline(e.text)}</span></div>`).join('');
+  const D = [['note', p ? 'Note' : 'New note', 'filenew'], ['fleeting', 'Fleeting', 'zap'], ['today', 'Today', 'daily']];
+  const seg = `<div class="seg capseg" role="group" aria-label="Where it goes">${D.map(([id, l, ico]) => abtn('capdest', id, ic(ico, 'sm') + ' ' + l, '', '', `aria-pressed="${S.capDest === id}"`)).join('')}</div>`;
+  const where = S.capDest === 'note'
+    ? `<button class="fpick" data-act="fmenu" aria-haspopup="listbox" aria-expanded="${S.folderMenu}">${ic('folder', 'sm')}<span>${esc(pathShow(S.capFolder))}</span>${ic('chevD', 'sm')}</button>`
+    : S.capDest === 'fleeting' ? `<span class="fpick static">${ic('inbox', 'sm')}<span>Inbox, waits in the slip box</span></span>` : `<span class="fpick static">${ic('daily', 'sm')}<span>${TODAY_PATH}</span></span>`;
+  const menu = S.folderMenu && S.capDest === 'note' ? `<div class="fmenu" role="listbox" aria-label="Folder">${FOLDERS.map((f) => `<button role="option" aria-selected="${f === S.capFolder}" style="padding-left:${12 + depth(f) * 16}px" data-act="capfolder" data-arg="${esc(f)}">${ic(f === S.capFolder ? 'check' : 'folder', 'sm')}<span>${esc(f.split('/').pop())}</span></button>`).join('')}<p class="note" style="padding:6px 12px">New folders: type a path in the title, such as Ideas/Drafts/Name.</p></div>` : '';
+  const logT = S.capDest === 'today' ? '' : `<div class="row2 logrow">${abtn('caplog', '', '', 'switch', 'Also log it in today\'s journal', `aria-pressed="${S.capLog}"`)}<span>Also log it in today's journal under the date</span></div>`;
+  const dest = { note: 'a new note', fleeting: 'the slip box', today: "today's note" }[S.capDest];
   return '<div class="scrim" data-act="close"' + (p ? '' : ' style="left:60px"') + '></div>' + `<section class="modal cap" aria-label="Quick capture">
     ${p ? '<div class="grab"></div>' : ''}
-    <div class="ph"><h2>Add to today</h2>${abtn('close', '', ic('x'), 'ibtn', 'Close')}</div>
+    <div class="ph"><h2>Capture</h2>${seg}${abtn('close', '', ic('x'), 'ibtn', 'Close')}</div>
     <div class="capbody">
-      <textarea data-in="cap" aria-label="What do you want to capture?" placeholder="Type a thought. It goes to the end of today's note.">${esc(S.capText)}</textarea>
-      <div class="capmeta">${ic('daily', 'sm')}<span>Appends to ${TODAY_PATH}</span><span class="grow"></span>${queued ? `<span class="tag">${ic('cloudoff', 'sm')} Offline, will queue</span>` : ''}</div>
-      <div class="row2"><span class="recent" style="flex:1"><span class="sect" style="padding:0">Earlier today</span>${recent}</span>${abtn('capsend', '', ic('send', 'sm') + ' Send', 'btn pri', '', `data-in="capbtn" ${S.capText.trim() ? '' : 'disabled'}`)}</div>
-      <p class="note">${p ? '' : 'Cmd+Enter sends. '}Stamped with this device's clock. ${flag('G9', 'Which day counts after midnight?')}</p>
+      ${S.capDest === 'note' ? `<input class="captitle" data-in="captitle" aria-label="Title" placeholder="Title, or leave empty to use the first line" value="${esc(S.capTitle)}" autocomplete="off">` : ''}
+      <textarea data-in="cap" aria-label="What do you want to capture?" placeholder="Type a thought. It becomes ${dest}.">${esc(S.capText)}</textarea>
+      <div class="fmtbar slim" role="toolbar" aria-label="Format">${fmtButtons(false)}</div>
+      <div class="capsg" data-slot="capsg" aria-live="polite">${capSuggestHTML()}</div>
+      <div class="capmeta"><span class="wrapf">${where}${menu}</span><span class="grow"></span>${queued ? `<span class="tag">${ic('cloudoff', 'sm')} Offline, will queue</span>` : ''}${S.capBookmark ? `<span class="tag ok">${ic('bookmark', 'sm')} Bookmark</span>` : ''}</div>
+      ${logT}
+      <div class="row2" style="justify-content:flex-end">${p ? '' : '<span class="note" style="flex:1">Cmd+Enter sends. Stamped with this device\'s clock. ' + flag('G9', 'Which day counts after midnight?') + '</span>'}${abtn('capsend', '', ic('send', 'sm') + ' Save', 'btn pri', '', `data-in="capbtn" ${S.capText.trim() ? '' : 'disabled'}`)}</div>
     </div></section>`;
 }
 
@@ -413,11 +587,13 @@ function swItems() {
     { type: 'cmd', id: 'today', title: "Open today's note", hint: 'D' },
     { type: 'cmd', id: 'reading', title: 'Toggle Reading mode', hint: 'E' },
     { type: 'cmd', id: 'graph', title: 'Open the graph', hint: 'G' },
-    { type: 'cmd', id: 'capture', title: 'Capture to today', hint: 'C' },
+    { type: 'cmd', id: 'capture', title: 'Capture a note', hint: 'C' },
+    { type: 'cmd', id: 'inbox', title: 'Process the slip box', hint: 'I' },
+    { type: 'cmd', id: 'bookmark', title: 'Bookmark this note', hint: 'D' },
     { type: 'cmd', id: 'sync', title: 'Sync now', hint: '' },
   ];
   const sub = (s) => { let i = 0; for (const c of s.toLowerCase()) if (c === q[i]) i++; return i === q.length; };
-  const notes = NOTES.slice().sort((a, b) => ageMin(a[5]) - ageMin(b[5])).filter((n) => !q || n[0].toLowerCase().includes(q) || sub(n[0])).map((n) => ({ type: 'note', title: n[0], path: n[1], hint: n[5] }));
+  const notes = NOTES.slice().sort((a, b) => (q ? (b[0].toLowerCase().includes(q) - a[0].toLowerCase().includes(q)) : 0) || ageMin(a[5]) - ageMin(b[5])).filter((n) => !q || n[0].toLowerCase().includes(q) || sub(n[0])).map((n) => ({ type: 'note', title: n[0], path: n[1], hint: n[5] }));
   return (q ? notes.slice(0, 7).concat(cmds.filter((c) => c.title.toLowerCase().includes(q))) : notes.slice(0, 5).concat(cmds));
 }
 function swHTML() {
@@ -438,9 +614,9 @@ function pageTop(title, p, extra = '') {
 
 function searchResults() {
   const toks = S.query.toLowerCase().split(/\s+/).filter(Boolean);
-  return NOTES.filter((n) => {
+  return allNotes().filter((n) => {
     const hay = (n[0] + ' ' + n[4] + ' ' + n[2].join(' ') + ' ' + n[1]).toLowerCase();
-    return toks.every((t) => hay.includes(t)) && (!S.qFolder || n[1] === S.qFolder) && (!S.qTag || n[2].includes(S.qTag));
+    return toks.every((t) => hay.includes(t)) && (!S.qFolder || inFolder(n, S.qFolder)) && (!S.qTag || n[2].includes(S.qTag));
   }).sort((a, b) => (b[0].toLowerCase().includes(toks[0] || '') - a[0].toLowerCase().includes(toks[0] || '')) || ageMin(a[5]) - ageMin(b[5]));
 }
 function markq(text) {
@@ -453,16 +629,27 @@ function resultsHTML() {
   if (!S.query.trim() && !S.qFolder && !S.qTag) return '<p class="note">Type to search every note on this device.</p>';
   if (!r.length) return `<p class="note">Nothing matches "${esc(S.query)}". Try fewer words or clear the filters.</p>`;
   return `<p class="note" style="padding:2px 10px">${r.length} ${r.length === 1 ? 'result' : 'results'}</p>` + r.map((n) =>
-    `<button class="nrow" data-act="open" data-arg="${esc(n[0])}"><span class="t">${markq(n[0])}</span><span class="m">${n[5]}</span><span class="p">${esc(n[1])}${n[2].length ? ' · ' + n[2].map((t) => '#' + esc(t)).join(' ') : ''}</span><span class="sn">${markq(n[4])}</span></button>`).join('');
+    `<button class="nrow" data-act="open" data-arg="${esc(n[0])}"><span class="t">${markq(n[0])}</span><span class="m">${n[5]}</span><span class="p">${esc(pathShow(n[1]))}${n[2].length ? ' · ' + n[2].map((t) => '#' + esc(t)).join(' ') : ''}</span><span class="sn">${markq(n[4])}</span></button>`).join('') + relatedHTML(r);
+}
+function relatedHTML(r) {
+  if (!S.opt.embeddings || !r.length || !S.query.trim()) return '';
+  const hit = new Set(r.map((n) => n[0]));
+  const a = r[0];
+  const rel = NOTES.filter((n) => !hit.has(n[0]) && n[1] !== 'Journal/2026' && (a[3].includes(n[0]) || n[3].includes(a[0]) || n[2].some((t) => a[2].includes(t)))).slice(0, 3);
+  if (!rel.length) return '';
+  return `<div class="sect"><span>Related by meaning</span>${flag('R5', 'Embeddings, on the server, optional')}</div><p class="note" style="padding:0 10px 4px">These do not contain your words but sit close to "${esc(a[0])}".</p>` + rel.map((n) => `<button class="nrow" data-act="open" data-arg="${esc(n[0])}"><span class="t">${ic('sparkles', 'sm')} ${esc(n[0])}</span><span class="m">${n[5]}</span><span class="p">${esc(pathShow(n[1]))}</span></button>`).join('');
 }
 function searchView(p) {
-  const tags = ['tools', 'reading', 'kitchen', 'writing/essays'];
-  const fch = FOLDERS.map((f) => abtn('qfolder', f, esc(f), 'fchip', '', `aria-pressed="${S.qFolder === f}"`)).join('');
+  const cnt = {};
+  allNotes().forEach((n) => n[2].forEach((t) => { cnt[t] = (cnt[t] || 0) + 1; }));
+  const tags = Object.entries(cnt).filter(([t]) => !['daily', 'person'].includes(t)).sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).slice(0, 7).map(([t]) => t);
+  const fch = TOPS.map((f) => abtn('qfolder', f, esc(f), 'fchip', '', `aria-pressed="${S.qFolder === f}"`)).join('');
   const tch = tags.map((t) => abtn('qtag', t, '#' + esc(t), 'fchip', '', `aria-pressed="${S.qTag === t}"`)).join('');
   return {
     top: pageTop('Search', p),
     body: `<div class="page"><div class="searchbar">${ic('search')}<input data-in="q" aria-label="Search notes" placeholder="Search notes" value="${esc(S.query)}" autocomplete="off">${abtn('qclear', '', ic('x', 'sm'), 'ibtn', 'Clear')}</div>
-      <div class="chips">${fch}</div><div class="chips">${tch}</div>
+      <div class="chips"><span class="cl2">${ic('folder', 'sm')} Folder</span>${fch}</div><div class="chips"><span class="cl2">${ic('tag', 'sm')} Tag</span>${tch}</div>
+      <p class="note">Filters are built from your vault's folders and tags, most used first. They are not past searches.</p>
       <div class="results" data-slot="results">${resultsHTML()}</div>
       <p class="note">Searched on this device, so it works offline. ${flag('G1', 'Search must not depend on the server')}</p></div>`,
   };
@@ -474,6 +661,8 @@ function shapePath(k, r) {
   if (k === 'square') return `M${-r} ${-r}h${2 * r}v${2 * r}h${-2 * r}z`;
   if (k === 'diamond') return `M0 ${-r * 1.3}L${r * 1.3} 0L0 ${r * 1.3}L${-r * 1.3} 0z`;
   if (k === 'tri') return `M0 ${-r * 1.25}L${r * 1.2} ${r * 0.9}L${-r * 1.2} ${r * 0.9}z`;
+  if (k === 'pent') { const q = [0, 1, 2, 3, 4].map((i) => `${(Math.cos(Math.PI * 2 / 5 * i - Math.PI / 2) * r * 1.2).toFixed(1)} ${(Math.sin(Math.PI * 2 / 5 * i - Math.PI / 2) * r * 1.2).toFixed(1)}`); return `M${q.join('L')}z`; }
+  if (k === 'cross') { const a = r * 1.2, b = r * 0.45; return `M${-b} ${-a}h${2 * b}v${a - b}h${a - b}v${2 * b}h${-(a - b)}v${a - b}h${-2 * b}v${-(a - b)}h${-(a - b)}v${-2 * b}h${a - b}z`; }
   const pts = [0, 1, 2, 3, 4, 5].map((i) => `${(Math.cos(Math.PI / 3 * i) * r * 1.15).toFixed(1)} ${(Math.sin(Math.PI / 3 * i) * r * 1.15).toFixed(1)}`);
   return `M${pts.join('L')}z`;
 }
@@ -481,7 +670,9 @@ const GSTYLE = {
   'Projects': { color: '#d9a066', shape: 'circle' },
   'Notes': { color: '#9bb88f', shape: 'square' },
   'Ideas': { color: '#8fb4d4', shape: 'diamond' },
-  'Journal/2026': { color: '#c9a3d0', shape: 'tri' },
+  'People': { color: '#e6a1a1', shape: 'pent' },
+  'Inbox': { color: '#e3cf7a', shape: 'cross' },
+  'Journal': { color: '#c9a3d0', shape: 'tri' },
   'Archive': { color: '#a39a8b', shape: 'hex' },
 };
 
@@ -518,7 +709,7 @@ function forceLayout(N, E) {
 }
 
 const GRAPH = (() => {
-  const N = NOTES.map((n) => ({ id: n[0], folder: n[1], tags: n[2], links: n[3] })).sort((a, b) => (a.id < b.id ? -1 : 1));
+  const N = NOTES.map((n) => ({ id: n[0], folder: topOf(n[1]), tags: n[2], links: n[3] })).sort((a, b) => (a.id < b.id ? -1 : 1));
   const idx = new Map(N.map((n, i) => [n.id, i]));
   const E = [], seen = new Set();
   N.forEach((n) => n.links.forEach((t) => {
@@ -551,31 +742,34 @@ function graphView(p) {
   const nb = (id) => { const s = new Set(); E.forEach((e) => { if (e.s === id) s.add(e.t); if (e.t === id) s.add(e.s); }); return s; };
   const z = S.gZoom * (p ? 1.2 : 1);
   const eH = edges.filter((e) => vis(e.s) && vis(e.t)).map((e) => `<line class="edge${e.x ? ' x' : ''}" data-s="${e.s}" data-t="${e.t}" x1="${P[e.s].x.toFixed(1)}" y1="${P[e.s].y.toFixed(1)}" x2="${P[e.t].x.toFixed(1)}" y2="${P[e.t].y.toFixed(1)}"/>`).join('');
+  const sH = S.gSugg ? SUGG.map(([a, b, sc]) => [idx.get(a), idx.get(b), sc]).filter(([a, b]) => a !== undefined && b !== undefined && vis(a) && vis(b) && P[a] && P[b]).map(([a, b, sc]) => `<line class="edge sug" x1="${P[a].x.toFixed(1)}" y1="${P[a].y.toFixed(1)}" x2="${P[b].x.toFixed(1)}" y2="${P[b].y.toFixed(1)}"><title>Suggested link, ${Math.round(sc * 100)} percent close</title></line>`).join('') : '';
   const nH = nodes.filter(vis).map((i) => {
     const n = N[i], st = GSTYLE[n.folder], r = 6 + Math.sqrt(deg[i]) * 2.3;
-    return `<path class="node${sel === n.id ? ' sel' : ''}" data-act="gsel" data-arg="${esc(n.id)}" data-i="${i}" tabindex="0" role="button" aria-label="${esc(n.id)}, ${esc(n.folder)}, ${deg[i]} links" d="${shapePath(st.shape, r)}" transform="translate(${P[i].x.toFixed(1)} ${P[i].y.toFixed(1)})" fill="${st.color}"/>`;
+    return `<path class="node${sel === n.id ? ' sel' : ''}${S.gOrph && deg[i] === 0 ? ' orph' : ''}" data-act="gsel" data-arg="${esc(n.id)}" data-i="${i}" tabindex="0" role="button" aria-label="${esc(n.id)}, ${esc(n.folder)}, ${deg[i]} links" d="${shapePath(st.shape, r)}" transform="translate(${P[i].x.toFixed(1)} ${P[i].y.toFixed(1)})" fill="${st.color}"/>`;
   }).join('');
   const lH = nodes.filter(vis).map((i) => {
     const show = S.gLabels && (deg[i] >= 4 || N[i].id === sel || S.gScope === 'local');
     return `<text class="lbl${show ? '' : ' off'}" data-i="${i}" x="${(P[i].x + 12).toFixed(1)}" y="${(P[i].y + 4).toFixed(1)}"${show ? '' : ' style="display:none"'}>${esc(N[i].id)}</text>`;
   }).join('');
-  const legend = FOLDERS.map((f) => {
+  const legend = TOPS.map((f) => {
     const st = GSTYLE[f];
     return abtn('gfold', f, `<svg viewBox="-12 -12 24 24"><path d="${shapePath(st.shape, 7)}" fill="${st.color}"/></svg><span>${esc(f)}</span><span class="n">${N.filter((n) => n.folder === f).length}</span>`, 'lg', '', `aria-pressed="${!S.gHidden[f]}"`);
   }).join('');
   const selN = sel && N[idx.get(sel)];
-  const card = selN ? `<div class="gcard"><h4>${esc(selN.id)}</h4><span class="note">${esc(selN.folder)}${selN.tags.length ? ' · ' + selN.tags.map((t) => '#' + esc(t)).join(' ') : ''}</span><span>${selN.links.filter((t) => idx.has(t)).length} links out · ${incoming(selN.id).length} linked from</span><div class="row2">${abtn('open', selN.id, 'Open note', 'btn pri sm')}${abtn('gscope', 'local', 'Show 1 hop', 'btn sm')}${abtn('gsel', '', ic('x', 'sm'), 'ibtn', 'Close card')}</div></div>` : '';
+  const sugOf = selN ? SUGG.filter(([a, b]) => a === selN.id || b === selN.id).map(([a, b, sc]) => [a === selN.id ? b : a, sc]) : [];
+  const card = selN ? `<div class="gcard${S.gList ? ' inlist' : ''}"><h4>${esc(selN.id)}</h4><span class="note">${esc(selN.folder)}${selN.tags.length ? ' · ' + selN.tags.map((t) => '#' + esc(t)).join(' ') : ''}</span><span>${selN.links.filter((t) => idx.has(t)).length} links out · ${incoming(selN.id).length} linked from</span>${sugOf.length ? `<span class="sgl">${ic('sparkles', 'sm')} Could link to ${sugOf.slice(0, 2).map(([t, sc]) => `<b>${esc(t)}</b> (${Math.round(sc * 100)}%)`).join(', ')}</span>` : ''}<div class="row2">${abtn('open', selN.id, 'Open note', 'btn pri sm')}${abtn('gscope', 'local', 'Show 1 hop', 'btn sm')}${abtn('gsel', '', ic('x', 'sm'), 'ibtn', 'Close card')}</div></div>` : '';
   const orphans = deg.filter((d) => d === 0).length;
   const side = `<div class="gside"><div class="seg" role="group" aria-label="Scope">${abtn('gscope', 'vault', 'Whole vault', '', '', `aria-pressed="${S.gScope === 'vault'}"`)}${abtn('gscope', 'local', 'Around a note', '', '', `aria-pressed="${S.gScope === 'local'}"`)}</div>
     <div><h3>Folders</h3><div class="lgs">${legend}</div></div>
+    <div><h3>Help me connect</h3><div class="gopts">${abtn('gsugg', '', ic('sparkles', 'sm') + ' Suggested links', 'fchip', '', `aria-pressed="${S.gSugg}"`)}${abtn('gorph', '', ic('zap', 'sm') + ' Orphans', 'fchip', '', `aria-pressed="${S.gOrph}"`)}</div></div>
     <div class="hide-phn"><h3>Display</h3><div class="row2" style="padding:6px 8px">${abtn('glabels', '', '', 'switch', 'Show labels', `aria-pressed="${S.gLabels}"`)}<span>Labels on hubs</span></div>
     <div class="row2" style="padding:0 8px">${abtn('glist', '', '', 'switch', 'List view', `aria-pressed="${S.gList}"`)}<span>List view</span></div></div>
-    <p class="note hide-phn" style="padding:0 8px">${orphans} notes have no links. Dashed lines cross folders and pull more gently.</p></div>`;
+    <p class="note hide-phn" style="padding:0 8px">${orphans} notes have no links at all. Dashed grey lines cross folders and pull more gently. Dashed amber lines are suggestions, and do not pull at all.</p></div>`;
   let canvas;
   if (S.gList) {
-    canvas = `<div class="gcanvas" style="overflow:auto;padding:14px"><table class="gtable"><thead><tr><th>Note</th><th>Folder</th><th>Out</th><th>In</th></tr></thead><tbody>${N.map((n, i) => [n, i]).filter(([n, i]) => vis(i)).sort((a, b) => deg[b[1]] - deg[a[1]]).map(([n, i]) => `<tr><td>${abtn('gsel', n.id, esc(n.id), 'wl')}</td><td>${esc(n.folder)}</td><td>${n.links.filter((t) => idx.has(t)).length}</td><td>${incoming(n.id).length}</td></tr>`).join('')}</tbody></table></div>`;
+    canvas = `<div class="gcanvas" style="overflow:auto;padding:14px"><table class="gtable"><thead><tr><th>Note</th><th>Folder</th><th>Out</th><th>In</th></tr></thead><tbody>${N.map((n, i) => [n, i]).filter(([n, i]) => vis(i)).sort((a, b) => deg[b[1]] - deg[a[1]]).map(([n, i]) => `<tr${sel === n.id ? ' class="sel"' : ''}><td>${abtn('gsel', n.id, esc(n.id), 'wl')}</td><td>${esc(n.folder)}</td><td>${n.links.filter((t) => idx.has(t)).length}</td><td>${incoming(n.id).length}</td></tr>`).join('')}</tbody></table>${card}</div>`;
   } else {
-    canvas = `<div class="gcanvas"><svg class="g" viewBox="0 0 1000 640" preserveAspectRatio="xMidYMid meet" role="group" aria-label="Note graph"><g transform="translate(500 320) scale(${z}) translate(-500 -320)">${eH}${nH}${lH}</g></svg>
+    canvas = `<div class="gcanvas"><svg class="g" viewBox="0 0 1000 640" preserveAspectRatio="xMidYMid meet" role="group" aria-label="Note graph"><g transform="translate(500 320) scale(${z}) translate(-500 -320)">${eH}${sH}${nH}${lH}</g></svg>
       <div class="gtools">${abtn('gzoom', '1', ic('zoomin', 'sm'), 'ibtn', 'Zoom in')}${abtn('gzoom', '-1', ic('zoomout', 'sm'), 'ibtn', 'Zoom out')}${abtn('gzoom', '0', ic('search', 'sm'), 'ibtn', 'Reset zoom')}</div>${card}</div>`;
   }
   return { top: pageTop(S.gScope === 'local' ? 'Graph around a note' : 'Graph', p), body: `<div class="gwrap">${side}${canvas}</div>`, flush: true };
@@ -592,13 +786,51 @@ function dailyView(p) {
   return {
     top: pageTop('Today', p),
     body: `<div class="page" style="max-width:980px">${head}<span class="note">${TODAY_PATH}</span>
-    <div class="dgrid"><div style="display:grid;gap:18px"><div class="card"><h3>Captured today</h3><div class="tl">${entries}</div>${abtn('go', 'capture', ic('plus', 'sm') + ' Add to today', 'btn pri', '', 'style="justify-self:start"')}</div>
+    <div class="dgrid"><div style="display:grid;gap:18px"><div class="card"><h3>Captured today</h3><div class="tl">${entries}</div>${abtn('captoday', '', ic('plus', 'sm') + ' Add to today', 'btn pri', '', 'style="justify-self:start"')}</div>
+      <div class="widgets2">${widgetHTML('```widget tasks\n```')}${widgetHTML('```widget inbox\n```')}</div>
       <div class="card"><h3>Body</h3><div class="doc" style="padding:0;font-size:16px"><p>Slow morning. The starter doubled, so bread tonight. Thinking about what <span class="wl" data-act="open" data-arg="Capture gestures">Capture gestures</span> should feel like on the lock screen.</p></div></div></div>
       <div class="card"><h3>December 2026 ${flag('G9', 'Day boundary and templates are open questions')}</h3><div class="cal">${cells}</div><p class="note">A dot means a note exists. Today's file is created on the first write.</p></div></div></div>`,
   };
 }
 
-/* ---- prefs */
+/* ---- slip box */
+function inboxView(p) {
+  const list = S.inbox;
+  const old = list.filter((x) => x.old).length;
+  const stages = `<div class="stages" aria-label="Capture, process, write"><span>${ic('zap', 'sm')} Capture <b>${list.filter((x) => /h|now/.test(x.age)).length} today</b></span>${ic('chevR', 'sm')}<span class="on">${ic('inbox', 'sm')} Process <b>${list.length} waiting</b></span>${ic('chevR', 'sm')}<span>${ic('pen', 'sm')} Write <b>3 drafts</b></span></div>`;
+  const cards = list.map((x, i) => {
+    const note = allNotes().find((n) => n[0] === x.title);
+    const text = note ? note[4] : x.title;
+    const pers = x.person ? `<span class="sgchip static">${ic('user', 'sm')} Mentions <b>${esc(x.person)}</b>${abtn('ibx', i + ':person', 'Link', 'sgo')}</span>` : '';
+    const best = x.best ? `<div class="match">${ic('sparkles', 'sm')}<span>Closest: <b class="wl" data-act="open" data-arg="${esc(x.best[0])}">${esc(x.best[0])}</b></span><span class="cl ${x.best[1] >= 0.7 ? 'hi' : ''}">${closeness(x.best[1])}</span><span class="meter"><i style="width:${Math.round(x.best[1] * 100)}%"></i></span></div>` : '';
+    const prim = x.kind === 'append' && x.best
+      ? abtn('ibx', i + ':append', ic('arrow', 'sm') + ' Add to ' + esc(x.best[0]), 'btn pri sm')
+      : abtn('ibx', i + ':make', ic('filenew', 'sm') + ' Make note "' + esc(x.suggestTitle || x.title) + '"' + (x.suggestFolder ? ' in ' + esc(x.suggestFolder) : ''), 'btn pri sm');
+    const sec = x.kind === 'append' ? abtn('ibx', i + ':make', ic('filenew', 'sm') + ' Make its own note', 'btn sm') : '';
+    return `<article class="icard${x.old ? ' old' : ''}"><header><b>${esc(x.title)}</b><span class="m">${esc(x.age)}${x.old ? ' · decide soon' : ''}</span></header><p class="itext">${esc(text)}</p>${pers}${best}<p class="note">${esc(x.why)}</p><div class="row2">${prim}${sec}${abtn('ibx', i + ':later', 'Later', 'btn sm')}${abtn('ibx', i + ':drop', ic('trash', 'sm') + ' Let it go', 'btn sm')}</div></article>`;
+  }).join('');
+  return {
+    top: pageTop('Slip box', p, abtn('capnew', '', ic('plus', 'sm') + (p ? '' : ' Capture'), 'btn sm')),
+    body: `<div class="page"><h1>Slip box</h1><p class="lead">Fleeting notes wait here until you decide what they are. Process them once a day while the thought is fresh. Nothing moves until you tap, and nothing is deleted without Trash.</p>
+      ${stages}${old ? `<div class="banner accent">${ic('clock')}<div class="grow"><b>${old} note is older than three days</b><span>Decide on it, or let it go. Old fleeting notes rarely come back.</span></div></div>` : ''}
+      ${cards || `<div class="card"><h3>${ic('check', 'sm')} Nothing is waiting</h3><p class="note">New fleeting notes from the + button land here.</p></div>`}
+      <p class="note">Suggestions are computed on the server from meaning and shown here. Without the server, a plain word match does the same job offline. ${flag('R5', 'New in round 5')}</p></div>`,
+  };
+}
+function runInbox(arg) {
+  const [i, how] = arg.split(':'); const x = S.inbox[+i];
+  if (!x) return;
+  if (how === 'person') { x.person = null; toast('Linked ' + 'the person into the note'); render(); return; }
+  S.inbox.splice(+i, 1);
+  if (how === 'append') toast('Added to "' + x.best[0] + '" as a quote. The fleeting note moved to Archive.');
+  if (how === 'make') toast('Made "' + (x.suggestTitle || x.title) + '" in ' + (x.suggestFolder || 'Notes'));
+  if (how === 'later') { S.inbox.push(x); toast('Back in the slip box tomorrow morning'); }
+  if (how === 'drop') { S.trash.unshift({ title: x.title, folder: 'Inbox', when: 'Just now', dev: 'This device' }); toast('Moved to Trash. It can come back.'); }
+  render();
+}
+
+/* ---- settings */
+const SECS = [['sync', 'Sync', 'sync'], ['device', 'This device', 'phone'], ['capture', 'Capture', 'plus'], ['editor', 'Editor', 'pen'], ['vines', 'Margin notes', 'sup'], ['suggest', 'Suggestions', 'sparkles'], ['contacts', 'Contacts', 'users'], ['widgets', 'Widgets', 'widget'], ['bookmarks', 'Bookmarks', 'bookmark'], ['daily', 'Daily notes', 'daily'], ['look', 'Appearance', 'eye'], ['local', 'Local copy', 'laptop'], ['data', 'Your data', 'download']];
 function prefsView(p) {
   const st = {
     synced: { cls: '', t: 'Everything is on this device and on the server.', d: 'Last synced 12 seconds ago. Nothing is waiting.' },
@@ -606,23 +838,54 @@ function prefsView(p) {
     offline: { cls: '', t: 'You are offline. Writing still works.', d: '3 changes are saved on this device and will send when the connection returns.' },
     conflict: { cls: 'alert', t: 'One note needs you.', d: 'Weekend workshop changed on two devices. Nothing was overwritten.' },
   }[S.sync];
-  const outbox = S.sync === 'offline' || S.sync === 'syncing'
-    ? `<div class="card"><h3>Waiting to send</h3>${['Slow software, edited 09:41', 'Journal/2026/2026-12-19, capture 09:44', 'Weekend workshop, edited 09:52'].map((t) => `<div class="row2">${ic('doc', 'sm')}<span>${t}</span></div>`).join('')}</div>` : '';
-  const sw = (id, on, label) => `<div class="row2">${abtn('toast', label + ' (mockup)', '', 'switch', label, `aria-pressed="${on}"`)}<span>${label}</span></div>`;
-  return {
-    top: pageTop('Sync and settings', p),
-    body: `<div class="page">
-    <div class="banner ${st.cls}">${ic(S.sync === 'offline' ? 'cloudoff' : S.sync === 'conflict' ? 'alert' : 'sync')}<div class="grow"><b>${st.t}</b><span>${st.d}</span></div>${S.sync === 'conflict' ? abtn('go', 'conflict', 'Review', 'btn pri sm') : abtn('toast', 'Sync started (mockup)', 'Sync now', 'btn sm')}</div>
-    ${outbox}
+  const sw = (key, label, desc = '') => `<div class="srow">${abtn('opt', key, '', 'switch', label, `aria-pressed="${!!S.opt[key]}"`)}<span class="sl"><b>${label}</b>${desc ? `<span>${desc}</span>` : ''}</span></div>`;
+  const pick = (key, label, opts, desc = '') => `<div class="srow col"><span class="sl"><b>${label}</b>${desc ? `<span>${desc}</span>` : ''}</span><div class="seg" role="group" aria-label="${label}">${opts.map(([v, l]) => abtn('optv', key + ':' + v, l, '', '', `aria-pressed="${S.opt[key] === v}"`)).join('')}</div></div>`;
+  const code = (t) => `<code class="inl">${esc(t)}</code>`;
+  const sec = S.setSec;
+  let c = '';
+  if (sec === 'sync') {
+    const outbox = S.sync === 'offline' || S.sync === 'syncing' ? `<div class="card"><h3>Waiting to send</h3>${['Slow software, edited 09:41', 'Journal/2026/2026-12-19, capture 09:44', 'Weekend workshop, edited 09:52'].map((t) => `<div class="row2">${ic('doc', 'sm')}<span>${t}</span></div>`).join('')}</div>` : '';
+    c = `<div class="banner ${st.cls}">${ic(S.sync === 'offline' ? 'cloudoff' : S.sync === 'conflict' ? 'alert' : 'sync')}<div class="grow"><b>${st.t}</b><span>${st.d}</span></div>${S.sync === 'conflict' ? abtn('go', 'conflict', 'Review', 'btn pri sm') : abtn('toast', 'Sync started (mockup)', 'Sync now', 'btn sm')}</div>${outbox}
     <div class="banner accent">${ic('download')}<div class="grow"><b>A new version is ready</b><span>Reload to use it. Your open note stays as it is. ${flag('G10', 'Client and server version skew')}</span></div>${abtn('toast', 'Reloading (mockup)', 'Reload', 'btn sm')}</div>
-    <div class="card"><h3>This device</h3><div class="kv"><span>Name</span><b>Autumn's iPhone</b><span>Notes on this device</span><b>${NOTES.length} of ${NOTES.length}</b><span>Attachments</span><b>Load when opened</b><span>Storage is kept</span><b style="display:flex;gap:8px;align-items:center">${ic('check', 'sm')} Persistent ${flag('G4', 'Ask the browser not to evict the replica')}</b></div>
-      <p class="note">Notes live on this device first. If the browser ever clears its storage, unsent changes would be lost, so this app asks it not to and warns you when something has waited too long.</p></div>
-    <div class="card"><h3>Devices</h3>${DEVICES.map((d) => `<div class="row2">${ic(d.kind, 'sm')}<b style="font-weight:500">${esc(d.name)}</b><span class="note">${esc(d.seen)}</span></div>`).join('')}</div>
-    <div class="card"><h3>Daily notes</h3><div class="kv"><span>Folder</span><b>Journal/YYYY</b><span>File name</span><b>YYYY-MM-DD.md</b><span>New day starts at</span><b>4:00 am ${flag('G9')}</b><span>Template</span><b>Blank ${flag('G9')}</b></div></div>
-    <div class="card"><h3>Writing</h3>${sw('m', false, 'Open notes in Reading mode')}${sw('s', true, 'Show properties')}</div>
-    <div class="card"><h3>Your data</h3><div class="row2">${abtn('toast', 'Zip made from this device (mockup)', ic('download', 'sm') + ' Export all notes', 'btn')}${flag('G8', 'Works even if the server is down')}${abtn('go', 'trash', ic('trash', 'sm') + ` Trash (${S.trash.length})`, 'btn')}${abtn('go', 'firstsync', 'See first sync', 'btn')}</div><p class="note">The vault is plain markdown on the server. This export is a second copy from what is on this device.</p></div>
-    <p class="note">Margio v0.1.0 · build 46c7171 · API v1</p></div>`,
-  };
+    <div class="card"><h3>Devices</h3>${DEVICES.map((d) => `<div class="row2">${ic(d.kind, 'sm')}<b style="font-weight:500">${esc(d.name)}</b><span class="note">${esc(d.seen)}</span></div>`).join('')}</div>`;
+  } else if (sec === 'device') {
+    c = `<div class="card"><h3>This device</h3><div class="kv"><span>Name</span><b>Autumn's iPhone</b><span>Notes on this device</span><b>${allNotes().length} of ${allNotes().length}</b><span>Attachments</span><b>Load when opened</b><span>Storage is kept</span><b style="display:flex;gap:8px;align-items:center">${ic('check', 'sm')} Persistent ${flag('G4', 'Ask the browser not to evict the replica')}</b></div>
+      <p class="note">Notes live on this device first. If the browser ever clears its storage, unsent changes would be lost, so this app asks it not to and warns you when something has waited too long.</p></div>`;
+  } else if (sec === 'capture') {
+    c = `<div class="card"><h3>Quick capture ${flag('R5')}</h3>
+      ${pick('defDest', 'The + button starts', [['note', 'A new note'], ['fleeting', 'A fleeting note'], ['today', 'A journal line']], 'It always starts a note unless you change this.')}
+      ${pick('folderMode', 'New notes go to', [['inbox', 'Inbox'], ['current', 'The folder I am in'], ['ask', 'Ask each time']], 'You can still change the folder in the sheet with the folder button.')}
+      ${sw('capLog', "Also log new notes in today's journal under the date", 'Off by default. When on, each capture adds a line such as 09:57 Captured [[note]] to today.')}
+      ${sw('suggest', 'Suggest people and related notes while typing')}
+      ${sw('editorBar', 'Show the format bar in the capture sheet')}</div>`;
+  } else if (sec === 'editor') {
+    c = `<div class="card"><h3>Editor ${flag('R5')}</h3>${sw('editorBar', 'Format bar', 'Above the text on desktop, above the keyboard on a phone.')}${sw('props', 'Show properties')}${sw('readFirst', 'Open notes in Viewing mode')}</div>
+      <div class="card"><h3>Shortcuts</h3><div class="kv"><span>Bold, italic</span><b><kbd>Ctrl+B</kbd> <kbd>Ctrl+I</kbd></b><span>Link a note</span><b><kbd>Ctrl+K</kbd> or type <kbd>[[</kbd></b><span>Callout</span><b><kbd>Ctrl+Shift+C</kbd></b><span>Margin note</span><b><kbd>Ctrl+Alt+M</kbd></b><span>Bookmark</span><b><kbd>Ctrl+D</kbd></b><span>Switcher</span><b><kbd>Ctrl+Shift+K</kbd></b></div></div>`;
+  } else if (sec === 'vines') {
+    c = `<div class="card"><h3>Margin notes ${flag('R5', 'Like vines in the Grove blog engine')}</h3>${sw('vines', 'Show margin notes', 'On desktop they sit beside the line. On a phone they open under the paragraph.')}
+      <p class="note">Write ${code('^1')} after the words, and a line ${code('^1: your note')} anywhere in the file. Off, they show as small numbers with the notes in a list, like footnotes. The file never changes.</p></div>`;
+  } else if (sec === 'suggest') {
+    c = `<div class="card"><h3>Suggestions ${flag('R5')}</h3>${sw('suggest', 'Show suggestions', 'The chips above the footer, in capture, and in the slip box.')}${sw('contacts', 'Link people from Contacts')}${sw('bookmarkHints', 'Offer to bookmark pasted links and busy notes')}${sw('embeddings', 'Related by meaning, from the server index', 'Without it, a plain word match works offline.')}</div>
+      <div class="card"><h3>How a suggestion is made</h3><div class="kv"><span>Names</span><b>Exact match against Contacts</b><span>Meaning</span><b>Closeness over the whole vault</b><span>Choosing</span><b>A small model picks among the ten closest</b></div><p class="note">The model never sees the whole vault, so the size of your vault does not limit it. You always decide.</p></div>`;
+  } else if (sec === 'contacts') {
+    c = `<div class="card"><h3>Contacts ${flag('R5')}</h3><p class="note">Each person is a note in the People folder. Aliases are what gets matched in your text.</p>${PEOPLE.map((x) => `<div class="row2">${ic('user', 'sm')}<b style="font-weight:500">${esc(x.title)}</b><span class="note">${x.aliases.map(esc).join(', ')}</span></div>`).join('')}${abtn('toast', 'Adds a note in People (mockup)', ic('plus', 'sm') + ' Add a person', 'btn sm', '', 'style="justify-self:start"')}</div>`;
+  } else if (sec === 'widgets') {
+    c = `<div class="card"><h3>Widgets ${flag('R5')}</h3>${sw('widgets', 'Render widget blocks')}<p class="note">A widget is a fenced block. The first line is the word widget and a name.</p>
+      <div class="codeblk"><div class="lang">markdown</div><pre>${esc('```widget tasks\nscope: Projects\n```')}</pre></div>
+      <div class="kv"><span>tasks</span><b>Open tasks across the vault</b><span>recent</span><b>Recently edited notes</b><span>inbox</span><b>The slip box</b><span>bookmarks</span><b>Your bookmarks</b></div>${widgetHTML('```widget recent\n```')}</div>`;
+  } else if (sec === 'bookmarks') {
+    c = `<div class="card"><h3>Bookmarks ${flag('R5')}</h3><p class="note">Stored as a plain file, ${code('_margio/bookmarks.md')}, so they sync like everything else.</p>${S.bookmarks.map((b, i) => `<div class="row2">${ic(b.kind === 'url' ? 'ext' : 'bookmark', 'sm')}<b style="font-weight:500">${esc(b.title)}</b><span class="note">${b.kind}</span><span class="grow" style="flex:1"></span>${abtn('bmdel', i, ic('x', 'sm'), 'ibtn sm', 'Remove ' + b.title)}</div>`).join('')}</div>`;
+  } else if (sec === 'daily') {
+    c = `<div class="card"><h3>Daily notes</h3><div class="kv"><span>Folder</span><b>Journal/YYYY</b><span>File name</span><b>YYYY-MM-DD.md</b><span>New day starts at</span><b>4:00 am ${flag('G9')}</b><span>Template</span><b>Blank ${flag('G9')}</b></div></div>`;
+  } else if (sec === 'look') {
+    c = `<div class="card"><h3>Appearance</h3><div class="kv"><span>Theme</span><b>Estate, dark</b><span>Accent</span><b>Amber (try others under Tweaks)</b><span>Icons</span><b>Lucide, bundled</b></div></div>`;
+  } else if (sec === 'local') {
+    c = `<div class="card"><h3>Local copy on this Mac ${flag('D15', 'A later item, not a build slice')}</h3><div class="srow">${abtn('toast', 'Later, with the desktop app (mockup)', '', 'switch', 'Keep a copy of the vault on this Mac', 'aria-pressed="false"')}<span class="sl"><b>Keep a copy of the vault on this Mac</b><span>A desktop app would keep real files on the MacBooks and the Mac mini, so reads are instant. Still one writer: the server.</span></span></div><p class="note">Not built yet. Shown so the settings have room for it.</p></div>`;
+  } else {
+    c = `<div class="card"><h3>Your data</h3><div class="row2">${abtn('toast', 'Zip made from this device (mockup)', ic('download', 'sm') + ' Export all notes', 'btn')}${flag('G8', 'Works even if the server is down')}${abtn('go', 'trash', ic('trash', 'sm') + ` Trash (${S.trash.length})`, 'btn')}${abtn('go', 'firstsync', 'See first sync', 'btn')}</div><p class="note">The vault is plain markdown on the server. This export is a second copy from what is on this device.</p></div><p class="note">Margio v0.1.0 · build 46c7171 · API v1</p>`;
+  }
+  const nav = `<nav class="setnav" aria-label="Settings sections">${SECS.map(([id, l, ico]) => abtn('setsec', id, ic(ico, 'sm') + `<span>${l}</span>`, '', '', `aria-current="${sec === id}"`)).join('')}</nav>`;
+  return { top: pageTop('Settings', p), body: `<div class="setwrap">${nav}<div class="page setpage">${c}</div></div>` };
 }
 
 function firstSyncView(p) {
@@ -674,7 +937,7 @@ const DOC_PANELS = ['notes', 'links', 'history'];
 function viewFor(p, dev) {
   const sc = S.screen;
   if (['editor', 'reading', 'notes', 'links', 'history'].includes(sc)) return docView(p, dev);
-  return { search: searchView, graph: graphView, daily: dailyView, prefs: prefsView, firstsync: firstSyncView, trash: trashView, conflict: conflictView }[sc](p, dev);
+  return { search: searchView, graph: graphView, daily: dailyView, inbox: inboxView, prefs: prefsView, firstsync: firstSyncView, trash: trashView, conflict: conflictView }[sc](p, dev);
 }
 function overlayFor(p) {
   if (S.sheet === 'capture') return ovCapture(p);
@@ -686,7 +949,7 @@ function overlayFor(p) {
 
 function keyboard() {
   const rows = [[10, 'k'], [9, 'k'], [9, 'k']].map(([n]) => `<div class="kr">${'<i></i>'.repeat(n)}</div>`).join('');
-  return `<div class="acc" role="toolbar" aria-label="Formatting">${abtn('toast', 'Heading', 'H', '', 'Heading')}${abtn('toast', 'Bold', '<b>B</b>', '', 'Bold')}${abtn('toast', 'Italic', '<i>I</i>', '', 'Italic')}<span class="sep"></span>${abtn('toast', 'Link note', '[[ ]]', '', 'Link a note')}${abtn('toast', 'Tag', '#', '', 'Tag')}${abtn('toast', 'Task', ic('task'), '', 'Task')}${abtn('toast', 'Image', ic('image'), '', 'Image')}<span class="sep"></span>${abtn('toast', 'Undo', ic('undo'), '', 'Undo')}${abtn('kb', '', ic('chevD'), '', 'Hide keyboard')}</div><div class="kb">${rows}<div class="kr"><i class="w"></i><i class="sp"></i><i class="w"></i></div></div>`;
+  return `<div class="acc" role="toolbar" aria-label="Format">${abtn('fmt', 'bold', ic('bold'), '', 'Bold')}${abtn('fmt', 'italic', ic('italic'), '', 'Italic')}${abtn('fmt', 'mark', ic('mark'), '', 'Highlight')}<span class="sep"></span>${abtn('fmt', 'link', ic('link'), '', 'Link a note')}${abtn('fmt', 'tag', ic('hash'), '', 'Tag')}${abtn('fmt', 'task', ic('task'), '', 'Task')}${abtn('fmt', 'callout', ic('info'), '', 'Callout')}<span class="sep"></span>${abtn('fmt', 'vine', ic('sup'), '', 'Margin note')}${abtn('fmt', 'bookmark', ic('bookmark'), '', 'Bookmark')}${abtn('toast', 'Image picker (mockup)', ic('image'), '', 'Image')}${abtn('toast', 'Undo', ic('undo'), '', 'Undo')}${abtn('kb', '', ic('chevD'), '', 'Hide keyboard')}</div><div class="kb">${rows}<div class="kr"><i class="w"></i><i class="sp"></i><i class="w"></i></div></div>`;
 }
 
 function appHTML(dev) {
@@ -698,8 +961,8 @@ function appHTML(dev) {
   const body = `<div class="body"${v.flush ? ' style="overflow:hidden"' : ''}>${v.body}</div>`;
   return `<div class="app ${p ? 'phn' : 'dsk'}${p && S.kb && isDoc ? ' kbup' : ''}">
     ${p ? '' : rail()}
-    <section class="main"><header class="top">${v.top}</header>${body}${foot}</section>
-    ${overlayFor(p)}</div>`;
+    <section class="main"><header class="top${v.tall ? ' tall' : ''}">${v.top}</header>${body}${foot}</section>
+    ${overlayFor(p)}${S.menu && isDoc ? menuHTML(p) : ''}</div>`;
 }
 
 /* ------------------------------------------------------------ viewer */
@@ -780,10 +1043,9 @@ function toast(msg) {
 }
 
 function go(id) {
-  S.active = null;
+  S.active = null; S.menu = false; S.folderMenu = false;
   if (id === 'capture' || id === 'switcher') {
     S.sheet = id;
-    if (!['editor', 'reading', 'daily'].includes(S.screen)) S.screen = 'editor';
     if (id === 'switcher') S.swq = '';
     S.swi = 0;
     S.focusNext = false;
@@ -813,20 +1075,36 @@ function updateResults() {
 function swRun(i) {
   const it = swItems()[i];
   S.sheet = null;
-  if (!it) { toast('Would create "' + S.swq + '"'); go2(); return; }
+  if (!it) { go2(); toast('Would create "' + S.swq + '"'); return; }
   if (it.type === 'note') { S.screen = 'editor'; go2(); toast('Opens "' + it.title + '" (mockup shows one note)'); return; }
-  const m = { new: () => { go2(); toast('New note created at the vault root (mockup)'); }, today: () => { S.screen = 'daily'; go2(); }, reading: () => { S.screen = S.screen === 'reading' ? 'editor' : 'reading'; go2(); }, graph: () => { S.screen = 'graph'; go2(); }, capture: () => { S.sheet = 'capture'; go2(); }, sync: () => { go2(); toast('Sync started (mockup)'); } };
+  const m = { new: () => { S.capDest = 'note'; S.sheet = 'capture'; go2(); }, today: () => { S.screen = 'daily'; go2(); }, reading: () => { S.screen = S.screen === 'reading' ? 'editor' : 'reading'; go2(); }, graph: () => { S.screen = 'graph'; go2(); }, capture: () => { S.sheet = 'capture'; go2(); }, inbox: () => { S.screen = 'inbox'; go2(); }, bookmark: () => { applyFmt('bookmark'); }, sync: () => { go2(); toast('Sync started (mockup)'); } };
   m[it.id]();
 }
 
 function sendCapture() {
   const t = S.capText.trim();
   if (!t) return;
-  S.daily.push({ t: '09:57', text: t });
-  S.capText = '';
+  const at = '09:57', q = S.sync === 'offline';
+  let msg;
+  if (S.capDest === 'today') {
+    S.daily.push({ t: at, text: t });
+    msg = "Added to today's note";
+  } else {
+    const title = capTitleOf();
+    const folder = S.capDest === 'fleeting' ? 'Inbox' : S.capFolder;
+    S.extra.push([title, folder, S.capDest === 'fleeting' ? ['fleeting'] : [], [], t.slice(0, 110), 'now', t.split(/\s+/).length]);
+    if (S.capDest === 'fleeting') {
+      const sg = capSuggest();
+      S.inbox.unshift({ title, age: 'now', person: (sg.people[0] || {}).title, best: sg.related[0] ? [sg.related[0].title, sg.related[0].close ? 0.78 : 0.52] : null, more: null, kind: sg.related[0] ? 'append' : 'new', suggestTitle: title, suggestFolder: 'Notes', why: sg.related[0] ? 'Sounds close to an existing note.' : 'Nothing close enough. Looks like a new idea.' });
+    }
+    if (S.capLog) S.daily.push({ t: at, text: 'Captured [[' + title + ']]' });
+    msg = S.capDest === 'fleeting' ? 'Saved to the slip box' : 'Created "' + title + '" in ' + pathShow(folder) + (S.capLog ? ', and logged in today\'s journal' : '');
+  }
+  if (S.capBookmark) { S.bookmarks.unshift({ title: capTitleOf(), kind: 'note' }); S.capBookmark = false; }
+  S.capText = ''; S.capTitle = ''; S.folderMenu = false;
   S.sheet = null;
   go2();
-  toast(S.sync === 'offline' ? 'Saved on this device, will send when online' : 'Added to today\'s note');
+  toast(q ? 'Saved on this device, will send when online' : msg);
 }
 
 const ACT = {
@@ -843,7 +1121,33 @@ const ACT = {
   ltab: (a) => { S.listTab = a; render(); },
   fold: (a) => { S.openFolders[a] = !S.openFolders[a]; render(); },
   tagq: (a) => { S.qTag = a; S.query = ''; S.qFolder = null; go('search'); },
-  newnote: () => { S.screen = 'editor'; go2(); toast('New note created at the vault root (mockup)'); },
+  newnote: () => { S.capDest = 'note'; S.capFolder = topOf(NOTE_BY_TITLE[CUR][1]); S.screen = 'editor'; S.sheet = 'capture'; go2(); const t = $('[data-in="cap"]'); if (t) t.focus(); },
+  newin: (a) => { S.capDest = 'note'; S.capFolder = a; S.screen = 'editor'; S.sheet = 'capture'; go2(); },
+  capnew: () => { S.capDest = S.opt.defDest; S.capFolder = S.opt.folderMode === 'current' ? NOTE_BY_TITLE[CUR][1] : 'Inbox'; S.folderMenu = false; go('capture'); },
+  captoday: () => { S.capDest = 'today'; go('capture'); },
+  capdest: (a) => { S.capDest = a; S.folderMenu = false; render(); const t = $('[data-in="cap"]'); if (t) t.focus(); },
+  fmenu: () => { S.folderMenu = !S.folderMenu; render(); },
+  capfolder: (a) => { S.capFolder = a; S.folderMenu = false; render(); },
+  caplog: () => { S.capLog = !S.capLog; render(); },
+  capins: (a) => {
+    const [k, ...r] = a.split(':');
+    if (k === 'p') { const [title, alias] = r; S.capText = S.capText.replace(new RegExp('(^|[^\\[\\w])' + alias + '(?![\\w\\]])'), '$1[[' + title + '|' + alias + ']]'); }
+    else S.capText = S.capText.replace(/\s*$/, '') + ' [[' + r[0] + ']]';
+    render(); const t = $('[data-in="cap"]'); if (t) t.focus();
+  },
+  fmt: (a) => applyFmt(a),
+  menu: () => { S.menu = !S.menu; render(); },
+  copylink: () => toast('Link copied. Opens this note over Tailscale.'),
+  smart: (a) => { const [id, how] = a.split(':'); applySmart(id, how); },
+  sugglink: (a) => { linkSuggested(a); render(); },
+  vine: (a) => { S.vineOpen[a] = !S.vineOpen[a]; render(); },
+  ibx: (a) => runInbox(a),
+  setsec: (a) => { S.setSec = a; render(); },
+  opt: (a) => { S.opt[a] = !S.opt[a]; if (a === 'capLog') S.capLog = S.opt.capLog; render(); },
+  optm: (a) => { S.opt[a] = !S.opt[a]; S.menu = false; render(); },
+  optv: (a) => { const [k, v] = a.split(':'); S.opt[k] = v; render(); },
+  bmdel: (a) => { S.bookmarks.splice(+a, 1); render(); },
+  gsugg0: () => {},
   ptab: (a) => { if (a === 'history') go('history'); else { S.panelTab = a; S.screen = 'links'; go2(); } },
   linkit: (a) => { S.linked[a] = true; render(); toast('Linked "' + a + '". One new version for that note.'); },
   scrollto: (a) => { $$(`.blk[data-i="${a}"]`).forEach((b) => b.scrollIntoView({ block: 'start' })); S.screen = 'editor'; go2(); $$(`.blk[data-i="${a}"]`).forEach((b) => b.scrollIntoView({ block: 'start' })); },
@@ -859,6 +1163,8 @@ const ACT = {
   gsel: (a) => { S.gSel = a || null; render(); },
   gfold: (a) => { S.gHidden[a] = !S.gHidden[a]; render(); },
   gscope: (a) => { S.gScope = a; render(); },
+  gsugg: () => { S.gSugg = !S.gSugg; render(); },
+  gorph: () => { S.gOrph = !S.gOrph; render(); },
   glabels: () => { S.gLabels = !S.gLabels; render(); },
   glist: () => { S.gList = !S.gList; render(); },
   gzoom: (a) => { S.gZoom = a === '0' ? 1 : Math.max(0.6, Math.min(2.4, S.gZoom + (a === '1' ? 0.3 : -0.3))); render(); },
@@ -896,6 +1202,7 @@ document.addEventListener('click', (e) => {
 });
 
 document.addEventListener('mousedown', (e) => {
+  if (e.target.closest('[data-act="fmt"]')) { e.preventDefault(); return; }
   const b = e.target.closest('.blk');
   if (!b || e.target.closest('[data-act]') || S.screen === 'reading' || S.sheet) return;
   const dev = b.closest('.app').classList.contains('phn') ? 'phone' : 'desktop';
@@ -913,13 +1220,16 @@ document.addEventListener('input', (e) => {
   const k = t.dataset.in;
   if (k === 'q') { S.query = t.value; $$('[data-in="q"]').forEach((i) => { if (i !== t) i.value = S.query; }); updateResults(); }
   if (k === 'sw') { S.swq = t.value; S.swi = 0; $$('[data-slot="sw"]').forEach((e2) => { e2.innerHTML = swHTML(); }); $$('[data-in="sw"]').forEach((i) => { if (i !== t) i.value = S.swq; }); }
-  if (k === 'cap') { S.capText = t.value; $$('[data-in="cap"]').forEach((i) => { if (i !== t) i.value = S.capText; }); $$('[data-in="capbtn"]').forEach((b) => { b.disabled = !S.capText.trim(); }); }
+  if (k === 'captitle') { S.capTitle = t.value; }
+  if (k === 'cap') { S.capText = t.value; updateCapSuggest(); $$('[data-in="cap"]').forEach((i) => { if (i !== t) i.value = S.capText; }); $$('[data-in="capbtn"]').forEach((b) => { b.disabled = !S.capText.trim(); }); }
 });
 
 document.addEventListener('keydown', (e) => {
   const t = e.target;
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); go(S.sheet === 'switcher' ? S.screen : 'switcher'); return; }
   if (e.key === 'Escape') {
+    if (S.menu) { S.menu = false; render(); return; }
+    if (S.folderMenu) { S.folderMenu = false; render(); return; }
     if (t.classList && t.classList.contains('raw')) { t.blur(); return; }
     if (S.sheet || DOC_PANELS.includes(S.screen)) { close(); return; }
   }
@@ -930,6 +1240,7 @@ document.addEventListener('keydown', (e) => {
     else { S.swi = (S.swi + (e.key === 'ArrowDown' ? 1 : n - 1)) % Math.max(n, 1); $$('[data-slot="sw"]').forEach((e2) => { e2.innerHTML = swHTML(); }); }
     return;
   }
+  if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && ['b', 'i'].includes(e.key.toLowerCase()) && ((t.classList && t.classList.contains('raw')) || (t.dataset && t.dataset.in === 'cap'))) { e.preventDefault(); applyFmt(e.key.toLowerCase() === 'b' ? 'bold' : 'italic'); return; }
   if (S.sheet === 'capture' && (e.metaKey || e.ctrlKey) && e.key === 'Enter') { e.preventDefault(); sendCapture(); return; }
   if (t.classList && t.classList.contains('raw')) {
     const i = +t.dataset.i, k = kind(S.doc[i]);
