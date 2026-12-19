@@ -169,3 +169,11 @@ pack." A desktop app (MacBooks, Mac mini) that syncs files for faster reads is a
 
 She said she would sleep on it and send more tomorrow. → D22 to D26 (all proposals; she has not said yes to
 the specifics, only to the direction), mockups and plan docs updated. The name stays open (D21).
+
+## Round 5b — 2026-12-19 — a command palette
+
+> "what about a command palette like obsidian and vscode have?... maybe we swipe down from the top bar area?
+> ... we could show the panel properly open, of course, but i mean like i won't be able to do the action here.
+> ... that's where we can put a little bit of everything. it'll be nice to add features into there"
+
+→ D27. The mockup shows the palette open (Command palette tab, or the handle on the phone top bar).

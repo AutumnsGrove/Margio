@@ -580,18 +580,22 @@ function ovCapture(p) {
     </div></section>`;
 }
 
+const CMDS = [
+  ['Capture', 'filenew', 'new', 'New note', 'N'], ['Capture', 'zap', 'fleeting', 'New fleeting note', ''], ['Capture', 'daily', 'capture-today', "Add to today's note", ''], ['Capture', 'inbox', 'inbox', 'Process the slip box', 'I'],
+  ['This note', 'bookmark', 'bookmark', 'Bookmark this note', 'Ctrl+D'], ['This note', 'link', 'copylink', 'Copy link to this note', ''], ['This note', 'folder', 'move', 'Move to folder', ''], ['This note', 'info', 'callout', 'Insert a callout', 'Ctrl+Shift+C'], ['This note', 'sup', 'vine', 'Add a margin note', 'Ctrl+Alt+M'], ['This note', 'widget', 'widget', 'Insert widget: open tasks', ''], ['This note', 'history', 'history', 'Show history', ''], ['This note', 'download', 'export', 'Export this note', ''],
+  ['Go to', 'daily', 'today', "Today's note", 'D'], ['Go to', 'graph', 'graph', 'Graph', 'G'], ['Go to', 'search', 'search', 'Search', ''], ['Go to', 'trash', 'trash', 'Trash', ''],
+  ['View', 'book', 'reading', 'Toggle Reading mode', 'E'], ['View', 'sup', 'vines', 'Toggle margin notes', ''], ['View', 'sparkles', 'sugg', 'Graph: show suggested links', ''],
+  ['Sync', 'sync', 'sync', 'Sync now', ''], ['Sync', 'alert', 'conflict', 'Review a conflict', ''],
+  ['Settings', 'prefs', 'prefs', 'Open settings', ''], ['Settings', 'users', 'contacts', 'Edit contacts', ''], ['Later', 'brain', 'ask', 'Ask your notes (planned, S11)', ''],
+];
+const isPal = () => S.swq.startsWith('>');
 function swItems() {
+  if (isPal()) {
+    const q = S.swq.slice(1).trim().toLowerCase();
+    return CMDS.filter((c) => !q || c[3].toLowerCase().includes(q) || c[0].toLowerCase().includes(q)).map(([group, icon, id, title, hint]) => ({ type: 'cmd', group, icon, id, title, hint }));
+  }
   const q = S.swq.trim().toLowerCase();
-  const cmds = [
-    { type: 'cmd', id: 'new', title: 'New note', hint: 'N' },
-    { type: 'cmd', id: 'today', title: "Open today's note", hint: 'D' },
-    { type: 'cmd', id: 'reading', title: 'Toggle Reading mode', hint: 'E' },
-    { type: 'cmd', id: 'graph', title: 'Open the graph', hint: 'G' },
-    { type: 'cmd', id: 'capture', title: 'Capture a note', hint: 'C' },
-    { type: 'cmd', id: 'inbox', title: 'Process the slip box', hint: 'I' },
-    { type: 'cmd', id: 'bookmark', title: 'Bookmark this note', hint: 'D' },
-    { type: 'cmd', id: 'sync', title: 'Sync now', hint: '' },
-  ];
+  const cmds = CMDS.filter((c) => ['new', 'today', 'reading', 'graph', 'capture-today', 'inbox', 'bookmark', 'sync'].includes(c[2])).map(([group, icon, id, title, hint]) => ({ type: 'cmd', icon, id, title, hint }));
   const sub = (s) => { let i = 0; for (const c of s.toLowerCase()) if (c === q[i]) i++; return i === q.length; };
   const notes = NOTES.slice().sort((a, b) => (q ? (b[0].toLowerCase().includes(q) - a[0].toLowerCase().includes(q)) : 0) || ageMin(a[5]) - ageMin(b[5])).filter((n) => !q || n[0].toLowerCase().includes(q) || sub(n[0])).map((n) => ({ type: 'note', title: n[0], path: n[1], hint: n[5] }));
   return (q ? notes.slice(0, 7).concat(cmds.filter((c) => c.title.toLowerCase().includes(q))) : notes.slice(0, 5).concat(cmds));
@@ -599,12 +603,19 @@ function swItems() {
 function swHTML() {
   const items = swItems();
   S.swi = Math.min(S.swi, Math.max(items.length - 1, 0));
-  return items.map((it, i) => `<button class="palrow" role="option" aria-selected="${i === S.swi}" data-act="swrun" data-arg="${i}">${ic(it.type === 'note' ? 'doc' : 'command', 'sm')}<span>${esc(it.title)}</span>${it.path ? `<span class="pp">${esc(it.path)}</span>` : ''}<span class="hint">${esc(it.hint || '')}</span></button>`).join('') || '<p class="note" style="padding:14px">No match. Press Enter to create a note with this name.</p>';
+  let last = null;
+  return items.map((it, i) => {
+    const head = isPal() && it.group !== last ? `<div class="sect pg">${esc(it.group)}</div>` : '';
+    last = it.group;
+    return head + `<button class="palrow" role="option" aria-selected="${i === S.swi}" data-act="swrun" data-arg="${i}">${ic(it.icon || (it.type === 'note' ? 'doc' : 'command'), 'sm')}<span>${esc(it.title)}</span>${it.path ? `<span class="pp">${esc(it.path)}</span>` : ''}<span class="hint">${esc(it.hint || '')}</span></button>`;
+  }).join('') || '<p class="note" style="padding:14px">No match. Press Enter to create a note with this name.</p>';
 }
 function ovSwitcher(p) {
-  return `<div class="scrim" data-act="close"></div><section class="modal pal" aria-label="Quick switcher">
-    <div class="palin">${ic('command')}<input data-in="sw" aria-label="Jump to a note or run a command" placeholder="Jump to a note or run a command" value="${esc(S.swq)}" autocomplete="off">${p ? abtn('close', '', 'Cancel', 'btn sm') : '<kbd>Esc</kbd>'}</div>
-    <div class="palres" data-slot="sw" role="listbox">${swHTML()}</div></section>`;
+  const pal = isPal();
+  return `<div class="scrim" data-act="close"></div><section class="modal pal${pal ? ' cmdp' : ''}" aria-label="${pal ? 'Command palette' : 'Quick switcher'}">
+    <div class="palin">${ic('command')}<input data-in="sw" aria-label="Jump to a note or run a command" placeholder="${pal ? 'Run a command' : 'Jump to a note, or type > for commands'}" value="${esc(S.swq)}" autocomplete="off">${pal ? '<span class="cmdtag">Commands</span>' : ''}${p ? abtn('close', '', 'Cancel', 'btn sm') : '<kbd>Esc</kbd>'}</div>
+    <div class="palres" data-slot="sw" role="listbox">${swHTML()}</div>
+    ${p ? '<div class="grab bot"></div>' : `<div class="palfoot"><span><kbd>↑</kbd><kbd>↓</kbd> move</span><span><kbd>Enter</kbd> run</span><span>${pal ? 'Delete the > to search notes' : 'Type > for commands'}</span></div>`}</section>`;
 }
 
 /* ------------------------------------------------------------ pages */
@@ -961,7 +972,7 @@ function appHTML(dev) {
   const body = `<div class="body"${v.flush ? ' style="overflow:hidden"' : ''}>${v.body}</div>`;
   return `<div class="app ${p ? 'phn' : 'dsk'}${p && S.kb && isDoc ? ' kbup' : ''}">
     ${p ? '' : rail()}
-    <section class="main"><header class="top${v.tall ? ' tall' : ''}">${v.top}</header>${body}${foot}</section>
+    <section class="main">${p && !S.sheet ? '<button class="pullh" data-act="palette" aria-label="Command palette. Pull down from the top, or tap."><i></i></button>' : ''}<header class="top${v.tall ? ' tall' : ''}">${v.top}</header>${body}${foot}</section>
     ${overlayFor(p)}${S.menu && isDoc ? menuHTML(p) : ''}</div>`;
 }
 
@@ -990,7 +1001,7 @@ function render() {
 function chrome() {
   const groups = [];
   SCREENS.forEach((s) => { let g = groups.find((x) => x.name === s.group); if (!g) { g = { name: s.group, items: [] }; groups.push(g); } g.items.push(s); });
-  const curId = S.sheet || S.screen;
+  const curId = S.sheet === 'switcher' && isPal() ? 'palette' : (S.sheet || S.screen);
   $('#tabs').innerHTML = groups.map((g) => `<div class="grp"><span class="gl">${g.name}</span>${g.items.map((s) => `<button class="tab" data-act="go" data-arg="${s.id}" aria-current="${curId === s.id ? 'page' : 'false'}">${s.label}</button>`).join('')}</div>`).join('');
   const sc = SCREENS.find((s) => s.id === curId) || SCREENS[0];
   $('#caption').innerHTML = `<div><h2>What you are looking at</h2><p>${esc(sc.what)}</p></div><div><h2>Worth deciding</h2><ul>${sc.ask.map((a) => `<li>${esc(a)}</li>`).join('')}</ul></div>`;
@@ -1044,9 +1055,9 @@ function toast(msg) {
 
 function go(id) {
   S.active = null; S.menu = false; S.folderMenu = false;
-  if (id === 'capture' || id === 'switcher') {
-    S.sheet = id;
-    if (id === 'switcher') S.swq = '';
+  if (id === 'capture' || id === 'switcher' || id === 'palette') {
+    S.sheet = id === 'capture' ? 'capture' : 'switcher';
+    if (id !== 'capture') S.swq = id === 'palette' ? '>' : '';
     S.swi = 0;
     S.focusNext = false;
   } else {
@@ -1056,7 +1067,7 @@ function go(id) {
   try { history.replaceState(null, '', '#' + (S.sheet || S.screen)); } catch (e) { /* sandboxed */ }
   render();
   const input = $('[data-in="sw"], [data-in="cap"]');
-  if (input && S.sheet) input.focus();
+  if (input && S.sheet) { input.focus(); const n = input.value.length; try { input.setSelectionRange(n, n); } catch (e) { /* textarea ok */ } }
 }
 
 function close() {
@@ -1077,8 +1088,19 @@ function swRun(i) {
   S.sheet = null;
   if (!it) { go2(); toast('Would create "' + S.swq + '"'); return; }
   if (it.type === 'note') { S.screen = 'editor'; go2(); toast('Opens "' + it.title + '" (mockup shows one note)'); return; }
-  const m = { new: () => { S.capDest = 'note'; S.sheet = 'capture'; go2(); }, today: () => { S.screen = 'daily'; go2(); }, reading: () => { S.screen = S.screen === 'reading' ? 'editor' : 'reading'; go2(); }, graph: () => { S.screen = 'graph'; go2(); }, capture: () => { S.sheet = 'capture'; go2(); }, inbox: () => { S.screen = 'inbox'; go2(); }, bookmark: () => { applyFmt('bookmark'); }, sync: () => { go2(); toast('Sync started (mockup)'); } };
-  m[it.id]();
+  const R = (scr) => () => { S.screen = scr; go2(); };
+  const m = {
+    new: () => { S.capDest = 'note'; S.sheet = 'capture'; go2(); }, fleeting: () => { S.capDest = 'fleeting'; S.sheet = 'capture'; go2(); }, 'capture-today': () => { S.capDest = 'today'; S.sheet = 'capture'; go2(); },
+    inbox: R('inbox'), today: R('daily'), graph: R('graph'), search: R('search'), trash: R('trash'), history: R('history'), prefs: R('prefs'), conflict: () => { S.sync = 'conflict'; S.screen = 'conflict'; go2(); },
+    reading: () => { S.screen = S.screen === 'reading' ? 'editor' : 'reading'; go2(); },
+    bookmark: () => { applyFmt('bookmark'); }, callout: () => { go2(); toast('Inserts a callout at the cursor (open a block first)'); }, vine: () => { go2(); toast('Adds the next ^n and its note line (open a block first)'); },
+    copylink: () => { go2(); toast('Link copied. Opens this note over Tailscale.'); }, move: () => { go2(); toast('Pick a folder (mockup)'); }, export: () => { go2(); toast('Markdown file exported (mockup)'); },
+    widget: () => { S.doc.push('```widget tasks\nscope: Projects\n```'); S.screen = 'editor'; go2(); toast('Inserted a tasks widget at the end'); },
+    vines: () => { S.opt.vines = !S.opt.vines; go2(); toast('Margin notes ' + (S.opt.vines ? 'on' : 'off')); }, sugg: () => { S.gSugg = true; S.screen = 'graph'; go2(); },
+    contacts: () => { S.setSec = 'contacts'; S.screen = 'prefs'; go2(); }, ask: () => { go2(); toast('Not built yet. Planned with the AI slice.'); },
+    sync: () => { go2(); toast('Sync started (mockup)'); },
+  };
+  (m[it.id] || (() => { go2(); }))();
 }
 
 function sendCapture() {
@@ -1123,6 +1145,7 @@ const ACT = {
   tagq: (a) => { S.qTag = a; S.query = ''; S.qFolder = null; go('search'); },
   newnote: () => { S.capDest = 'note'; S.capFolder = topOf(NOTE_BY_TITLE[CUR][1]); S.screen = 'editor'; S.sheet = 'capture'; go2(); const t = $('[data-in="cap"]'); if (t) t.focus(); },
   newin: (a) => { S.capDest = 'note'; S.capFolder = a; S.screen = 'editor'; S.sheet = 'capture'; go2(); },
+  palette: () => { go('palette'); },
   capnew: () => { S.capDest = S.opt.defDest; S.capFolder = S.opt.folderMode === 'current' ? NOTE_BY_TITLE[CUR][1] : 'Inbox'; S.folderMenu = false; go('capture'); },
   captoday: () => { S.capDest = 'today'; go('capture'); },
   capdest: (a) => { S.capDest = a; S.folderMenu = false; render(); const t = $('[data-in="cap"]'); if (t) t.focus(); },
@@ -1226,6 +1249,7 @@ document.addEventListener('input', (e) => {
 
 document.addEventListener('keydown', (e) => {
   const t = e.target;
+  if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'p') { e.preventDefault(); go(S.sheet === 'switcher' ? S.screen : 'palette'); return; }
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); go(S.sheet === 'switcher' ? S.screen : 'switcher'); return; }
   if (e.key === 'Escape') {
     if (S.menu) { S.menu = false; render(); return; }
@@ -1304,13 +1328,13 @@ document.addEventListener('input', (e) => {
 window.addEventListener('resize', fit);
 window.addEventListener('hashchange', () => {
   const h = location.hash.slice(1);
-  if (SCREENS.some((x) => x.id === h) && h !== (S.sheet || S.screen)) go(h);
+  if (SCREENS.some((x) => x.id === h) && h !== (S.sheet === 'switcher' && isPal() ? 'palette' : (S.sheet || S.screen))) go(h);
 });
 
 (function boot() {
   const h = location.hash.slice(1);
   const known = SCREENS.map((s) => s.id);
-  if (known.includes(h)) { if (h === 'capture' || h === 'switcher') { S.sheet = h; } else S.screen = h; }
+  if (known.includes(h)) { if (h === 'capture') S.sheet = h; else if (h === 'switcher' || h === 'palette') { S.sheet = 'switcher'; S.swq = h === 'palette' ? '>' : ''; } else S.screen = h; }
   if (window.innerWidth < 820) S.device = 'phone';
   if (S.device === 'phone' && !h) S.sheet = 'capture';
   applyTweaks();

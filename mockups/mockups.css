@@ -643,3 +643,17 @@ button.fpick:hover { background: var(--hover); }
 .gtable tr.sel td { background: var(--accent-soft); }
 .gcanvas > .gcard, .gcanvas .gcard { z-index: 2; }
 .gcard.inlist { position: sticky; left: 0; right: 0; bottom: 0; width: auto; margin-top: 14px; }
+
+/* command palette */
+.pullh { position: absolute; top: 0; left: 50%; transform: translateX(-50%); width: 90px; height: 16px; z-index: 6; display: grid; place-items: center; }
+.pullh i { width: 36px; height: 4px; border-radius: 2px; background: var(--rule-strong); display: block; }
+.pullh:hover i { background: var(--accent); }
+.dsk .pullh { display: none; }
+.sect.pg { padding: 12px 12px 4px; }
+.cmdtag { font: 11px var(--font-ui); color: var(--accent); border: 1px solid var(--accent-line); border-radius: 99px; padding: 2px 9px; }
+.modal.cmdp { top: 60px; width: 640px; max-height: 680px; }
+.palfoot { display: flex; gap: 18px; padding: 8px 14px; border-top: 1px solid var(--rule); color: var(--ink-faint); font-size: 12px; background: var(--sunk); }
+.palfoot kbd { margin-right: 2px; }
+.phn .modal.pal { bottom: auto; max-height: 82%; border-radius: 0 0 24px 24px; box-shadow: 0 30px 60px rgba(0, 0, 0, 0.6); padding-top: 28px; }
+.phn .modal.pal .palin { padding-top: 8px; }
+.grab.bot { margin: 6px auto 10px; }

@@ -248,3 +248,12 @@ Proposed 2026-12-19, at her invitation ("Lucide icons... that's like house icon 
 `STACK.md` ("Lucide components if any are needed, bundled") and the house sheet. The mockups inline Lucide
 1.94.0 (ISC). In the real build each icon is imported as a component and bundled; nothing is fetched at
 runtime. A `STACK.md` row is added in the same commit as this entry.
+
+## D27 — A command palette, reached by pulling down from the top bar (proposed)
+
+Proposed 2026-12-19 from her idea ("a command palette like Obsidian and VS Code have... maybe we swipe down
+from the top bar area... that's where we can put a little bit of everything"). It is the quick switcher
+(review item G2) with a `>` in front: one box, notes by default and grouped commands after `>`. Desktop:
+Ctrl+Shift+P. Phone: pull down from the top bar, with a visible handle and a tap as the fallback (a swipe is
+not discoverable and not testable in the mockups). New features may land as commands before they earn a
+button. Open: the gesture, ordering by use, and commands that act on a selection once the AI slice exists.
