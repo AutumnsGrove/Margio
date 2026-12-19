@@ -17,7 +17,7 @@ first `go get`, so each row is a decision to argue with before it is a habit.
 | Module | Slice | Licence | Why | Cost |
 |---|---|---|---|---|
 | `modernc.org/sqlite` | S3 | BSD-3-Clause | The pure-Go SQLite driver. `CGO_ENABLED=0` holds and the potato needs no C toolchain. The same choice as Warbler, Sepia, AmberSync. **Verify FTS5** (`sqlite_fts5` build tag) before designing search around it | About 5 MB of binary, no cgo, no C library to patch |
-| `github.com/sergi/go-diff` (or an in-tree Myers diff) | X1/S8 | MIT | Line-granularity diffs for the explicit three-way merge action and version-history diff stats. Decide at the spike: if only line diffs are needed, a small in-tree Myers implementation may beat the dependency | Small, pure Go |
+| `github.com/sergi/go-diff` (or an in-tree Myers diff) | X1/S8a | MIT | Line-granularity diffs for the explicit three-way merge action and version-history diff stats. Decide at the spike: if only line diffs are needed, a small in-tree Myers implementation may beat the dependency | Small, pure Go |
 | `github.com/AutumnsGrove/nova` (`decide`) | S11 | MIT | The house contract for "ask a model, validate the response" that Sepia, Ivy and Polaris already share, if AI lands | Pure Go; pinned to a tag and moved only on purpose |
 
 ## Frontend — planned
@@ -31,7 +31,7 @@ first `go get`, so each row is a decision to argue with before it is a habit.
 | `d3-force`, `d3-selection`, `d3-zoom` (+ `@types/d3-*`) | S7 | ISC (d3), MIT (types) | The force graph, exactly as Polaris's constellation uses it: deterministic node order, weaker/longer links across clusters, shared layout for the full and local graph | Small, tree-shakeable; already proven in Polaris |
 | markdown renderer for reading mode / preview (pending) | S4 | — | Reading mode needs a renderer for the markdown that Live Preview does not cover (tables, nested lists, code highlighting). Candidate: `markdown-it` (MIT) or `marked` (MIT) + sanitizer. **Decision at S4**, not pre-empted here | Not chosen yet |
 | `lucide-svelte` (or `@lucide/svelte`; pick at S0b) | S4 | ISC | The icon set the house uses (D26). Each icon is an imported component, tree-shaken into the build | Build-time only; no runtime fetch, no icon font |
-| IndexedDB layer (pending) | S8 | — | The offline replica + outbox. Candidate: raw `indexedDB` behind one small module, or `idb` (MIT, ~1 KB) for promise ergonomics. **Decision at S8** | Not chosen yet |
+| IndexedDB layer (pending) | S8a | — | The offline replica + outbox. Candidate: raw `indexedDB` behind one small module, or `idb` (MIT, ~1 KB) for promise ergonomics. **Decision at S8a** | Not chosen yet |
 
 ## Deliberately not taken
 

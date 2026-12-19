@@ -2,11 +2,12 @@
 
 The standing brief for the build: the invariants, the concrete data model, the HTTP API, the limits, the
 gates that stop a session, and what "done" means for each slice. `PLAN.md` says **what** and **why**;
-`docs/DECISIONS.md` holds the settled calls (D1–D17); this file says **how the build runs** and is updated as
+`docs/DECISIONS.md` holds the settled calls (D1–D46); this file says **how the build runs** and is updated as
 slices land. If this file and `PLAN.md` disagree, stop and fix the wrong one.
 
-Written 2026-12-18, after Q&A rounds 1–3, before S1. A concrete thing here is a sketch with a slice attached
-("final at S3", "final at S4") — the invariants and rules are not sketches.
+Written 2026-12-18, after Q&A rounds 1–3, before S1; §8 regrouped under the buildout phases on 2026-12-19
+(D46). A concrete thing here is a sketch with a slice attached ("final at S3", "final at S4") — the
+invariants and rules are not sketches.
 
 ## 1. Invariants
 
@@ -313,6 +314,8 @@ nicety and must not change the sync contract.
   large or licence-awkward is her call.
 - **Before touching the box**: deploy, R2 bucket/token creation, the Meridian issue and tile, anything
   outside the repo. Bucket names and tokens are hers.
+- **Before importing the real vault**: a passing restore drill (S10) before S3b, and the test folder checked
+  with her before the real pass. Margio is never the only copy until the drill passes (G17).
 - **Before an outbound provider call**: boundary written in the service doc; for S11 she picks/approves the
   provider and model at the time (the AI slice was left open-ended on purpose).
 - **Before changing a shipped migration**: never edit `000N`; add a migration and an invariant note.
@@ -323,8 +326,10 @@ nicety and must not change the sync contract.
 
 ## 8. Slice plans and acceptance criteria
 
-The status table lives in `PLAN.md`; each row there points at the slice below. "Done when" is the gate — a
-slice is not done because the code exists.
+The phase table and the slice status live in `PLAN.md`; the slices below are grouped under the phase they
+land in. "Done when" is the gate — a slice is not done because the code exists.
+
+## Phase 1 — A way in: the release cycle live
 
 ### S1 — A way in
 
@@ -336,15 +341,41 @@ slice is not done because the code exists.
   `build:` key); `.env.example`; `deploy/install.sh` (idempotent: creates `~/Margio`, `data/`,
   `update-signal/`, writes `.env` only if missing, refuses a port owned by something else, pulls, starts,
   waits for health); the guards in `internal/server` — Host allowlist, Origin, `Tailscale-User-Login`
-  equality on every route except `/healthz`, `/healthz` exempt from identity and Origin; `margio healthcheck`
-  subcommand; `.github/workflows/ci.yml` (go + web jobs copied from Sepia, trimmed to what exists; pi-review
-  is already installed); docs: `docs/INSTALL.md` skeleton.
+  equality on every route except `/healthz`, `/healthz` exempt from identity and Origin; the security headers
+  from G13 (`Content-Security-Policy` with `default-src 'self'`, no inline script, `img-src 'self' blob:
+  data:`, `connect-src 'self'`; `X-Content-Type-Options: nosniff`; `Referrer-Policy: no-referrer`);
+  `margio healthcheck` subcommand; `.github/workflows/ci.yml` (go + web jobs copied from Sepia, trimmed to
+  what exists; pi-review is already installed); docs: `docs/INSTALL.md` skeleton.
 - **Done when**: `docker compose up -d` on the laptop serves `/` and `/healthz` on loopback; requests to
   `/api/*` without the identity header → 403, with it + matching Host → passes guards, with a foreign Origin
-  → 403; `/healthz` answers with none of the headers; `make check` and CI green; guards have happy/bad/sad
-  tests and a fuzz target for the header validators.
+  → 403; `/healthz` answers with none of the headers; the shell response carries the CSP and no-inline-script
+  header; `make check` and CI green; guards have happy/bad/sad tests and a fuzz target for the header
+  validators.
 - **Gates**: none expected. (The container binding `0.0.0.0:8080` inside the bridge namespace is not the
   host-interface trap — the published port is loopback-only.)
+
+### S9 — Release cycle, Meridian, homelab
+
+- **Lands**: `.github/workflows/docker-publish.yml` copied from Sepia's shape (runs on green `main`,
+  version `r<commit count>.<short sha>` as the ldflag, the image label and the index annotation the watcher
+  reads; multi-arch `linux/amd64,linux/arm64`; SBOM and provenance; Trivy on the arm64 image; `:latest` moved
+  only after the scan passes); `deploy/watcher/update.sh` + `margio-update.path/.service`, `margio-tick.timer`
+  and `deploy/watcher/test.sh` copied from Warbler's shape (digest-only targets, flock, atomic signals,
+  `json_escape`, snapshot, pin, pull, recreate, health poll, rollback, result on every path); `docs/UPDATE.md`
+  and the fleshed-out `docs/INSTALL.md`; **file the Meridian planning issue** (owed); install on the potato
+  through `deploy/install.sh`; `deploy/meridian/*` from the snippets in `homelab/docs/margio.md` (everyday
+  section, build-stamp vital, control target, observed watcher unit); the homelab README service entry, Quick
+  Access row, port-map row (stop saying reserved) and backup row; `homelab/docs/margio.md` moved from
+  "planned" to live; `service-healthcheck.sh` (`check_docker_health margio` + `check_http`). The app's own
+  update screen (requested / check / result / heartbeat / "the updater is not installed") is **not here** —
+  the empty shell has no settings screen yet; it lands with the shell in S4.
+- **Done when**: a real commit on `main` publishes an image; the watcher installs it; a deliberately broken
+  image fails health and rolls back with the snapshot restored; `result` is valid JSON on every path; the tile
+  is green with the build stamp, all four buttons work, the audit log has a receipt; the post-boot check
+  passes; opening the tailnet URL from the Mac and the phone shows the shell.
+- **Gates**: the Meridian planning issue, the R2 bucket and the tile are hers; touching the box is hers.
+
+## Phase 2 — The engine
 
 ### X1 — Sync spike (timeboxed, ~1 day)
 
@@ -353,10 +384,14 @@ slice is not done because the code exists.
 - **Lands**: `internal/sync` pure core (push/pull/conflict/cursor/idempotency over a minimal in-process
   store with the §3 tables it needs); `web/src/lib/sync` core (outbox, replica interface, `merge3`,
   transport interface); tests.
-- **Done when** the five scenarios in `docs/TESTING.md` "X1 acceptance" pass and the property test (random
-  accepted interleavings on N replicas converge to identical heads, no accepted content ever lost) is green.
-  The spike report lists what was slower or harder than the plan and what it means.
-- **Gates**: none. This is the slice that de-risks the rest.
+- **Done when** the five scenarios in `docs/TESTING.md` "X1 acceptance" pass, the extra scenarios from review
+  gaps G11 (a conflict on one path does not block another path), G5 (`note.append` and create-if-absent for
+  today's note) and G12 (an instance epoch in every response, so a restored server is detected without a
+  destructive resync) pass, and the property test (random accepted interleavings on N replicas converge to
+  identical heads, no accepted content ever lost) is green. The spike report lists what was slower or harder
+  than the plan and what it means.
+- **Gates**: G5, G11 and G12 are decided and appended as decisions before the spike freezes the contract.
+  This is the slice that de-risks the rest.
 
 ### S3 — Data layer
 
@@ -366,7 +401,8 @@ slice is not done because the code exists.
   `internal/sync` promoted and wired to the real store, `internal/server` real push/pull/blob/notes routes,
   CLI: `snapshot` (`VACUUM INTO`), `doctor` (binding, data dir writable, `.env` mode/owner, db mode,
   backup heartbeat — exits non-zero with an actionable sentence naming each check), `reindex` (rebuild
-  index from the vault without minting versions), `healthcheck`.
+  index from the vault without minting versions), `healthcheck`. Version retention policy from G14
+  (coalescing consecutive same-device updates) decided here, before the schema freezes.
 - **Done when**: a `.md` dropped into the vault is indexed and versioned `fs` within 1 s; the push/pull path
   persists versions + `sync_log` in one transaction; deleting `margio.db` and running `reindex` restores
   identical notes/links/tags/FTS and heads on a seeded vault; the app's own writes do not echo back as `fs`
@@ -374,57 +410,137 @@ slice is not done because the code exists.
   passes; `doctor` names each check on the box.
 - **Gate**: schema is append-only from here.
 
-### S3b — Import
+## Phase 3 — A place to write
+
+### S4 — Editor and shell
+
+- **Lands**: mockups produced first (the editor, reading, note list slide-over, backlinks strip, quick
+  capture, slip box, search, conflict, graph, settings frames become named Playwright states); tokens in
+  `web/src/app.css` (dark estate palette); `web/src/lib/editor` — CM6 live preview extensions for headings,
+  emphasis, inline code, links, images, task checkboxes (interactive), tables, frontmatter properties,
+  highlights, callouts, math (KaTeX), fenced code highlighting, Mermaid widget (lazy), wikilink/embed
+  display; Reading mode renderer (sanitised, G13); note open/save through the sync client (debounced
+  ~500 ms, local replica + outbox); writing-first shell (slim rail, slide-over note list, backlinks footer
+  strip); the settings screen shell, including the update screen (S9's contract: requested / check / result /
+  heartbeat) and the note title rule (G22).
+- **Done when**: editing round-trips byte-for-byte (property test on a markdown corpus); every extra renders
+  in Playwright; Reading mode toggles; phone and laptop layouts both reachable and axe-clean; 44 px targets,
+  focus rings, reduced motion; `make check` + web checks green; the update screen reads the watcher's files
+  and shows the last result on the deployed app.
+- **Gates**: mockups approved by her before UI code; her input on the rail icon set.
+
+### S6a — Daily notes, capture and the slip box
+
+- **Lands**: daily notes at `Journal/YYYY/YYYY-MM-DD.md` (D42: midnight default, 3 am and 4 am options, one
+  home zone `America/New_York` in `_margio/settings.md`); create-if-absent and `note.append` (G5) so two
+  devices capturing the same day do not collide; quick capture composer sheet (phone default: opens straight
+  to the sheet; desktop shortcut) with the note-first shape (D22, D40): text lands in today's note, a new
+  fleeting note in `Inbox/`, or a chosen folder; the slip box screen listing fleeting notes with
+  move-to-folder and send-back (D40); the note list with titles and recent-first sort; the composer's
+  append line `- HH:MM <text>` to today's note.
+- **Done when**: the daily note is created once, on first write, and not on read-only visits; the composer
+  sheet appends offline (queued in the outbox) and lands on sync; a note captured on one device while
+  another device edits the same day does not conflict (append path); the slip box moves a note into a folder
+  without duplicating it and sends it back; the day boundary is tested at the spring and autumn clock
+  changes and a zone change with an existing note; axe green.
+- **Gates**: her look at the capture sheet and slip box before code (already drawn in `mockups/`).
+
+### S8a — Replica core, offline shell and conflicts
+
+- **Lands**: the `web/src/lib/sync` client wired to the real transport (typed fetch client in
+  `web/src/lib/api/`), the IndexedDB replica and outbox behind `web/src/lib/store/` (one module owns the
+  database name, version and migrations), the sync triggers (startup, `online`, `visibilitychange`, debounced
+  after a write, every 30 s while visible), one flusher per origin via Web Locks; the conflict/merge UI
+  (base / ours / theirs, keep mine / keep theirs / merge, deleted-on-device flow, one-tap merge when hunks do
+  not overlap, G7, sync status chip); `manifest.webmanifest` + icon set rendered from one master SVG via
+  `homelab/scripts/make_icons.sh` (master art agreed with her; maskable inside the safe zone, opaque
+  `apple-touch-icon.png`); the service worker (precache build shell only, versioned with the build, **never**
+  `/api/*`, `/healthz` or note content); shell cache headers (`no-cache` + validator; `/_app/immutable/*`
+  immutable); the staleness/reload banner (G10: API version header, an old shell names its build).
+- **Done when**: the PWA installs on the Mac and the installed app shows a new build after a merge to
+  `main`; a note written offline survives reload and syncs on reconnect; two devices editing the same note
+  get the three-way view and every resolution keeps both versions; the SW cache test pins both halves (shell
+  precached, no content cached); the header test is green; axe green.
+- **Gates**: icon master direction with her; the conflict view signed off (mockups exist).
+
+## Phase 4 — On the phone
+
+### S8b — On the phone: install, medium cache, history and export
+
+- **Lands**: Home Screen install on the iPhone (safe-area, 44 px targets, the sheet opening first, cold start
+  from the shell with no network wait); the per-device replica sizing (D39, D44): the phone's medium default
+  (whole title and path index, today, recents, bookmarks, pinned, bodies of the last 200 opened notes or a
+  size cap, LRU eviction, outbox and today never evicted), bodies fetched with `POST /api/contents/batch`,
+  attachments never bulk-downloaded; `navigator.storage.persist()` on first run with the result shown in
+  settings and an old-outbox warning (G4); blob sync (upload by hash, fetch on demand into IndexedDB, never
+  the HTTP cache); the version history and trash screens (G3: restore writes a new version, no permanent
+  delete); export-all zip from the replica (G8); the sync engine never assumes a device holds a given note
+  (D39); the offline Playwright suite in WebKit and Chromium (offline write → reload → reconnect → sync → no
+  lost words); the device-side index decision from G1 recorded (because search and backlinks read it next).
+- **Done when**: the offline Playwright suite is green in both browsers; the SW cache test still pins both
+  halves; cold start on the phone goes straight to capture without waiting on the network; writing with no
+  signal and syncing when back loses nothing; export produces a readable zip; history restores a version as
+  a new one; axe green.
+- **Gates**: the cache cap numbers measured before locking them (D44: bytes of the `.md` files only, largest
+  note, 200 typical opens, first-sync time with and without the batch endpoint — numbers only in the repo).
+
+## Phase 5 — Your vault, and keeping it safe — `v0.1.0`
+
+### S10 — Backups (before the import)
+
+- **Lands**: `margio snapshot` (VACUUM INTO) wired into `margio-backup.service` + `.timer` (nightly,
+  jittered); vault tar + DB snapshot → encrypted rclone → R2 `margio-backups` (bucket + scoped token created
+  by her); integrity check; prune 30; read-back compare; the restore runbook in `docs/INSTALL.md`, including
+  the G12 epoch check (a restored server makes clients diff and re-push, never wipe); the backup line in the
+  Meridian tile and the homelab service doc; the password kept off the potato.
+- **Done when**: a restore drill into an empty directory matches counts and hashes; the job has run once and
+  the tile shows its heartbeat; a restore with a client that has a newer cursor re-pushes the newer notes
+  instead of losing them.
+- **Gates**: bucket/remote creation and the token are hers.
+
+### S3b — Import, and the cutover
 
 - **Lands**: `internal/importer`, `margio import --from <dir> [--mode notes|attachments] [--apply]` (dry-run
   by default, prints counts + collisions + unresolved links + dataview block count); **test folder first**
   (the AmberSync Test Vault, 1 note, then a small real folder copy) before the real vault; then the
   AutumnsGarden **markdown-only pass** — `.obsidian/` and `thumbnails/` never imported, folders and
-  frontmatter verbatim, dataview blocks left as fences. The attachments pass is its own later run.
+  frontmatter verbatim, dataview blocks left as fences; path edge cases named and reported (G16: NFC,
+  case collisions); the cutover runbook in `docs/INSTALL.md` (G17: freeze Obsidian, final import, point the
+  Mac and the phone at Margio, keep Obsidian read-only until the first backup after cutover); `v0.1.0` tag
+  and release notes.
 - **Done when**: the test folder imports byte-identically (frontmatter + body); the real pass reconciles its
   count against a dry-run count of `.md` files (2,110), sample notes are byte-identical, no `.obsidian/` or
-  `thumbnails/` path exists in the index, link/backlink counts are recorded, a second run is a no-op (adds
-  no versions), and a dry run writes nothing.
-- **Gates**: run the real vault pass only after the test folder is checked with her.
+  `thumbnails/` path exists in the index, link/backlink counts are recorded, a second run is a no-op (adds no
+  versions), and a dry run writes nothing; the cutover has happened and she is writing in Margio daily;
+  `v0.1.0` is tagged on a green `main` with release notes saying what it does not do yet.
+- **Gates**: run the real vault pass only after the test folder is checked with her; the cutover day is hers;
+  the first backup after cutover has run before Obsidian is retired.
 
-### S4 — Editor and shell
-
-- **Lands**: mockups first (`mockups/` frames for editor, reading, note list slide-over, backlinks strip,
-  quick capture, search, conflict, graph, settings; each becomes a named Playwright state); tokens in
-  `web/src/app.css` (dark estate palette); `web/src/lib/editor` — CM6 live preview extensions for headings,
-  emphasis, inline code, links, images, task checkboxes (interactive), tables, frontmatter properties,
-  highlights, callouts, math (KaTeX), fenced code highlighting, Mermaid widget (lazy), wikilink/embed
-  display; Reading mode renderer; note open/save through the sync client (debounced ~500 ms, local replica +
-  outbox); writing-first shell (slim rail, slide-over note list, backlinks footer strip).
-- **Done when**: editing round-trips byte-for-byte (property test on a markdown corpus); every extra renders
-  in Playwright; Reading mode toggles; phone and laptop layouts both reachable and axe-clean; 44 px targets,
-  focus rings, reduced motion; `make check` + web checks green.
-- **Gates**: mockups approved by her before UI code; her input on the rail icon set.
+## Phase 6 — The good parts — `v1.0.0`
 
 ### S5 — Links, backlinks, tags
 
 - **Lands**: wikilink/embed/mdlink/tag parser in `internal/vault` (code-fence and inline-code exclusion,
-  frontmatter aware) with fuzz seeds; resolution rule as in §3; index writers; backlinks panel + tag list and
-  tag filter UI; `[[` and `#` autocomplete in the editor; embed transclusion rendering; create-on-click for
-  a dangling `[[Note]]`; move/rename rewrites incoming basename-only links (one version per touched note,
-  recorded in the log).
+  frontmatter aware) with fuzz seeds; resolution rule as in §3; index writers; the link syntax the old vault
+  already uses (G6: `[[Note#Heading]]`, `[[Note^block]]`, `![[img.png|300]]`, frontmatter `aliases:` as link
+  targets, frontmatter `tags:` counted as tags); backlinks panel + tag list and tag filter UI; `[[` and `#`
+  autocomplete in the editor; embed transclusion rendering; create-on-click for a dangling `[[Note]]`;
+  move/rename rewrites incoming basename-only links (one version per touched note, recorded in the log;
+  link-rewrite versions marked mechanical per G20); device-side link/tag index from the replica (G1) with
+  shared conformance fixtures the Go and TS parsers both pass.
 - **Done when**: resolution table tests + parser fuzz green; backlinks match the index on the real vault;
-  rename produces the expected versions and the graph stays consistent; tags exclude code; Playwright states
-  green.
+  rename produces the expected versions and the graph stays consistent; tags exclude code; backlinks work
+  offline on a note written offline; Playwright states green.
 
-### S6 — Search, daily notes, quick capture
+### S6b — Search, quick switcher, command palette
 
-- **Lands**: FTS5 query + snippets, search UI (desktop shortcut, slide-over), folder and tag filters; daily
-  notes at `Journal/YYYY/YYYY-MM-DD.md` auto-created on first write through a normal outbox mutation; quick
-  capture composer sheet (mobile default; desktop shortcut; appends `- HH:MM <text>` to today's note);
-  note list with titles and recent-first sort.
-- **Proposed widening (D22, not yet agreed)**: capture starts a note (new, fleeting in `Inbox/`, or today's
-  journal; the journal log line is a toggle, off by default), a slip box screen lists fleeting notes, and a
-  format bar and margin notes (D24) and bookmarks (D25) arrive with the editor. Settle the scope when S6 is
-  scheduled; the mockups in `mockups/` show every piece.
-- **Done when**: search results and snippets correct with a seeded vault; daily note is created once and
-  not on read-only visits; the composer sheet appends offline (queued in the outbox) and lands on sync;
-  mobile viewport opens to the composer sheet; axe green.
+- **Lands**: FTS5 query + snippets, search UI (desktop shortcut, slide-over), folder and tag filters; match
+  on the device from the replica so search works offline (G1); the quick switcher (Cmd/Ctrl+K: notes by
+  fuzzy title plus commands, G2) and the command palette; the capture sheet's command mode; the
+  embedding-index decision recorded if suggestions are still in scope (PLAN remaining question 6).
+- **Done when**: search results and snippets correct with a seeded vault, online and offline, and an
+  offline-created note is findable before it syncs; switcher and palette reach every screen from the
+  keyboard; Playwright states green; axe green.
 
 ### S7 — Graph
 
@@ -437,59 +553,35 @@ slice is not done because the code exists.
   accessible list fallback for the canvas; axe green.
 - **Gates**: graph look/feel mockup approved before code.
 
-### S8 — Offline PWA
+### S3c — Attachments pass
 
-- **Lands**: `manifest.webmanifest` + icon set rendered from one master SVG via `homelab/scripts/make_icons.sh`
-  (master art agreed with her; maskable inside the safe zone, opaque `apple-touch-icon.png` linked);
-  service worker (precache build shell only, versioned with the build, **never** `/api/*`, `/healthz` or note
-  content); shell cache headers (`no-cache` + validator; `/_app/immutable/*` immutable); the shell names its
-  build; replica bootstrap sized per device (D39, D44): snapshot, then bodies by the batch endpoint, the
-  desktop all of them, the phone its medium default; conflict/merge UI (base / ours / theirs, keep mine / keep theirs / merge, deleted-on-device
-  flow, sync status chip); Playwright offline suite (offline write → reload → reconnect → sync → no lost
-  words, in WebKit and Chromium); route reachability audit.
-- **Done when**: Playwright offline suite green; SW cache test pins both halves (shell precached, no content
-  cached); header test green; first full sync of the real vault works; axe green.
-- **Gates**: icon master direction with her; mockups for the conflict view and capture sheet signed off.
+- **Lands**: the AutumnsGarden attachments pass (`margio import --mode attachments`) under the size and type
+  rules (G15: 8 MiB, four image types; what is over the limit is reported, not silently dropped); the
+  attachments path layout; images shown inline in notes from the replica on demand.
+- **Done when**: the dry run lists files over the limit by type; the pass imports what fits, sample images
+  render inline, a second run is a no-op; the vault's blob total is recorded.
+- **Gates**: the size/type plan (what happens to the over-limit files) is hers before the real pass.
 
-### S9 — Update handshake, Meridian, homelab deploy
+### R — Release `v1.0.0`
 
-- **Lands**: `deploy/watcher/update.sh` + `<name>-update.path/.service`, `-tick.timer/.service` and
-  `deploy/watcher/test.sh` copied from Warbler's shape (digest-only targets, flock, atomic signals,
-  `json_escape`, snapshot, pin, pull, recreate, health poll, rollback, result on every path);
-  `.github/workflows/docker-publish.yml` (multi-arch, SBOM, Trivy, `:latest` moved after the scan);
-  `.github/workflows/ci.yml` brought up to the full house set; the app's update screen (requested / check /
-  result / heartbeat / "the updater is not installed"); **file the Meridian planning issue** (owed); install
-  on the potato; `deploy/meridian/*`; `docs/UPDATE.md`, `docs/INSTALL.md`; homelab README service entry +
-  Quick Access row + port-map row stops saying reserved + backup row; `homelab/docs/margio.md` live page
-  with troubleshooting; `service-healthcheck.sh` (`check_docker_health margio` + `check_http`).
-- **Done when**: a real commit on `main` publishes an image; the watcher installs it; a deliberately broken
-  image fails health and rolls back with the snapshot restored; `result` is valid JSON on every path; tile
-  green, all four buttons work, audit log has a receipt; post-boot check passes.
+- `v1.0.0` tag on a green `main`, GitHub release notes saying what it does and does not, image digest named,
+  homelab changelog line, service doc status moved to production, the four drills re-run (`/healthz`, the
+  tile, an update, a restore).
 
-### S10 — Backups
-
-- **Lands**: `margio snapshot` (VACUUM INTO) wired into `<name>-backup.service` + `.timer` (nightly, jittered);
-  vault tar + DB snapshot → encrypted rclone → R2 `margio-backups` (bucket + scoped token created by her);
-  integrity check; prune 30; read-back compare; restore runbook in `docs/INSTALL.md`.
-- **Done when**: a restore drill into an empty directory matches counts and hashes; the job has run once;
-  the backup nightly timer is documented in the service doc.
-- **Gates**: bucket/remote creation and the token are hers.
+## Phase 7 — Later
 
 ### S11 — AI: ask your notes (optional, open-ended)
 
 - **Lands**: embeddings (`nomic-embed-text` via the box's Ollama; chunk ≈ 500 tokens with overlap; vectors
-  stored in SQLite and searched by brute-force cosine in Go — no vector extension), `margio embed`
-  backfill job; `POST /api/ask` retrieve top-k → OpenRouter (nova `decide`, model approved by her at the
-  time) → answer with `[[note]]` citations; an ask panel in the UI; boundary and provider written in the
-  service doc; an operator-run `make eval` against a fixture corpus.
+  stored in SQLite and searched by brute-force cosine in Go — no vector extension), `margio embed` backfill
+  job; `POST /api/ask` retrieve top-k → OpenRouter (nova `decide`, model approved by her at the time) →
+  answer with `[[note]]` citations; an ask panel in the UI; boundary and provider written in the service doc;
+  an operator-run `make eval` against a fixture corpus.
 - **Done when**: fake-world tests for retrieval/citations; boundary documented in `homelab/docs/margio.md`;
   no model in tests or CI; one real eval run recorded.
 - **Gates**: she approves provider/model/feature scope at scheduling; the boundary is written before the
-  first outbound call.
-
-- **Proposed (D23)**: the embedding index may ship before "ask your notes" because link suggestions, related
-  notes and slip-box triage use it: cosine top-k over the vault, and a `decide` call only among about ten
-  candidates. Needs her approval of the model and a `STACK.md` row first.
+  first outbound call. The embedding index may ship before "ask your notes" if link suggestions, related
+  notes or slip-box triage want it (D23); it needs her approval of the model and a `STACK.md` row first.
 
 ### S12 — Ingest API
 
@@ -498,10 +590,22 @@ slice is not done because the code exists.
   follow `docs/EXPORT.md` (D41) use its paths instead: `Literature/<App>/` and `Saved/<kind-slug>/`);
   attribution `ingest:<service>`; overwrite semantics (the service owns its path); a `curl` example and a
   short integration doc per wired service; wire whichever of Sepia, pixelsort-go, Harbor, Outpost she
-  picks first.
+  picks first; the boundary written in the service doc before the first ingest from another app.
 - **Done when**: happy/bad/sad tests (valid token → note appears on the sync cursor; wrong/absent token →
   401; unknown service → 403; oversize → 413; invalid path → 400); tokens absent from logs and errors; a
   real `curl` from the potato lands a note visible through sync.
+
+### S12b — Capture door
+
+- **Lands**: Margio's own Cloudflare Worker (separate from Harbor's, D40) with an append-only queue and
+  hashed, revocable, per-token rate limits; server-side poll over the tailnet delivering items through the
+  single write path as `note.create` into `Inbox/` (D38, D40); the iOS Shortcut; the boundary written in
+  the service doc first (D45: the Worker holds only captured text until acknowledgement, expires
+  unacknowledged items, has no read path, size-caps each item, logs no content, never sees the vault); a
+  hand-written fake behind an interface for tests; a `STACK.md` row if the Worker takes any dependency.
+- **Done when**: an item posted by the Shortcut lands in `Inbox/` and appears in the slip box; a bad or
+  revoked token fails loudly in the Shortcut; no live Worker in tests or CI; the boundary is documented.
+- **Gates**: the Worker, its tokens and the separate-queue choice are hers before the first call.
 
 ### S13 — Desktop app (later, out of v1)
 
@@ -509,9 +613,3 @@ slice is not done because the code exists.
   API, passing the shared sync fixtures the TS client passes; a native SwiftUI app is the later target.
   Edits made in the folder while the agent was not running become normal changes on the next start.
 - **Gate**: agent language and menu-bar item are hers. Do not start before v1 ships.
-
-### R — Release
-
-- `v1.0.0` tag on a green `main`, GitHub release notes saying what it does and does not, image digest named,
-  homelab changelog line, service doc status moved to production, the four drills re-run (`/healthz`, the
-  tile, an update, a restore).

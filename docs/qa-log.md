@@ -346,3 +346,21 @@ pi-review found that D36 to D40 contradicted settled docs (D4, BUILD invariants 
 that three places in the mockups still showed the day boundary as open, that filing from the slip box left a
 duplicate, that a repeat highlight corrupted markdown, and that `Saved/<kind>/` used free text in a path. All were
 fixed; D45 is the superseding entry. No new answers from her.
+
+## Round 6 — 2026-12-19 — the buildout phases
+
+> "i want to start using this project as soon as possible with very clear buildout phases in a well written
+> plan doc. lets make sure our plans align with this goal. we will need to get the release cycle setup quickly,
+> same with meridian, homelab, etc etc, like all the other homelab projects, so i can start using it as soon as
+> i can. i want o use this."
+
+Answers:
+- First usable cut, what has to be true before switching day to day: **just write and sync** — editor, note
+  list, daily notes and capture, offline on the phone, import and backups; links, backlinks, tags, search and
+  the graph come after she is already living in it.
+- The real vault (AutumnsGarden): **as soon as it is safe** — import once write, sync and a restore drill pass,
+  and keep Obsidian around while the rest lands.
+- On the Mac: **the installed PWA**; the D36 folder agent and the SwiftUI app stay later.
+- Phone capture in the first cut: **the composer sheet plus the slip box**; the Worker capture door waits.
+
+→ D46, the seven phases in `PLAN.md`, and `docs/BUILD.md` §8 regrouped under them.

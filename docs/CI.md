@@ -61,3 +61,12 @@ history that leaves rebase as the only PR merge method.
 - Action versions pinned by full commit SHA (the one exception is the pi-review caller, documented under
   Jobs); Docker base images pinned by digest and kept fresh by Dependabot.
 - `:latest` is moved **after** the Trivy scan passes, so the watcher cannot resolve an unscanned digest.
+
+## Publish (the release cycle)
+
+`.github/workflows/docker-publish.yml` lands in Phase 1 (S9) and is copied from Sepia's shape, not written
+fresh: it runs on a green `main`, stamps the version as `r<commit count>.<short sha>` into the ldflag, the
+image label and the index annotation the watcher reads, builds `linux/amd64,linux/arm64` with SBOM and
+provenance, scans the arm64 image with Trivy, and only then moves `:latest` to the scanned digest. The potato
+never builds; `deploy/watcher/update.sh` (Warbler's shape) resolves `:latest`, pins the digest, recreates and
+rolls back on a failed health poll. See `docs/UPDATE.md` (written in S9) and `docs/BUILD.md` S1 and S9.

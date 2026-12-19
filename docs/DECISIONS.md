@@ -477,3 +477,32 @@ Proposed 2026-12-19 (pi-review of PR #4). Supersedes the parts of earlier entrie
   for services that do not. `Saved/<kind-slug>/` uses a normalised slug of `kind`, so free text can never become
   an unsafe path segment.
 - **Margin notes:** the `PLAN.md` remaining-questions item no longer lists `^1` versus `[^1]` as open (D34).
+
+## D46 — The buildout phases: release cycle first, a thin v0.1.0 cutover, the good parts on a live vault (settled)
+
+Settled 2026-12-19 (Q&A round 6). The build order is grouped into seven phases in `PLAN.md` ("Buildout
+phases"), with each slice's lands, done-when and gates under its phase in `docs/BUILD.md` §8. The calls:
+
+- **The release cycle and the box come first.** S9's plumbing — `docker-publish.yml` (`r<commit count>.<sha>`,
+  multi-arch, SBOM, Trivy, `:latest` after the scan), the watcher and its systemd units, the Meridian planning
+  issue and tile, the homelab page — moves out of last place into Phase 1 beside S1, ahead of any feature code,
+  so every later slice ships on merge. The app's own update screen stays with the shell (S4); the empty shell
+  has no settings screen to put it in.
+- **The first usable cut is thin and early (v0.1.0, end of Phase 5).** What she needs to switch is writing
+  and syncing: the editor and shell (S4), daily notes, the quick capture sheet and the slip box (S6a), the
+  replica, outbox, sync client, conflict view, offline shell and installable PWA (S8a, S8b), then backups with a
+  passing restore drill (S10) and the real vault imported (S3b). Wikilinks, backlinks, tags, search, the quick
+  switcher/palette and the graph are **not** in it: they are Phase 6 (v1.0.0) and land on a vault she is already
+  writing in.
+- **The real vault comes in as soon as it is safe.** Import as soon as write, sync and a restore drill pass,
+  not after every feature: backups and the drill *before* the import (G17), a cutover runbook (freeze Obsidian,
+  final import, point devices, first backup before Obsidian is retired), and the markdown-only pass before the
+  attachments pass (S3c, Phase 6).
+- **On the Mac she writes in the installed PWA.** No local-folder sync agent before cutover: D36 and the
+  SwiftUI app stay in Phase 7. The phone is its own phase (S8b) because cold start, the medium cache (D44) and
+  no-signal writes are what the offline suite exists to prove.
+- **Phone capture in the first cut is the composer sheet plus the slip box** (note-first into `Inbox/`, move to
+  a folder and back, D40). The Cloudflare Worker capture door (D38) is its own slice, S12b, in Phase 7.
+- **Nothing settled in D1 to D45 is reversed.** The gaps left open stay open: G5, G11, G12 are settled at the
+  start of X1, G14 before the schema freezes at S3, the D22–D26 details not named above when their slice is
+  scheduled.
