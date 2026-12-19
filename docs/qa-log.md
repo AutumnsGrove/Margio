@@ -301,3 +301,14 @@ phone storage open). Next topic she chose: the desktop app.
 > folders"
 
 → D38 settled on both points (below); the slip box gets a folder picker.
+
+## Round 5k — 2026-12-19 — the shared export shape
+
+She asked for the shared export shape to be drafted, with questions. Answers (all recommended options):
+- Frontmatter keys: Obsidian-style (`title`, `created`, `updated`, `tags`, `aliases`, plus `source_app`,
+  `source_id`, `source_url`).
+- Folders: per app under `Literature/`; non-reading Harbor items under `Saved/<kind>/`.
+- Re-sending: the app owns only its marked sections and never touches text around them.
+- Attachments: text first, files later.
+
+→ D41 and `docs/EXPORT.md`.

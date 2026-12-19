@@ -403,3 +403,13 @@ Harbor's, with its own queue and tokens. Shortcut text lands in `Inbox/` as a fl
 shows in the slip box. The slip box can move a note into any folder from its card (Move to folder), and a note
 can be sent back to the slip box from its menu, so filing is reversible both ways. Moves go through the normal
 single write path.
+
+## D41 — One shared markdown export shape for every app (proposed)
+
+Proposed 2026-12-19 (Q&A round 5k). Every homelab app exports to the shape in `docs/EXPORT.md`: one file per
+item, Obsidian-style frontmatter in a fixed key order with `source_app` and `source_id`, files under
+`Literature/<App>/` (non-reading Harbor items under `Saved/<kind>/`), and app-owned sections marked with
+comments so a re-send updates only those and never her own words. Text only in version 1. This keeps the vault
+the central markdown repository (D30) and the apps' exports interchangeable. Harbor adapts first, Glimmer next.
+Open: the exact comment syntax after a fuzz test of the section parser, and the day this is requested from
+Harbor's and Glimmer's repos (this repo only documents the contract).
