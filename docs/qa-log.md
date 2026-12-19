@@ -226,3 +226,22 @@ a quiet dot, not a number.
 > will it be RIGHT for the goal of this app."
 
 → Answered in conversation; D30 (proposed) keeps D8 and adds a one-file backup bundle. Open for her to confirm.
+
+## Round 5g — 2026-12-19 — reachability, books, two storage modes
+
+> "how do u get to the literature panel.... we need to make sure every panel has a way to actually GET TO IT. ...
+> how do we open the settings panel? obviously this stuff could be opened from the command palette... sure. but
+> like. we need an obvious way in."
+
+→ D31. The phone tab bar gains More; the laptop rail gains Literature. A walker test fails if any screen cannot be
+reached from visible controls.
+
+> "storing the actual damn books in here. that might be a much later thing but... epub support???? ... or we could
+> just have it shell out entirely to glimmer and be like 'wanna read this epub? open it in glimmer'"
+
+> "i think we do a test where we build it to be markdown first but have a mode where you can be sqlite first. ...
+> imagine one day i bring this to a real service. we could just easily port the sqlite first method to being d1 ...
+> so maybe we have both approaches supported? from the get go? would that be difficult?"
+
+→ Answered in conversation. D32 (proposed): books stay in Glimmer for now. D30 is not changed: a storage
+interface is kept narrow so a second backend is possible later, but only the files backend is built first.

@@ -297,6 +297,7 @@ function rail() {
     <button class="rbtn" data-act="go" data-arg="search" aria-label="Search" aria-current="${cur(['search'])}">${ic('search')}</button>
     <button class="rbtn" data-act="go" data-arg="daily" aria-label="Today" aria-current="${cur(['daily'])}">${ic('daily')}</button>
     <button class="rbtn" data-act="go" data-arg="inbox" aria-label="Slip box" aria-current="${cur(['inbox'])}">${ic('inbox')}${n ? '<span class="badge dot"></span>' : ''}</button>
+    <button class="rbtn" data-act="go" data-arg="literature" aria-label="Literature" aria-current="${cur(['literature'])}">${ic('book')}</button>
     <button class="rbtn" data-act="go" data-arg="graph" aria-label="Graph" aria-current="${cur(['graph'])}">${ic('graph')}</button>
     <button class="rbtn cap" data-act="capnew" aria-label="New note. Hold for commands." title="Tap to capture, hold for commands">${ic('plus')}</button>
     <span class="spacer"></span>
@@ -310,8 +311,8 @@ function tabbar() {
     ${t('notes', 'notes', 'Notes', ['notes'])}
     ${t('search', 'search', 'Search', ['search'])}
     <button class="tb cap" data-act="capnew" aria-label="New note. Hold for commands." title="Tap to capture, hold for commands"><span class="circ">${ic('plus')}</span></button>
-    ${t('daily', 'daily', 'Today', ['daily', 'inbox'])}
-    ${t('graph', 'graph', 'Graph', ['graph'])}
+    ${t('daily', 'daily', 'Today', ['daily'])}
+    ${t('more', 'dots', 'More', ['more', 'inbox', 'literature', 'graph', 'trash', 'prefs', 'conflict', 'firstsync'])}
   </nav>`;
 }
 
@@ -851,6 +852,14 @@ function runInbox(arg) {
   render();
 }
 
+/* ---- more: the phone's way to every screen that has no tab */
+function moreView(p) {
+  const row = (id, icon, label, sub) => abtn('go', id, `<span class="si">${ic(icon, 'sm')}</span><span class="sl"><b>${label}</b><span>${esc(sub)}</span></span>${ic('chevR', 'sm')}`, 'srowl');
+  return { top: pageTop('More', p), body: `<div class="page setpage">
+    <div class="slist">${row('inbox', 'inbox', 'Slip box', 'Quick thoughts to sort when you like')}${row('literature', 'book', 'Literature', S.lit.length + ' sources from Harbor and Glimmer')}${row('graph', 'graph', 'Graph', 'How your notes connect')}</div>
+    <div class="slist">${row('trash', 'trash', 'Trash', S.trash.length + ' deleted notes, kept 30 days')}${row('prefs', 'prefs', 'Settings', 'Sync, capture, editor, reading')}</div>
+    <div class="slist">${row('palette', 'command', 'Command palette', 'Everything the app can do')}</div></div>` };
+}
 /* ---- literature and the Glimmer player */
 function player() {
   const s = S.lit.find((x) => x.id === S.litOpen) || S.lit[0];
@@ -992,7 +1001,7 @@ const DOC_PANELS = ['notes', 'links', 'history'];
 function viewFor(p, dev) {
   const sc = S.screen;
   if (['editor', 'reading', 'notes', 'links', 'history'].includes(sc)) return docView(p, dev);
-  return { search: searchView, graph: graphView, daily: dailyView, inbox: inboxView, literature: literatureView, prefs: prefsView, firstsync: firstSyncView, trash: trashView, conflict: conflictView }[sc](p, dev);
+  return { search: searchView, graph: graphView, daily: dailyView, more: moreView, inbox: inboxView, literature: literatureView, prefs: prefsView, firstsync: firstSyncView, trash: trashView, conflict: conflictView }[sc](p, dev);
 }
 function overlayFor(p) {
   if (S.sheet === 'capture') return ovCapture(p);

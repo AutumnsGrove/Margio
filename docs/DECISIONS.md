@@ -295,3 +295,21 @@ the rebuildable index plus the version and sync history. Because the history exi
 is one bundle: the vault directory plus a consistent copy of the database (`VACUUM INTO`), written by the
 `snapshot` command as a single archive. That gives the one-file backup she likes in SQLite-first apps without
 making the database the truth. Costs accepted: a file watcher, atomic writes, and a reindex on a rebuild.
+
+## D31 — Every screen has a visible way in (proposed)
+
+Proposed 2026-12-19 (Q&A round 5g). Rule: every screen is reachable from a visible control, never only from the
+command palette. Laptop: the left rail carries Notes, Search, Today, Slip box, Literature, Graph and, at the
+bottom, Settings. Phone: the tab bar is Notes, Search, +, Today and More, and More lists Slip box, Literature,
+Graph, Trash, Settings and the palette. Note-level screens (History, Links) live in the note menu. A walker test
+in the mockups follows visible controls from the editor and fails on an unreachable screen. The real app should
+carry the same test. New screens added later must be added to More or the rail in the same commit. Graph moved
+off the phone tab bar to make room; she can say if it should come back.
+
+## D32 — Books: link out to Glimmer first, no epub in the vault yet (proposed)
+
+Proposed 2026-12-19 (Q&A round 5g). Storing whole books is a later goal. Until then the notebook does not parse
+epubs: a Literature note for a book carries its Glimmer link and an "Open in Glimmer" action, and the epub stays
+in Glimmer. Revisit when Glimmer's own vault (its S5) lands, since two stores of the same book would break the
+one-copy rule. If books ever move here they are attachments (blobs next to the vault), and the epub parser is a
+`STACK.md` row decided then. Open: whether Literature notes for books should embed the cover.
