@@ -194,7 +194,7 @@ const SCREENS = [
     ask: ['Pull down from the top bar, or a gesture you would rather have (long press on +, shake)?', 'Should it be able to run on a selection, such as Summarize or Turn into a task list, once the AI slice exists?'] },
   { id: 'daily', group: 'Getting around', label: 'Daily note',
     what: 'Today\'s note with the capture lines above the open body, a day pager and a month calendar. Days with a note carry a dot. Today\'s file is created on first write, never on a read-only visit.',
-    ask: ['When does a day end for you? Writing at 1 am is still "yesterday" for many people (review item G9).', 'Does a new daily note start blank, or from a template?'] },
+    ask: ['Does a new daily note start blank, or from a template? (Templates are a later feature, D35.)'] },
   { id: 'search', group: 'Getting around', label: 'Search',
     what: 'Full-text search (FTS5) with live results. The Folder and Tag rows are filters built from your vault, not recent searches. Below the results, Related by meaning shows notes that do not contain your words but sit close in meaning.',
     ask: ['Operators such as tag:work or path:Projects/ : useful or noise?', 'Is Related by meaning welcome under results, or a distraction?'] },
