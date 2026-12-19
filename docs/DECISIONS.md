@@ -187,3 +187,13 @@ other corrections hold; the risk bound in `docs/CI.md` and this entry is now the
 installation token narrowed to `contents: read` — with a bot-authored PR explicitly **not** one of them until
 `skipBots` is turned on. Bounds about GitHub's own behavior are worth checking against the condition before
 they are written down.
+
+## D21 — Working name Reverie, provisional; nothing renamed yet
+
+Settled 2026-12-19 (Q&A round 4), explicitly **not final**: she is unhappy with Margio (D1) and said "let's just
+call it reverie for now. It's likely going to change again." Until she settles a name, conversation and new
+mockup copy may say Reverie, but D1 stands, no code, module path, image name, port-reservation text or
+homelab doc is renamed, and the repo keeps `margio` everywhere. When a final name is chosen, a new entry
+supersedes D1 and lists the rename scope. Note for that entry: Reverie is also a name she has considered for
+another grove service, so choosing it here means retiring it there. Her taste, for the next round of names:
+dreamy atmosphere, and the mouthfeel of Obsidian (firm, mineral, three beats), not sleep imagery.

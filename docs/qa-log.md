@@ -115,3 +115,19 @@ Journal/2026. AmberSync Test Vault on Desktop has 1 note.) → D11.
 See `PLAN.md` "Remaining questions (deliberately open)": capture gesture beyond the composer sheet, desktop
 toolkit (not Tauri), ingest order among the four services, daily-note folder default, attachments second-pass
 sizing.
+
+## Round 4 — 2026-12-19 — the name, again
+
+Margio "sucks" as a name; she wants something better. Four rounds of candidates were offered (page and
+margin words, growing things and domestic words; then dreamy and sleep words; then light and air words).
+
+> "Reverie feels kind of nice. I mean... I am tracking down my thoughts over time. I could say I slept on it
+> or something. It is a service in the grove but im not sold on the idea for that one anyways."
+> "Not doing it for me. Let's keep drafting. Feel... dreamy" / "No not actually dream. Just stay dreamy.
+> That's the vibe im liking."
+> "Let's just call it reverie for now. It's likely going to change again. I'm gonna sleep on it. It just
+> still doesn't feel right. I like how obsidian feels in the mouth. It also feels like it fits what the app
+> does. It's like taking down the notes and stuff. It just feels right"
+
+Read: the atmosphere she wants is dreamy and soft; the mouthfeel she wants is Obsidian's (firm, mineral,
+rhythmic, a material that suits taking notes). → D21 (working name only).
