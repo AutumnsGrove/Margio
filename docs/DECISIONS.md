@@ -413,3 +413,14 @@ comments so a re-send updates only those and never her own words. Text only in v
 the central markdown repository (D30) and the apps' exports interchangeable. Harbor adapts first, Glimmer next.
 Open: the exact comment syntax after a fuzz test of the section parser, and the day this is requested from
 Harbor's and Glimmer's repos (this repo only documents the contract).
+
+## D42 — Daily note day: midnight, one home zone, set in the vault (settled)
+
+Settled 2026-12-19 (Q&A round 5l). Settles the open part of D35 and review gap G9. The day starts at midnight by
+default; settings offer 3 am and 4 am, where Today opens the previous day's note before that hour. One home time
+zone decides the day for every device, default `America/New_York` (she is in Atlanta, GA), so a day is the same
+note everywhere and a clock that disagrees cannot make two notes. Changing the zone is one setting if she moves;
+daylight saving follows the zone automatically. The setting lives in `_margio/settings.md` in the vault, so it
+syncs and survives a restore. The server computes "today" from this zone, never from the device or the wall clock
+in tests (the clock is injected). Edge cases to test: the spring and autumn clock changes, a note created at
+11:59 pm that syncs after midnight, and a zone change on a day that already has a note.

@@ -68,7 +68,7 @@ const S = {
   palMenu: null,
   gSugg: false,
   gOrph: false,
-  opt: { vines: true, editorBar: true, suggest: true, contacts: true, bookmarkHints: true, embeddings: true, widgets: true, readFirst: false, props: true, litTo: 'slip', capLog: false, defDest: 'note', folderMode: 'inbox' },
+  opt: { vines: true, editorBar: true, suggest: true, contacts: true, bookmarkHints: true, embeddings: true, widgets: true, readFirst: false, props: true, litTo: 'slip', dayStart: '0', tz: 'America/New_York', capLog: false, defDest: 'note', folderMode: 'inbox' },
   daily: DAILY_ENTRIES.slice(),
   versions: HISTORY.slice(),
   histSel: 7,
@@ -938,7 +938,11 @@ function prefsView(p) {
   } else if (sec === 'bookmarks') {
     c = `<div class="card"><h3>Bookmarks ${flag('R5')}</h3><p class="note">Stored as a plain file, ${code('_margio/bookmarks.md')}, so they sync like everything else.</p>${S.bookmarks.map((b, i) => `<div class="row2">${ic(b.kind === 'url' ? 'ext' : 'bookmark', 'sm')}<b style="font-weight:500">${esc(b.title)}</b><span class="note">${b.kind}</span><span class="grow" style="flex:1"></span>${abtn('bmdel', i, ic('x', 'sm'), 'ibtn sm', 'Remove ' + b.title)}</div>`).join('')}</div>`;
   } else if (sec === 'daily') {
-    c = `<div class="card"><h3>Daily notes</h3><div class="kv"><span>Folder</span><b>Journal/YYYY</b><span>File name</span><b>YYYY-MM-DD.md</b><span>New day starts at</span><b>4:00 am ${flag('G9')}</b><span>Template</span><b>Blank ${flag('G9')}</b></div></div>`;
+    const zoneName = { 'America/New_York': 'Eastern (Atlanta)', 'America/Chicago': 'Central', 'America/Denver': 'Mountain', 'America/Los_Angeles': 'Pacific', UTC: 'UTC' }[S.opt.tz];
+    c = `<div class="card"><h3>Daily notes</h3><div class="kv"><span>Folder</span><b>Journal/YYYY</b><span>File name</span><b>YYYY-MM-DD.md</b><span>Template</span><b>Blank, templates come later</b></div></div>
+    <div class="card"><h3>Which day is today</h3>${pick('dayStart', 'New day starts at', [['0', 'Midnight'], ['3', '3 am'], ['4', '4 am']], 'Before this hour, Today opens the previous day.')}
+    ${pick('tz', 'Home time zone', [['America/New_York', 'Eastern'], ['America/Chicago', 'Central'], ['America/Denver', 'Mountain'], ['America/Los_Angeles', 'Pacific'], ['UTC', 'UTC']], 'One zone for every device, so a day is the same note everywhere. Change it here if you move; daylight saving is followed automatically.')}
+    <p class="note">Now: ${esc(zoneName)}. Saved in ${code('_margio/settings.md')} in your vault, so it syncs and survives a restore.</p></div>`;
   } else if (sec === 'look') {
     c = `<div class="card"><h3>Appearance</h3><div class="kv"><span>Theme</span><b>Estate, dark</b><span>Accent</span><b>Amber (try others under Tweaks)</b><span>Icons</span><b>Lucide, bundled</b></div></div>`;
   } else if (sec === 'local') {

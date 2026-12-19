@@ -312,3 +312,10 @@ She asked for the shared export shape to be drafted, with questions. Answers (al
 - Attachments: text first, files later.
 
 → D41 and `docs/EXPORT.md`.
+
+## Round 5l — 2026-12-19 — the day boundary
+
+> "lets do the day boundary. im in atlanta ga. make sure its configurable so if i move i can change it"
+
+Answers: the new day starts at midnight (3 am and 4 am are choices in settings); one home time zone for every
+device; stored in the vault. → D42.
