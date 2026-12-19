@@ -6,6 +6,10 @@ a settled call; anything she accepts becomes a new numbered entry in `docs/DECIS
 slice it lands in. The IDs (G1 to G22) are the same ones shown as "review flags" in the mockups
 (`mockups/index.html`).
 
+Slice names in the table below are the ones in use when this was written; S6 is now S6a (daily notes,
+capture, slip box) and S6b (search, switcher, palette), S8 is now S8a (replica, shell, conflicts) and S8b
+(phone, cache, history, export), and S9 moved into Phase 1 beside S1 (D46).
+
 Severity: **A** changes the architecture or the "never lose a word" promise, decide before X1 or S3.
 **B** a missing feature or screen, decide before the slice named. **C** small, fix when passing.
 

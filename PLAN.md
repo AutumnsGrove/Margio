@@ -276,12 +276,12 @@ Why the phases are in this order:
 |---|---|---|---|
 | S0 | — | Skeleton and rules: repo, docs, Go module, `/healthz`, Makefile, SvelteKit placeholder | **done 2026-12-18** — `make check` green, `/healthz` two fields, `/` serves the embedded shell |
 | S1 | 1 | A way in: Dockerfile, compose, install, Host/Origin + `Tailscale-User-Login` identity lock (D9), security headers (G13), `margio healthcheck`, `ci.yml` | next |
-| S9 | 1 | Release cycle: `docker-publish.yml` (`r<count>.<sha>`, multi-arch, SBOM, Trivy, `:latest` after the scan), watcher + systemd units, Meridian planning issue/tile/control target, homelab page, `INSTALL.md` + `UPDATE.md` | next |
+| S9 | 1 | Release cycle: `docker-publish.yml` (`r<count>.<sha>`, multi-arch, SBOM, Trivy, `:latest` after the scan), watcher + systemd units, Meridian planning issue/tile/control target, homelab page, `INSTALL.md` + `UPDATE.md`, `ci.yml` up to the full house job set | next |
 | X1 | 2 | **Sync spike** (timeboxed): server version log + two fake clients, offline edits, conflict, lost response, crash mid-sync | not started |
 | S3 | 2 | Data layer: vault dir (folders), `attachments/` blobs, SQLite schema + migrations, FTS5 check, fs watcher, `snapshot`, `doctor`, `reindex` | not started |
-| S4 | 3 | Editor: CM6 live preview + Reading mode, extras (tasks, frontmatter, highlights/callouts, embeds, math, Mermaid), note open/save, writing-first shell, dark estate palette | not started |
+| S4 | 3 | Editor: CM6 live preview + Reading mode, extras (tasks, frontmatter, highlights/callouts, embeds, math, Mermaid), note open/save, writing-first shell, dark estate palette, settings shell with the update screen | not started |
 | S6a | 3 | Daily notes (`Journal/YYYY`), quick capture composer sheet, note-first capture into `Inbox/`, the slip box with move-to-folder (D22–D26, D40) | not started |
-| S8a | 3 | Replica core: IndexedDB store, outbox, sync client (DOM-free TS), conflict/merge UI, service worker shell, manifest + icons, staleness banner, update screen | not started |
+| S8a | 3 | Replica core: IndexedDB store, outbox, sync client (DOM-free TS), conflict/merge UI, service worker shell, manifest + icons, staleness banner | not started |
 | S8b | 4 | On the phone: Home Screen install, medium cache + batch bodies (D44), `persist()` (G4), history + trash (G3), export (G8), offline Playwright (WebKit + Chromium) | not started |
 | S10 | 5 | Backups: R2 bucket, nightly timer, restore drill — **before** the import | not started |
 | S3b | 5 | Import: test folder first, then AutumnsGarden markdown-only pass, cutover runbook (G17) | not started |

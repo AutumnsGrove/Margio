@@ -21,6 +21,10 @@ One `ci.yml` on push to `main` and every PR, path-filtered, `concurrency` cancel
 | `deps` | `dependency-review-action` (advisory unless PRs are required) |
 | `codeql` | Go and TypeScript, weekly too |
 
+S1 adds only the `go` and `web` jobs, trimmed to what exists; S9 brings `ci.yml` up to the rest of the table
+as each job has a target (`nocgo`, `guard`, `coverage`, `deps`, `codeql`); `drift` and `e2e` arrive with
+generated code and the Playwright suite (S4 onwards).
+
 `.github/pi-review.json` is written by `/pi-review install` with the current schema defaults (the same
 shape `pixelsort-go` started from; `paths.exclude` is the only per-repo knob today), and the workflow is
 rendered from the JSON — edit the settings file, never the YAML. Do not push while `pi-review` is reading.

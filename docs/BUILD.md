@@ -308,7 +308,7 @@ nicety and must not change the sync contract.
 
 ## 7. Gates and triggers — when a session stops and asks her
 
-- **Before building UI** (S4, S7's graph look, S8's icons): mockups approved by her. She owns taste; ask with
+- **Before building UI** (S4, S7's graph look, S8a's icons): mockups approved by her. She owns taste; ask with
   concrete frames and options (the Q&A tool / previews), never propose and assume.
 - **Before a new dependency**: a `STACK.md` row and a sentence on why stdlib is not enough; anything
   large or licence-awkward is her call.
@@ -319,7 +319,7 @@ nicety and must not change the sync contract.
 - **Before an outbound provider call**: boundary written in the service doc; for S11 she picks/approves the
   provider and model at the time (the AI slice was left open-ended on purpose).
 - **Before changing a shipped migration**: never edit `000N`; add a migration and an invariant note.
-- **Before reopening a settled decision (D1–D17)**: say so plainly and append a superseding entry.
+- **Before reopening a settled decision (D1–D46)**: say so plainly and append a superseding entry.
 - **When a slice would run past roughly twice its expected size**: stop, write
   `docs/handoffs/YYYY-MM-DD-<gate>.md`, hand off — do not quietly shrink an acceptance criterion.
 - **When a house-sheet rule is deliberately broken**: record the divergence in `docs/DECISIONS.md`.
@@ -368,7 +368,10 @@ land in. "Done when" is the gate — a slice is not done because the code exists
   Access row, port-map row (stop saying reserved) and backup row; `homelab/docs/margio.md` moved from
   "planned" to live; `service-healthcheck.sh` (`check_docker_health margio` + `check_http`). The app's own
   update screen (requested / check / result / heartbeat / "the updater is not installed") is **not here** —
-  the empty shell has no settings screen yet; it lands with the shell in S4.
+  the empty shell has no settings screen yet; it lands with the shell in S4. Also here: `.github/workflows/ci.yml`
+  brought up to the full house job set in `docs/CI.md`, adding each job as its target exists — `nocgo`,
+  `guard`, `coverage`, `deps` and `codeql` now, `drift` and `e2e` when there is generated code and a browser
+  suite to run (S4 onwards). The job table in `docs/CI.md` says which slice adds which.
 - **Done when**: a real commit on `main` publishes an image; the watcher installs it; a deliberately broken
   image fails health and rolls back with the snapshot restored; `result` is valid JSON on every path; the tile
   is green with the build stamp, all four buttons work, the audit log has a receipt; the post-boot check
