@@ -233,8 +233,8 @@ a quiet dot, not a number.
 > how do we open the settings panel? obviously this stuff could be opened from the command palette... sure. but
 > like. we need an obvious way in."
 
-→ D31. The phone tab bar gains More; the laptop rail gains Literature. A walker test fails if any screen cannot be
-reached from visible controls.
+→ D31. The phone tab bar gains More; the laptop rail gains Literature. A walker test (still to write) should fail
+if any screen cannot be reached from visible controls.
 
 > "storing the actual damn books in here. that might be a much later thing but... epub support???? ... or we could
 > just have it shell out entirely to glimmer and be like 'wanna read this epub? open it in glimmer'"

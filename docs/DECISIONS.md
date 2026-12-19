@@ -301,9 +301,9 @@ making the database the truth. Costs accepted: a file watcher, atomic writes, an
 Proposed 2026-12-19 (Q&A round 5g). Rule: every screen is reachable from a visible control, never only from the
 command palette. Laptop: the left rail carries Notes, Search, Today, Slip box, Literature, Graph and, at the
 bottom, Settings. Phone: the tab bar is Notes, Search, +, Today and More, and More lists Slip box, Literature,
-Graph, Trash, Settings and the palette. Note-level screens (History, Links) live in the note menu. A walker test
-in the mockups follows visible controls from the editor and fails on an unreachable screen. The real app should
-carry the same test. New screens added later must be added to More or the rail in the same commit. Graph moved
+Graph, Trash, Settings and the palette. Note-level screens (History, Links) live in the note menu. The mockups
+should carry a walker test that follows visible controls from the editor and fails on an unreachable screen, and
+the real app should carry the same test; neither exists yet. New screens added later must be added to More or the rail in the same commit. Graph moved
 off the phone tab bar to make room; she can say if it should come back.
 
 ## D32 — Books: link out to Glimmer first, no epub in the vault yet (proposed)
