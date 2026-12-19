@@ -21,6 +21,10 @@ One `ci.yml` on push to `main` and every PR, path-filtered, `concurrency` cancel
 | `deps` | `dependency-review-action` (advisory unless PRs are required) |
 | `codeql` | Go and TypeScript, weekly too |
 
+S1 adds only the `go` and `web` jobs, trimmed to what exists; S9 brings `ci.yml` up to the rest of the table
+as each job has a target (`nocgo`, `guard`, `coverage`, `deps`, `codeql`); `drift` and `e2e` arrive with
+generated code and the Playwright suite (S4 onwards).
+
 `.github/pi-review.json` is written by `/pi-review install` with the current schema defaults (the same
 shape `pixelsort-go` started from; `paths.exclude` is the only per-repo knob today), and the workflow is
 rendered from the JSON — edit the settings file, never the YAML. Do not push while `pi-review` is reading.
@@ -61,3 +65,12 @@ history that leaves rebase as the only PR merge method.
 - Action versions pinned by full commit SHA (the one exception is the pi-review caller, documented under
   Jobs); Docker base images pinned by digest and kept fresh by Dependabot.
 - `:latest` is moved **after** the Trivy scan passes, so the watcher cannot resolve an unscanned digest.
+
+## Publish (the release cycle)
+
+`.github/workflows/docker-publish.yml` lands in Phase 1 (S9) and is copied from Sepia's shape, not written
+fresh: it runs on a green `main`, stamps the version as `r<commit count>.<short sha>` into the ldflag, the
+image label and the index annotation the watcher reads, builds `linux/amd64,linux/arm64` with SBOM and
+provenance, scans the arm64 image with Trivy, and only then moves `:latest` to the scanned digest. The potato
+never builds; `deploy/watcher/update.sh` (Warbler's shape) resolves `:latest`, pins the digest, recreates and
+rolls back on a failed health poll. See `docs/UPDATE.md` (written in S9) and `docs/BUILD.md` S1 and S9.

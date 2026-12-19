@@ -7,11 +7,12 @@ configuration project — is deliberately left out.
 
 The name is a blend of **Folio** (a leaf of a book) and **Margins** (where the notes go), settled 2026-12-18.
 
-**Status:** planning complete through Q&A rounds 1–3 + the build brief (2026-12-18); stage-0 skeleton
-landed. No feature code yet. This file is the source of truth for **what** and **why**; if another doc
-disagrees, this one wins and the other doc is wrong. Settled calls are numbered in `docs/DECISIONS.md`
-(D1–D17), her own words are in `docs/qa-log.md`, and the build brief — invariants, concrete data model,
-HTTP API, limits, gates and per-slice acceptance criteria — is `docs/BUILD.md`.
+**Status:** planning complete through Q&A round 6, the build brief and the buildout phases (2026-12-19);
+stage-0 skeleton landed. No feature code yet. **The next thing to build is Phase 1** (below). This file is the
+source of truth for **what** and **why**; if another doc disagrees, this one wins and the other doc is wrong.
+Settled calls are numbered in `docs/DECISIONS.md` (D1–D46), her own words are in `docs/qa-log.md`, and the
+build brief — invariants, concrete data model, HTTP API, limits, gates and per-slice acceptance criteria — is
+`docs/BUILD.md`.
 
 ## What it is for
 
@@ -223,58 +224,101 @@ canvases; plugins include dataview, Raindrop highlights, quickadd and daily note
 | Cloudflare Worker | the core: no. The optional capture door (D38, D40) has its own separate Worker and queue, see D45 |
 | Licence | MIT |
 
-## Build order and status
+## Buildout phases
 
-The house rule is to prove the blocking capability first. The blocking capability here is the sync engine
-(two devices editing offline, reconnecting, no lost words), so the sync spike comes before any editor
-polish, and the UI exists first as the thinnest thing that can write a note.
+This is the plan for **using Margio for real as soon as it can safely hold real words** (Q&A round 6, D46).
+The house rule still holds — prove the blocking capability (sync) first — but two things move ahead of
+feature polish, because they are what makes it *hers* and what she asked for first:
 
-| # | Slice | Status |
-|---|---|---|
-| S0 | Skeleton and rules: repo, docs, Go module, `/healthz`, Makefile, SvelteKit placeholder | **done 2026-12-18** — `make check` green, `/healthz` two fields, `/` serves the embedded shell. Public GitHub remote created; `pi-review.json` and CI workflows to come |
-| S1 | A way in: compose, Dockerfile, install, Host/Origin + `Tailscale-User-Login` identity lock (D9), `margio healthcheck`, `ci.yml`, `/` serves the shell | not started |
-| X1 | **Sync spike** (timeboxed): server version log + two fake clients, offline edits, conflict, lost response, crash mid-sync | not started |
-| S3 | Data layer: vault dir (folders), `attachments/` blobs, SQLite schema + migrations, FTS5 check, fs watcher, `snapshot`, `doctor`, `margio import` CLI shape | not started |
-| S3b | Import: test folder first, then AutumnsGarden markdown-only pass; attachments second pass (D11) | not started |
-| S4 | Editor: CM6 live preview + Reading mode, extras (tasks, frontmatter, highlights/callouts, embeds, math, Mermaid), note open/save, writing-first shell, dark estate palette | not started |
-| S5 | Links: wikilinks, file-resolved links, backlinks, tags, embed transclusion, autocomplete | not started |
-| S6 | Search + daily notes (`Journal/YYYY`) + quick capture composer sheet; round 5 proposes widening capture to note-first with a slip box (D22) | not started |
-| S7 | Graph: d3-force, full + local | not started |
-| S8 | Offline PWA: IndexedDB replica, outbox, sync client (DOM-free TS), conflict/merge UI, blob sync, service worker | not started |
-| S9 | Update handshake + Meridian tile + homelab service doc + post-boot check + Meridian issue | not started |
-| S10 | Backups: R2 bucket, nightly timer, restore drill | not started |
-| S11 | AI: ask your notes (local embeddings, OpenRouter answers citing `[[notes]]`) — optional, open-ended | not started |
-| S12 | Ingest API: `POST /api/ingest` with per-service tokens; wire service docs (Sepia, pixelsort-go, Harbor, Glimmer, Outpost; order at scheduling; Harbor and Glimmer highlights land in `Literature/`, D29) | not started |
-| S13 | Desktop: a small sync agent mirroring a real folder, shared sync fixtures with the TS client (D36); a SwiftUI Mac app later | later |
-| R | Release `v1.0.0` | not started |
+- **The release cycle and the box come first (Phase 1).** The empty shell is published, installed on the
+  potato and updated by its own watcher before there is any data to lose, the same shape as every other
+  service here (Sepia's publish workflow, Warbler's watcher, Meridian's tile, the homelab page). From then
+  on every slice ships to her on merge.
+- **The first usable cut is thin and early (v0.1.0, end of Phase 5).** Write, sync, offline on the phone,
+  your real vault imported with a backup drill behind it. Links, backlinks, tags, search and the graph are
+  not in it: she chose to be writing on the real vault first and to let the good parts land on a live vault.
 
-Each slice's acceptance criteria, tests, limits, API shapes and the gates that stop a session live in
-`docs/BUILD.md` §8 (the status column above is mirrored there in prose). Each slice lands as a branch and a PR
-with docs in the same commit. Keep commits small and conventional.
+The slices are named (S1, X1, S3 …) and each one's lands / done-when / gates is in `docs/BUILD.md` §8.
+
+| Phase | Name | Slices | Ends when — what she can actually do |
+|---|---|---|---|
+| **1** | **A way in: the release cycle live** | S1, S9 | The shell answers at its tailnet URL (`/healthz` with the build stamp); a merge to `main` publishes an image and the potato's watcher installs, health-checks and rolls back on its own; the Meridian tile is green with the build vital and all four buttons work; the homelab service page is live |
+| **2** | **The engine** | X1, S3 | The sync contract is proved end to end (offline edits, conflict, lost response, crash mid-sync, delete vs edit, resync); `margio` serves the real API over a vault directory with SQLite behind it; dropping a `.md` in the vault indexes and versions it; `doctor`, `reindex` and `snapshot` work |
+| **3** | **A place to write** | S4, S6a, S8a | The PWA installed on the Mac: live-preview editor and Reading mode, note list, open/save offline through the replica and outbox; the capture sheet lands text in today's note or `Inbox/`; the slip box files notes into folders; the conflict view shows base / ours / theirs; every merge reaches the installed app |
+| **4** | **On the phone** | S8b | Installed to the iPhone Home Screen: cold start straight to the shell, capture sheet first, medium cache (D44) with bodies fetched on open, writes with no signal, syncs when back; history, trash and export work; the offline Playwright suite is green in WebKit and Chromium |
+| **5** | **Your vault, and keeping it safe — `v0.1.0`** | S10, S3b | First the nightly backup and a **passing restore drill**; then the test folder, then AutumnsGarden markdown-only imported byte-identically; the cutover runbook (freeze Obsidian, final import, point devices) written and run; she is writing in Margio daily on the real vault; `v0.1.0` tagged and released |
+| **6** | **The good parts — `v1.0.0`** | S5, S6b, S7, attachments pass | Wikilinks, backlinks and tags; search with the quick switcher and command palette, offline too; the force graph; images imported; the `R` release drills re-run; `v1.0.0` |
+| **7** | **Later** | S11, S12, S12b, S13 | Ask your notes (AI); the ingest API wired to the other apps; the capture door's Cloudflare Worker and iOS Shortcut; the desktop sync agent (and a SwiftUI app after it) |
+
+Why the phases are in this order:
+
+1. **Phase 1 before everything** because it is the only part that needs nothing to be designed, and because the
+   update path (publish → watcher → health poll → rollback → Meridian tile) is much easier to trust when a
+   broken image costs an empty shell, not her notes. The app's own update screen lands with the shell (S4),
+   not here.
+2. **Phase 2 before the editor** because the sync engine is the one thing that can lose words; the spike
+   comes first and settles review gaps G5, G11 and G12 before anything else depends on the contract.
+3. **Phase 3 gives her writing on the Mac, and Phase 4 the same on the phone.** The Mac writes in the
+   installed PWA — no folder agent, no second sync implementation before cutover (D36 stays later). The
+   phone gets its own phase because its constraints (cold start, medium cache, no signal) are what the
+   offline suite exists to prove.
+4. **Phase 5 is the cutover**, and its order is the safety rule (G17): backups and a restore drill *before*
+   the real vault is imported, and the real vault imported *before* the good parts are built, so features
+   land on a vault she is actually writing in. Until the drill passes, Margio is never the only copy.
+5. **Phase 6 adds the rest of the day-one feature list** (D5, D17) on the live vault; attachments come with
+   it because that pass needs the blob sync the phone already proved.
+6. **Phase 7 is everything that is deliberately later**: outbound calls, other apps' ingest, and the desktop
+   agent.
+
+### Slice index and status
+
+| Slice | Phase | What it is | Status |
+|---|---|---|---|
+| S0 | — | Skeleton and rules: repo, docs, Go module, `/healthz`, Makefile, SvelteKit placeholder | **done 2026-12-18** — `make check` green, `/healthz` two fields, `/` serves the embedded shell |
+| S1 | 1 | A way in: Dockerfile, compose, install, Host/Origin + `Tailscale-User-Login` identity lock (D9), security headers (G13), `margio healthcheck`, `ci.yml` | next |
+| S9 | 1 | Release cycle: `docker-publish.yml` (`r<count>.<sha>`, multi-arch, SBOM, Trivy, `:latest` after the scan), watcher + systemd units, Meridian planning issue/tile/control target, homelab page, `INSTALL.md` + `UPDATE.md`, `ci.yml` up to the full house job set | next |
+| X1 | 2 | **Sync spike** (timeboxed): server version log + two fake clients, offline edits, conflict, lost response, crash mid-sync | not started |
+| S3 | 2 | Data layer: vault dir (folders), `attachments/` blobs, SQLite schema + migrations, FTS5 check, fs watcher, `snapshot`, `doctor`, `reindex` | not started |
+| S4 | 3 | Editor: CM6 live preview + Reading mode, extras (tasks, frontmatter, highlights/callouts, embeds, math, Mermaid), note open/save, writing-first shell, dark estate palette, settings shell with the update screen | not started |
+| S6a | 3 | Daily notes (`Journal/YYYY`), quick capture composer sheet, note-first capture into `Inbox/`, the slip box with move-to-folder (D22–D26, D40) | not started |
+| S8a | 3 | Replica core: IndexedDB store, outbox, sync client (DOM-free TS), conflict/merge UI, service worker shell, manifest + icons, staleness banner | not started |
+| S8b | 4 | On the phone: Home Screen install, medium cache + batch bodies (D44), `persist()` (G4), history + trash (G3), export (G8), offline Playwright (WebKit + Chromium) | not started |
+| S10 | 5 | Backups: R2 bucket, nightly timer, restore drill — **before** the import | not started |
+| S3b | 5 | Import: test folder first, then AutumnsGarden markdown-only pass, cutover runbook (G17) | not started |
+| S5 | 6 | Links: wikilinks, file-resolved links, backlinks, tags, embed transclusion, autocomplete, rename link rewrite | not started |
+| S6b | 6 | Search: FTS5 query + snippets, filters, quick switcher, command palette, device-side index (G1) | not started |
+| S7 | 6 | Graph: d3-force, full + local | not started |
+| S3c | 6 | Attachments pass: the real vault's images imported under the size/type rules (G15) | not started |
+| S11 | 7 | AI: ask your notes (local embeddings, OpenRouter answers citing `[[notes]]`) — optional, open-ended | not started |
+| S12 | 7 | Ingest API: `POST /api/ingest` with per-service tokens; wire service docs (Sepia, pixelsort-go, Harbor, Glimmer, Outpost; order at scheduling; Harbor and Glimmer highlights land in `Literature/`, D29) | not started |
+| S12b | 7 | Capture door: its own Cloudflare Worker + queue, server poll, iOS Shortcut (D38, D40) | not started |
+| S13 | 7 | Desktop: a small sync agent mirroring a real folder, shared sync fixtures with the TS client (D36); a SwiftUI Mac app later | later |
+| R0.1 | 5 | Release `v0.1.0`: the daily driver cutover | not started |
+| R | 6 | Release `v1.0.0` | not started |
+
+Each slice lands as a branch and a PR with docs in the same commit. Keep commits small and conventional.
 
 ## Remaining questions (deliberately open)
 
-Nothing blocks the next slices; these are the ones left open on purpose and settled when their slice is
-scheduled:
+Nothing blocks Phase 1; these are the ones left open on purpose and settled when their slice is scheduled:
 
-1. **Capture gesture**: composer sheet is the starting point (D16); share-target from other apps and
-   voice-first capture are candidates for a nicer "get things in" gesture — design it with her.
-2. **Desktop toolkit**: the shape is a real local-folder replica (D15); Tauri is out, the toolkit is not
-   chosen yet.
+1. **Capture gesture**: the composer sheet and slip box are in the first usable cut (S6a); share-target from
+   other apps (an iOS Shortcut through the capture door, S12b) and voice-first capture are candidates for a
+   nicer "get things in" gesture later — design it with her.
+2. **Desktop toolkit**: the shape is a real local-folder replica (D15, D36); Tauri is out, the agent's
+   language and the SwiftUI app's shape are settled when S13 is scheduled.
 3. **Ingest order**: which of Sepia, pixelsort-go, Harbor, Outpost gets wired first — decided when S12 is
    scheduled (the pitch names all four).
-4. **Daily note folder default**: working default is `Journal/YYYY` to match the existing vault; revisit if
-   the vault layout changes.
-5. **Attachments second pass + sizes**: the AutumnsGarden attachments pass (after the markdown-only import)
-   needs a size/upload plan once the importer has run on the test folder.
-
-6. **Capture shape (D22 to D26, proposed)**: note-first capture and the slip box; what "append to the journal
-   with the specific date" means; (settled: no daily nudge, D40-era answers in Q&A round 5e; margin notes are `[^1]`, D34); widget
-   names beyond the first four; where suggestions sit (links panel, chips, graph). The interactive mockups
-   carry each as a question.
-7. **Suggestions need the embedding index** (BUILD S11): decide whether that part ships before "ask your
+4. **Attachments pass + sizes** (S3c): the AutumnsGarden attachments pass needs a size and type plan once the
+   markdown-only import has run on the test folder (G15).
+5. **Margin notes, bookmarks and the rest of the D22–D26 widening**: the slip box and note-first capture are
+   in S6a; what "append to the journal with the specific date" means, widget names beyond the first four and
+   where suggestions sit are settled when their slice is scheduled (settled so far: no daily nudge, margin
+   notes are `[^1]`, D34; inbox is the capture default, D40). The interactive mockups carry each as a
+   question.
+6. **Suggestions need the embedding index** (BUILD S11): decide whether that part ships before "ask your
    notes", and approve the embedding model, before any slice relies on it.
-8. **The name** (D21): provisional, still open.
+7. **The name** (D21): provisional, still open.
 
 ## Non-goals for v1
 
