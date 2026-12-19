@@ -313,3 +313,11 @@ epubs: a Literature note for a book carries its Glimmer link and an "Open in Gli
 in Glimmer. Revisit when Glimmer's own vault (its S5) lands, since two stores of the same book would break the
 one-copy rule. If books ever move here they are attachments (blobs next to the vault), and the epub parser is a
 `STACK.md` row decided then. Open: whether Literature notes for books should embed the cover.
+
+## D33 — D30 settled: one storage mode, no SQLite-first or D1 mode (settled)
+
+Settled 2026-12-19 (Q&A round 5h). Markdown files are the truth and SQLite stays the index and history, as D8 and
+D30 say. There is no SQLite-first mode and no storage-comparison spike. A hosted or Cloudflare D1 version is far
+out of scope and is not designed for now. Reason in her words: the sync engine, file changes included, is far
+simpler when the files are the truth. Keep storage calls behind a narrow interface only because that is good
+structure anyway, not to prepare a second backend. The daily R2 backup and the one-bundle `snapshot` from D30 stand.

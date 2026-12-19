@@ -245,3 +245,11 @@ reached from visible controls.
 
 → Answered in conversation. D32 (proposed): books stay in Glimmer for now. D30 is not changed: a storage
 interface is kept narrow so a second backend is possible later, but only the files backend is built first.
+
+## Round 5h — 2026-12-19 — storage settled
+
+> "oh yeah omg i totally forgot about the entirety of the sync engine when it comes to supporting file changes and
+> stuff. oh yeah. markdown would be like 200x easier when it comes to that. we keep sqlite going, and sure, it can
+> sync with our engine as well. but maybe yeah that d1 business can stay super super far out of the way. and thats ok."
+
+→ D30 confirmed by her; D33 records what stays out of scope.
