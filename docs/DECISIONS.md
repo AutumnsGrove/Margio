@@ -386,3 +386,12 @@ or no network, keeps the text, and never claims success. A tailnet-only `/quick`
 as in Harbor. Open: a separate Worker for Margio or a shared one with Harbor (a separate one is the lower-blast
 radius default), and the token name, which goes in docs only. Needs a `STACK.md` row for the Worker's runtime
 if any dependency is added there.
+
+## D39 — Storage and sync behaviour are options, not fixed modes (proposed)
+
+Proposed 2026-12-19 (Q&A round 5j). Amends D36 and D37. Keeping every note on the Mac is the default but a
+setting, and so is how much each device keeps (everything, recents and bookmarks only, or titles only), how large
+the cache is, and whether attachments download automatically. Each device chooses for itself, and the choice is
+stored per device in settings, not in the vault. The defaults are the fast ones from D37 on the phone and
+everything on the Mac. Rule for the real app: a new storage or sync behaviour ships with its setting, and the
+sync engine never assumes a device holds a given note.

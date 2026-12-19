@@ -291,3 +291,7 @@ phone storage open). Next topic she chose: the desktop app.
 > convenient. what if we had something like that, but for this????"
 
 → D36 (desktop), D37 (phone storage and speed), D38 (a capture door modelled on Harbor's).
+
+> "oh also for mac keeping all notes locally- yes. but its an option if that makes sense. its all an option."
+
+→ D39.
