@@ -321,3 +321,31 @@ D30 say. There is no SQLite-first mode and no storage-comparison spike. A hosted
 out of scope and is not designed for now. Reason in her words: the sync engine, file changes included, is far
 simpler when the files are the truth. Keep storage calls behind a narrow interface only because that is good
 structure anyway, not to prepare a second backend. The daily R2 backup and the one-bundle `snapshot` from D30 stand.
+
+## D34 — Margin notes are standard footnotes (settled)
+
+Settled 2026-12-19 (Q&A round 5i). Amends D24: a margin note is `[^1]` in the text and a `[^1]: text` line,
+the standard footnote form, so other markdown tools read the vault. She will mostly never type it: the Margin
+note button and shortcut write both parts. Mockups updated. The `$n^2$` math case is unaffected.
+
+## D35 — Ingest order, models, automatic frontmatter, daily notes, phone storage (proposed)
+
+Proposed 2026-12-19 (Q&A round 5i), from her answers.
+- **Ingest order (S12):** Harbor first, since it already enriches what it saves (tags, kind, summary). Glimmer
+  next; both need full markdown export, and every homelab app is to export markdown the same way (shared shape
+  still to be drafted).
+- **Models:** all model calls go through Nova to OpenRouter. Embeddings use whatever Nova offers that is cheapest
+  and best for this use. A future chat loop uses Nova with a DeepSeek flash model she named; the exact model id
+  is checked against OpenRouter when that slice is scheduled, not assumed here. No key in the repo.
+- **Frontmatter is the app's job:** title, tags, dates, aliases and source fields are kept in sync and sorted
+  automatically, in a fixed key order, without her touching them, in the way Harbor enriches items. Rules to
+  settle when drawn: which keys the app owns versus which are left verbatim (D17 keeps unknown keys untouched),
+  and that an automatic change is a version she can undo, never a silent rewrite.
+- **Daily notes:** default time zone is US Eastern (America/New_York), including its daylight saving changes;
+  the day boundary hour is still open.
+- **Templates:** later. When built they are an easy, visible picker, not a settings dig.
+- **Markdown syntax:** the editor should make richer syntax easy through buttons, commands and suggestions, so
+  she never has to remember it. A link-syntax audit of the real vault comes before S4 finalises renderers (G6).
+- **Journals:** her existing journal-to-Obsidian sync keeps running; importing them is a manual, later step.
+- **Phone storage (open):** a 2.6 GB vault cannot be fully replicated on a phone, and a lot of the data will live
+  in browser storage. Needs a load-on-demand design for note bodies and attachments (G15). Not decided.

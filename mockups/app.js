@@ -104,7 +104,7 @@ function inline(src) {
   s = s.replace(/==([^=]+)==/g, '<mark>$1</mark>');
   s = s.replace(/~~([^~]+)~~/g, '<s>$1</s>');
   s = s.replace(/\$([^$\s][^$]*)\$/g, (m, x) => `<span class="math-i">${x.replace(/\^(\w+)/g, '<sup>$1</sup>').replace(/_(\w+)/g, '<sub>$1</sub>')}</span>`);
-  s = s.replace(/\^(\d+)(?![\w])/g, (m, n) => `<sup class="vn${S.vineOpen[n] ? ' on' : ''}" data-act="vine" data-arg="${n}" role="button" tabindex="0" aria-label="Margin note ${n}">${n}</sup>`);
+  s = s.replace(/\[\^(\d+)\]/g, (m, n) => `<sup class="vn${S.vineOpen[n] ? ' on' : ''}" data-act="vine" data-arg="${n}" role="button" tabindex="0" aria-label="Margin note ${n}">${n}</sup>`);
   s = s.replace(/(^|\s)#([a-z][\w/-]*)/gi, '$1<span class="tg">#$2</span>');
   s = s.replace(/\u0000(\d+)\u0000/g, (m, i) => `<code class="inl">${codes[i]}</code>`);
   return s;
@@ -118,7 +118,7 @@ function kind(raw) {
   if (/^- /.test(raw)) return 'li';
   if (/^> \[!/.test(raw)) return 'callout';
   if (/^>/.test(raw)) return 'quote';
-  if (/^\^\d+: /.test(raw)) return 'vinedef';
+  if (/^\[\^\d+\]: /.test(raw)) return 'vinedef';
   if (/^```widget/.test(raw)) return 'widget';
   if (/^```mermaid/.test(raw)) return 'mermaid';
   if (/^```/.test(raw)) return 'code';
@@ -251,7 +251,7 @@ function renderBlock(raw, i) {
       const body = ls.slice(1).map((l) => l.replace(/^>\s?/, '')).join(' ');
       return `<div class="callout ${type}"><div class="ct">${ic(type === 'warning' ? 'alert' : type === 'tip' ? 'tip' : 'info', 'sm')} ${esc(m[2] || type)}</div><div>${inline(body)}</div></div>`;
     }
-    case 'vinedef': { const m = /^\^(\d+):\s*([\s\S]*)$/.exec(raw); return `<div class="vine"><span class="vn">${m[1]}</span><span>${inline(m[2]) || '<em>Write the margin note</em>'}</span></div>`; }
+    case 'vinedef': { const m = /^\[\^(\d+)\]:\s*([\s\S]*)$/.exec(raw); return `<div class="vine"><span class="vn">${m[1]}</span><span>${inline(m[2]) || '<em>Write the margin note</em>'}</span></div>`; }
     case 'widget': return widgetHTML(raw);
     case 'mermaid': return mermaidSVG(raw);
     case 'code': {
@@ -361,7 +361,7 @@ function fmtButtons(withKeys) {
 function fmtbar() {
   return `<div class="fmtbar" role="toolbar" aria-label="Format">${fmtButtons(true)}<span class="grow"></span><span class="hintk">${ic('keyboard', 'sm')} Shortcuts work too</span></div>`;
 }
-function nextVine(text) { const ns = [...text.matchAll(/\^(\d+):/g)].map((m) => +m[1]); return (ns.length ? Math.max(...ns) : 0) + 1; }
+function nextVine(text) { const ns = [...text.matchAll(/\[\^(\d+)\]:/g)].map((m) => +m[1]); return (ns.length ? Math.max(...ns) : 0) + 1; }
 function applyFmt(id) {
   S.menu = false;
   const cap = S.sheet === 'capture';
@@ -379,8 +379,8 @@ function applyFmt(id) {
     const a = ta.selectionStart, b = ta.selectionEnd, sel = ta.value.slice(a, b);
     if (id === 'vine') {
       const n = nextVine(ta.value);
-      ta.setRangeText('^' + n, a, b, 'end');
-      ta.value = ta.value.replace(/\s*$/, '') + '\n\n^' + n + ': ';
+      ta.setRangeText('[^' + n + ']', a, b, 'end');
+      ta.value = ta.value.replace(/\s*$/, '') + '\n\n[^' + n + ']: ';
     } else ta.setRangeText(wrap[0] + sel + wrap[1], a, b, 'end');
     S.capText = ta.value; ta.focus();
     $$('[data-in="capbtn"]').forEach((x) => { x.disabled = !S.capText.trim(); });
@@ -391,10 +391,10 @@ function applyFmt(id) {
   const sel = getSelection().toString();
   if (id === 'vine') {
     const n = nextVine(S.doc.join('\n'));
-    document.execCommand('insertText', false, '^' + n);
+    document.execCommand('insertText', false, '[^' + n + ']');
     const i = +raw.dataset.i;
     S.doc[i] = raw.innerText.replace(/\n$/, '');
-    S.doc.splice(i + 1, 0, '^' + n + ': ');
+    S.doc.splice(i + 1, 0, '[^' + n + ']: ');
     S.vineOpen[n] = true;
     S.active = i + 1; S.focusNext = true; render();
     return;
@@ -413,10 +413,10 @@ function strip(p) {
 }
 
 /* ------------------------------------------------------------ document view */
-const markersIn = (raw) => (['p', 'li', 'task', 'quote'].includes(kind(raw)) ? [...raw.replace(/\$[^$]*\$/g, '').matchAll(/\^(\d+)(?![\w])/g)].map((m) => +m[1]) : []);
+const markersIn = (raw) => (['p', 'li', 'task', 'quote'].includes(kind(raw)) ? [...raw.replace(/\$[^$]*\$/g, '').matchAll(/\[\^(\d+)\]/g)].map((m) => +m[1]) : []);
 function docView(p, dev) {
   const reading = S.screen === 'reading';
-  const defOf = (n) => S.doc.findIndex((r) => new RegExp('^\\^' + n + ': ').test(r));
+  const defOf = (n) => S.doc.findIndex((r) => new RegExp('^\\[\\^' + n + '\\]: ').test(r));
   const attached = new Set();
   if (S.opt.vines) S.doc.forEach((r) => markersIn(r).forEach((n) => { const j = defOf(n); if (j >= 0) attached.add(j); }));
   const blk = (i, extra = '', inner = null) => `<div class="blk${S.active === i && S.activeDev === dev && !reading ? ' active' : ''}${reading ? ' ro' : ''}${extra}" data-i="${i}">${inner === null ? blockInner(i, dev) : inner}</div>`;
@@ -921,7 +921,7 @@ function prefsView(p) {
       <div class="card"><h3>Shortcuts</h3><div class="kv"><span>Bold, italic</span><b><kbd>Ctrl+B</kbd> <kbd>Ctrl+I</kbd></b><span>Link a note</span><b><kbd>Ctrl+K</kbd> or type <kbd>[[</kbd></b><span>Callout</span><b><kbd>Ctrl+Shift+C</kbd></b><span>Margin note</span><b><kbd>Ctrl+Alt+M</kbd></b><span>Bookmark</span><b><kbd>Ctrl+D</kbd></b><span>Switcher</span><b><kbd>Ctrl+Shift+K</kbd></b></div></div>`;
   } else if (sec === 'vines') {
     c = `<div class="card"><h3>Margin notes ${flag('R5', 'Like vines in the Grove blog engine')}</h3>${sw('vines', 'Show margin notes', 'On desktop they sit beside the line. On a phone they open under the paragraph.')}
-      <p class="note">Write ${code('^1')} after the words, and a line ${code('^1: your note')} anywhere in the file. Off, they show as small numbers with the notes in a list, like footnotes. The file never changes.</p></div>`;
+      <p class="note">Write ${code('[^1]')} after the words, and a line ${code('[^1]: your note')} anywhere in the file. This is the standard footnote form, so any markdown tool reads it. You will rarely type it: the Margin note button writes both. Off, they show as small numbers with the notes in a list. The file never changes.</p></div>`;
   } else if (sec === 'suggest') {
     c = `<div class="card"><h3>Suggestions ${flag('R5')}</h3>${sw('suggest', 'Show suggestions', 'The chips above the footer, in capture, and in the slip box.')}${sw('contacts', 'Link people from Contacts')}${sw('bookmarkHints', 'Offer to bookmark pasted links and busy notes')}${sw('embeddings', 'Related by meaning, from the server index', 'Without it, a plain word match works offline.')}</div>
       <div class="card"><h3>How a suggestion is made</h3><div class="kv"><span>Names</span><b>Exact match against Contacts</b><span>Meaning</span><b>Closeness over the whole vault</b><span>Choosing</span><b>A small model picks among the ten closest</b></div><p class="note">The model never sees the whole vault, so the size of your vault does not limit it. You always decide.</p></div>`;
@@ -1147,7 +1147,7 @@ function swRun(i) {
     new: () => { S.capDest = 'note'; S.sheet = 'capture'; go2(); }, fleeting: () => { S.capDest = 'fleeting'; S.sheet = 'capture'; go2(); }, 'capture-today': () => { S.capDest = 'today'; S.sheet = 'capture'; go2(); },
     listen: () => { S.listen = true; S.screen = 'editor'; go2(); }, literature: R('literature'), inbox: R('inbox'), today: R('daily'), graph: R('graph'), search: R('search'), trash: R('trash'), history: R('history'), prefs: R('prefs'), conflict: () => { S.sync = 'conflict'; S.screen = 'conflict'; go2(); },
     reading: () => { S.screen = S.screen === 'reading' ? 'editor' : 'reading'; go2(); },
-    bookmark: () => { applyFmt('bookmark'); }, callout: () => { go2(); toast('Inserts a callout at the cursor (open a block first)'); }, vine: () => { go2(); toast('Adds the next ^n and its note line (open a block first)'); },
+    bookmark: () => { applyFmt('bookmark'); }, callout: () => { go2(); toast('Inserts a callout at the cursor (open a block first)'); }, vine: () => { go2(); toast('Adds the next [^n] and its note line (open a block first)'); },
     copylink: () => { go2(); toast('Link copied. Opens this note over Tailscale.'); }, move: () => { go2(); toast('Pick a folder (mockup)'); }, export: () => { go2(); toast('Markdown file exported (mockup)'); },
     widget: () => { S.doc.push('```widget tasks\nscope: Projects\n```'); S.screen = 'editor'; go2(); toast('Inserted a tasks widget at the end'); },
     vines: () => { S.opt.vines = !S.opt.vines; go2(); toast('Margin notes ' + (S.opt.vines ? 'on' : 'off')); }, sugg: () => { S.gSugg = true; S.screen = 'graph'; go2(); },

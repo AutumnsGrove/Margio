@@ -253,3 +253,28 @@ interface is kept narrow so a second backend is possible later, but only the fil
 > sync with our engine as well. but maybe yeah that d1 business can stay super super far out of the way. and thats ok."
 
 → D30 confirmed by her; D33 records what stays out of scope.
+
+## Round 5i — 2026-12-19 — open questions answered
+
+> "for 1 the standard approach. the goal here is the editor feels so nice that i never need to type that syntax
+> anyways so i'd rather long term compatibility."
+
+→ Margin notes are stored as standard footnotes `[^1]` (D34).
+
+> "lets do harbor first. it already has enrichments of data and so on."
+
+> "3. whatever is cheapest and best on openrouter. nova provides embedding tools for our usecase ... if we end up
+> with a chat interface - itll use nova for the loop, and the latest deepseek v4.1 flash 1214 model. also thru
+> nova, thru openrouter."
+
+> "the title, metadata, frontmatter, all of it should try and keep them in sync in as magical of a feeling as
+> possible. i always struggle to keep my frontmatter properly sorted and if it could be automatic? that would be
+> amazing. harbor already does a system like this where its enriched ... daily notes. im in EST, so we can
+> default it to that. templates.... maybe, but a further out thing. ... link stuff, we can do an audit i guess ...
+> i want to use more markdown syntax but i want to make it as easy to do as possible without remembering nuanced
+> syntax. ill likely start using this MAINLY first ... i can manually import those later. ... phone storage ...
+> obsidian is kind of a load on demand thing.... this whole thing might end up being a lot of browser cached
+> data lol."
+
+→ D35 (ingest order, embeddings and models, automatic frontmatter, EST daily notes, templates deferred, link audit,
+phone storage open). Next topic she chose: the desktop app.
