@@ -409,6 +409,10 @@ slice is not done because the code exists.
   notes at `Journal/YYYY/YYYY-MM-DD.md` auto-created on first write through a normal outbox mutation; quick
   capture composer sheet (mobile default; desktop shortcut; appends `- HH:MM <text>` to today's note);
   note list with titles and recent-first sort.
+- **Proposed widening (D22, not yet agreed)**: capture starts a note (new, fleeting in `Inbox/`, or today's
+  journal; the journal log line is a toggle, off by default), a slip box screen lists fleeting notes, and a
+  format bar and margin notes (D24) and bookmarks (D25) arrive with the editor. Settle the scope when S6 is
+  scheduled; the mockups in `mockups/` show every piece.
 - **Done when**: search results and snippets correct with a seeded vault; daily note is created once and
   not on read-only visits; the composer sheet appends offline (queued in the outbox) and lands on sync;
   mobile viewport opens to the composer sheet; axe green.
@@ -473,6 +477,10 @@ slice is not done because the code exists.
   no model in tests or CI; one real eval run recorded.
 - **Gates**: she approves provider/model/feature scope at scheduling; the boundary is written before the
   first outbound call.
+
+- **Proposed (D23)**: the embedding index may ship before "ask your notes" because link suggestions, related
+  notes and slip-box triage use it: cosine top-k over the vault, and a `decide` call only among about ten
+  candidates. Needs her approval of the model and a `STACK.md` row first.
 
 ### S12 — Ingest API
 

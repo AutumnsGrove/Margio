@@ -115,3 +115,57 @@ Journal/2026. AmberSync Test Vault on Desktop has 1 note.) → D11.
 See `PLAN.md` "Remaining questions (deliberately open)": capture gesture beyond the composer sheet, desktop
 toolkit (not Tauri), ingest order among the four services, daily-note folder default, attachments second-pass
 sizing.
+
+## Round 4 — 2026-12-19 — the name, again
+
+Margio "sucks" as a name; she wants something better. Four rounds of candidates were offered (page and
+margin words, growing things and domestic words; then dreamy and sleep words; then light and air words).
+
+> "Reverie feels kind of nice. I mean... I am tracking down my thoughts over time. I could say I slept on it
+> or something. It is a service in the grove but im not sold on the idea for that one anyways."
+> "Not doing it for me. Let's keep drafting. Feel... dreamy" / "No not actually dream. Just stay dreamy.
+> That's the vibe im liking."
+> "Let's just call it reverie for now. It's likely going to change again. I'm gonna sleep on it. It just
+> still doesn't feel right. I like how obsidian feels in the mouth. It also feels like it fits what the app
+> does. It's like taking down the notes and stuff. It just feels right"
+
+Read: the atmosphere she wants is dreamy and soft; the mouthfeel she wants is Obsidian's (firm, mineral,
+rhythmic, a material that suits taking notes). → D21 (working name only).
+
+## Round 5 — 2026-12-19 — the mockups, first feedback
+
+She went through the interactive mockups (`mockups/`, PR #4) and answered in prose. Working name for now: "the
+notebook". Her words, by theme:
+
+**Capture and the slip box.** "I really like the quick capture vibe... I'd like it to capture an individual
+note, not just append to the daily note." / "what if we did that [a Zettelkasten]?" She watched No Boilerplate
+(Tris Oaten) on Obsidian for learning: fleeting notes, atomic notes, a slip box, building up a vault. Capture
+destinations: "new note, add to daily note, etc." / "I think that appends to the journal with the specific
+date is an option that we can toggle, default to being off." The Earlier today list: "not super sold."
+Wants "suggested bookmark additions" in the editor.
+
+**Smart links.** A contact book with names auto-linked to People notes; fleeting-to-permanent triage; similar
+notes by embeddings. Concern: a decision model "is limited to about 256 options". The graph "is not that
+useful" because she is "bad at cross-linking", so surface connections instead (suggested links). The mockup
+graph "doesn't look like real d3" (it is a hand-rolled deterministic layout standing in for it).
+
+**Margin notes.** Inspired by theverge.com and her `vines` feature in grove.place (Lattice repo). Markdown
+form: a superscript caret and a number, `^1`, pointing to the margin. A toggle in a (very big) settings panel.
+
+**Top bar and editor.** Sync status "preferably smaller, and preferably less spacing" next to copy link and
+the writing/viewing toggle (she likes copy link, will rarely use view mode, wants it kept). An overflow menu
+for hidden tools. The title gets clipped: "word wrapping... 2 or 3 lines". She likes chips, properties, Mermaid,
+table, math, highlighted code and the callout; wants a smart keyboard-accessory bar like Obsidian's (also in
+quick capture: bold, italic, annotation caret) as shortcuts and a bar. The "little comment box" would look
+better as a callout. Widgets "via fenced backtick blocks", with a variety.
+
+**Navigation and screens.** Likes the bottom nav (items not final) and "especially" the always-visible + in
+the middle. New note should be easy, with a way to choose the folder. Note list should show nesting; the
+Folders tab should show nested folders ("Journal 2026"). Likes backlinks, word count, history, daily note
+with timeline, search, conflict ("looks like a diff"), trash, sync/settings, first sync. Did not know where
+the search folder/tag chips come from (they are vault-derived filters; now labelled). Wants FTS5 plus "magic".
+Needs "a big settings panel". Icons: "You're more than welcome to use Lucide icons... That's like house icon
+pack." A desktop app (MacBooks, Mac mini) that syncs files for faster reads is a future item (D15).
+
+She said she would sleep on it and send more tomorrow. → D22 to D26 (all proposals; she has not said yes to
+the specifics, only to the direction), mockups and plan docs updated. The name stays open (D21).

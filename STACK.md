@@ -30,6 +30,7 @@ first `go get`, so each row is a decision to argue with before it is a habit.
 | `katex` (via the markdown renderer or `@codemirror` math widget) | S4 | MIT | Math `$...$` / `$$...$$` (D17). Bundled, no external fonts fetched at runtime | Font files are bundled assets; lazy-load if size hurts |
 | `d3-force`, `d3-selection`, `d3-zoom` (+ `@types/d3-*`) | S7 | ISC (d3), MIT (types) | The force graph, exactly as Polaris's constellation uses it: deterministic node order, weaker/longer links across clusters, shared layout for the full and local graph | Small, tree-shakeable; already proven in Polaris |
 | markdown renderer for reading mode / preview (pending) | S4 | — | Reading mode needs a renderer for the markdown that Live Preview does not cover (tables, nested lists, code highlighting). Candidate: `markdown-it` (MIT) or `marked` (MIT) + sanitizer. **Decision at S4**, not pre-empted here | Not chosen yet |
+| `lucide-svelte` (or `@lucide/svelte`; pick at S0b) | S4 | ISC | The icon set the house uses (D26). Each icon is an imported component, tree-shaken into the build | Build-time only; no runtime fetch, no icon font |
 | IndexedDB layer (pending) | S8 | — | The offline replica + outbox. Candidate: raw `indexedDB` behind one small module, or `idb` (MIT, ~1 KB) for promise ergonomics. **Decision at S8** | Not chosen yet |
 
 ## Deliberately not taken

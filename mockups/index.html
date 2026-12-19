@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Margio mockups</title>
+<meta name="claude:search" content="Interactive mockups of Margio, a dark, writing-first markdown notebook. Switch between 15 screens (live preview editor with margin notes, reading mode, note list, backlinks with suggested links, history, quick capture, slip box, daily note, search, quick switcher, graph with suggested links, conflict resolution, trash, settings, first sync) on a desktop or phone frame, and adjust accent, type and column width. Wireframe prototype resembling Obsidian-style note apps.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="mockups.css">
+<style>.tweaks[hidden]{display:none}.app-host{width:100%;height:100%}.dsk .scrim{left:60px}</style>
+</head>
+<body>
+<header class="viewer-bar">
+  <div class="brandmark">Margio<small>mockups, synthetic notes only</small></div>
+  <nav class="tabs" id="tabs" aria-label="Screens"></nav>
+  <div class="vctl">
+    <div class="seg" role="group" aria-label="Device">
+      <button data-dev-btn="desktop" aria-pressed="true">Desktop</button>
+      <button data-dev-btn="phone" aria-pressed="false">Phone</button>
+      <button data-dev-btn="both" aria-pressed="false">Both</button>
+    </div>
+    <label class="vlabel" for="syncsel">Sync state
+      <select id="syncsel">
+        <option value="synced">Synced</option>
+        <option value="syncing">Syncing</option>
+        <option value="offline">Offline</option>
+        <option value="conflict">Conflict</option>
+      </select>
+    </label>
+    <button class="btn-plain" id="kbbtn" aria-pressed="false" hidden>Keyboard</button>
+    <button class="btn-plain" id="flagbtn" aria-pressed="true">Review flags</button>
+    <button class="btn-plain" id="twbtn" aria-pressed="false">Tweaks</button>
+  </div>
+</header>
+
+<main class="stage" id="stage" aria-label="Mockup"></main>
+<section class="caption" id="caption"></section>
+
+<aside class="tweaks" id="tweaks" hidden aria-label="Tweaks">
+  <h3>Tweaks <button class="btn-plain" id="twclose" style="min-height:28px;padding:2px 10px">Close</button></h3>
+  <div>
+    <span style="color:var(--ink-dim);font-size:13px">Accent (amber is the settled choice, others are for exploring)</span>
+    <div class="swatches" style="margin-top:8px">
+      <button class="swatch" data-arg="#d9a066" style="background:#d9a066" aria-label="Amber" aria-pressed="true"></button>
+      <button class="swatch" data-arg="#c9a3d0" style="background:#c9a3d0" aria-label="Mauve" aria-pressed="false"></button>
+      <button class="swatch" data-arg="#9bb88f" style="background:#9bb88f" aria-label="Sage" aria-pressed="false"></button>
+      <button class="swatch" data-arg="#8fb4d4" style="background:#8fb4d4" aria-label="Dusty blue" aria-pressed="false"></button>
+      <button class="swatch" data-arg="#e08a74" style="background:#e08a74" aria-label="Clay" aria-pressed="false"></button>
+    </div>
+  </div>
+  <div>
+    <span style="color:var(--ink-dim);font-size:13px">Writing face</span>
+    <div class="seg" style="margin-top:8px" role="group" aria-label="Writing face">
+      <button data-prose="serif" aria-pressed="true">Serif</button>
+      <button data-prose="sans" aria-pressed="false">Sans</button>
+      <button data-prose="mono" aria-pressed="false">Mono</button>
+    </div>
+  </div>
+  <label for="tw-col">Column width <span id="tw-col-v"></span><input type="range" id="tw-col" min="520" max="860" step="10" value="680"></label>
+  <label for="tw-fs">Text size <span id="tw-fs-v"></span><input type="range" id="tw-fs" min="15" max="21" step="1" value="17"></label>
+  <label for="tw-lh">Line height <span id="tw-lh-v"></span><input type="range" id="tw-lh" min="1.4" max="2" step="0.05" value="1.7"></label>
+  <button class="btn-plain" id="twreset">Reset</button>
+  <span class="hint">System fonts only, as the project rules require.</span>
+</aside>
+
+<script src="icons.js"></script>
+<script src="data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

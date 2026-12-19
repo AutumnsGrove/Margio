@@ -215,7 +215,7 @@ canvases; plugins include dataview, Raindrop highlights, quickadd and daily note
 | Models/providers | AI slice: OpenRouter (nova decide) for answers + local Ollama `nomic-embed-text` embeddings; ask-your-notes first (D13) |
 | Irreversible actions in UI | Deleting a note or a version, restore-from-version. Deletes are tombstones (restorable from version history); destructive UI confirms |
 | Limits | request body cap (1 MB notes, 8 MB attachments), batch cap on sync push, deadlines on every network call, cursor page size. Exact table lands with the data layer |
-| Mockups | none yet — needed before the editor slice; layout/theme direction settled (D17) |
+| Mockups | interactive, in `mockups/` (PR #4), reviewed in Q&A rounds 4 and 5; layout/theme direction settled (D17), later features proposed in D22 to D26 |
 | Meridian | everyday section, build stamp vital; actions restart/stop/start/update; snippets in `homelab/docs/margio.md` (PR #21); planning-time issue still to file |
 | Installable app | manifest + icon set + service worker **yes** (offline requires the worker). Icon master: to draw |
 | Post-boot check | `check_docker_health` + `check_http http://localhost:8901/healthz` |
@@ -237,7 +237,7 @@ polish, and the UI exists first as the thinnest thing that can write a note.
 | S3b | Import: test folder first, then AutumnsGarden markdown-only pass; attachments second pass (D11) | not started |
 | S4 | Editor: CM6 live preview + Reading mode, extras (tasks, frontmatter, highlights/callouts, embeds, math, Mermaid), note open/save, writing-first shell, dark estate palette | not started |
 | S5 | Links: wikilinks, file-resolved links, backlinks, tags, embed transclusion, autocomplete | not started |
-| S6 | Search + daily notes (`Journal/YYYY`) + quick capture composer sheet | not started |
+| S6 | Search + daily notes (`Journal/YYYY`) + quick capture composer sheet; round 5 proposes widening capture to note-first with a slip box (D22) | not started |
 | S7 | Graph: d3-force, full + local | not started |
 | S8 | Offline PWA: IndexedDB replica, outbox, sync client (DOM-free TS), conflict/merge UI, blob sync, service worker | not started |
 | S9 | Update handshake + Meridian tile + homelab service doc + post-boot check + Meridian issue | not started |
@@ -266,6 +266,14 @@ scheduled:
    the vault layout changes.
 5. **Attachments second pass + sizes**: the AutumnsGarden attachments pass (after the markdown-only import)
    needs a size/upload plan once the importer has run on the test folder.
+
+6. **Capture shape (D22 to D26, proposed)**: note-first capture and the slip box; what "append to the journal
+   with the specific date" means; whether the slip box nudges daily; margin notes as `^1` or `[^1]`; widget
+   names beyond the first four; where suggestions sit (links panel, chips, graph). The interactive mockups
+   carry each as a question.
+7. **Suggestions need the embedding index** (BUILD S11): decide whether that part ships before "ask your
+   notes", and approve the embedding model, before any slice relies on it.
+8. **The name** (D21): provisional, still open.
 
 ## Non-goals for v1
 

@@ -187,3 +187,64 @@ other corrections hold; the risk bound in `docs/CI.md` and this entry is now the
 installation token narrowed to `contents: read` — with a bot-authored PR explicitly **not** one of them until
 `skipBots` is turned on. Bounds about GitHub's own behavior are worth checking against the condition before
 they are written down.
+
+## D21 — Working name Reverie, provisional; nothing renamed yet
+
+Settled 2026-12-19 (Q&A round 4), explicitly **not final**: she is unhappy with Margio (D1) and said "let's just
+call it reverie for now. It's likely going to change again." Until she settles a name, conversation and new
+mockup copy may say Reverie, but D1 stands, no code, module path, image name, port-reservation text or
+homelab doc is renamed, and the repo keeps `margio` everywhere. When a final name is chosen, a new entry
+supersedes D1 and lists the rename scope. Note for that entry: Reverie is also a name she has considered for
+another grove service, so choosing it here means retiring it there. Her taste, for the next round of names:
+dreamy atmosphere, and the mouthfeel of Obsidian (firm, mineral, three beats), not sleep imagery.
+
+## D22 — Capture is note-first, with a slip box (proposed)
+
+Proposed 2026-12-19 from Q&A round 5; she agreed with the direction ("what if we did that?"), not yet with
+every detail. D16 stands (a composer sheet), but its shape widens: the `+` starts a **note**, not only a line
+in today's journal. Destinations: a new note (with a folder picker, default `Inbox`), a **fleeting** note
+(Inbox, tag `fleeting`, waits in the slip box) or today's journal. "Also log it in today's journal under the
+date" is a toggle, **off by default**. The slip box is a screen that lists fleeting notes with a suggestion for
+each (append to a close note, link a person, make a new permanent note); nothing moves until she taps and
+"let it go" moves to Trash, never deletes. The model is the FLAP loop (capture, process, write) from
+No Boilerplate's Obsidian videos: process daily while the thought is fresh. Everything is still a markdown
+file; the slip box is a view over `Inbox/` and the `fleeting` tag, not a second store. Open: what she meant
+exactly by "append to the journal with the specific date" (read here as the toggle above), and whether the
+slip box nudges daily.
+
+## D23 — Link suggestions: embeddings propose, a small model picks among about ten, she decides (proposed)
+
+Proposed 2026-12-19. Her worry: a decision model "is limited to about 256 options". Answer: the model never
+sees the vault. Three tiers, cheapest first. (1) **Names** match deterministically against the People folder
+(file name plus `aliases`), no model, no guessing. (2) **Meaning**: the S11 embedding index (BUILD S11) gives
+cosine top-k, k about 8 to 10, over the whole vault however large; this alone drives "Suggested links", the
+graph's dashed edges and "Related by meaning" in search. (3) **Choosing**: only when a decision is wanted
+("which of these does this fleeting note belong to?") nova `decide` picks among those ten, so the option
+limit never binds. Offline or without the server, a plain word-overlap match gives weaker suggestions. Every
+suggestion is a tap; accepting one is an ordinary note edit (one new version). This pulls the embedding part of
+S11 earlier than the "ask your notes" part, and needs a `STACK.md` row and her approval of the model before it
+is built (BUILD S11 gates).
+
+## D24 — Margin notes ("vines") are `^1` plus a `^1:` line (proposed)
+
+Proposed 2026-12-19. Inspired by `vines` in her Lattice repo (gutter notes pinned to an anchor: a side column
+on wide screens, inline after the anchor on small ones) and theverge.com. In the file: `^1` after the words,
+and a line `^1: the note` anywhere. A setting turns margin rendering on or off; off, the numbers stay and the
+notes render as a list, so the file never changes and stays readable in any other editor. Math is parsed
+before the marker so `$n^2$` is unaffected. Open: she may prefer the standard footnote form `[^1]` (other
+tools render it); the mockup follows her wording.
+
+## D25 — Widgets are fenced blocks; bookmarks are a markdown file (proposed)
+
+Proposed 2026-12-19. A widget is a fenced block whose first line is the word `widget` and a name, with `key:
+value` lines inside: `tasks`, `recent`, `inbox`, `bookmarks` to start. It is plain text in the file, so
+nothing is lost without the app, and a widget only reads; it never writes. Bookmarks (notes, a heading or
+block, a pasted URL) live in `_margio/bookmarks.md` so they sync and survive like any note (D2, "everything is
+a markdown file"); suggestions to bookmark come from pasted links and often opened notes.
+
+## D26 — Icons are Lucide, bundled (proposed)
+
+Proposed 2026-12-19, at her invitation ("Lucide icons... that's like house icon pack"). It matches the line in
+`STACK.md` ("Lucide components if any are needed, bundled") and the house sheet. The mockups inline Lucide
+1.94.0 (ISC). In the real build each icon is imported as a component and bundled; nothing is fetched at
+runtime. A `STACK.md` row is added in the same commit as this entry.
