@@ -295,3 +295,9 @@ phone storage open). Next topic she chose: the desktop app.
 > "oh also for mac keeping all notes locally- yes. but its an option if that makes sense. its all an option."
 
 → D39.
+
+> "separate worker for sure for sure. i'd also say inbox is the default landing spot, because then we get our slip
+> box view where i can easily move it back and forth later. we need to make sure that view can put things into
+> folders"
+
+→ D38 settled on both points (below); the slip box gets a folder picker.

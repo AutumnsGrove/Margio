@@ -445,7 +445,7 @@ function menuHTML(p) {
     ${it('go', 'history', 'history', 'History')}${it('go', 'links', 'link', 'Links and outline')}
     ${it('fmt', 'bookmark', 'bookmark', bm ? 'Remove bookmark' : 'Bookmark this note')}${it('toast', 'Move to folder (mockup)', 'folder', 'Move to folder')}
     <hr>${it('optm', 'vines', 'sup', 'Margin notes: ' + (S.opt.vines ? 'on' : 'off'))}${it('optm', 'props', 'doc', 'Properties: ' + (S.opt.props ? 'shown' : 'hidden'))}
-    ${it('listen', '', 'play', S.listen ? 'Stop listening' : 'Listen to this note')}${it('toast', 'Markdown file exported (mockup)', 'download', 'Export this note')}<hr>${it('toast', 'Moved to Trash, undo in Trash (mockup)', 'trash', 'Delete note', ' danger')}</div>`;
+    ${it('toast', 'Moved back to the slip box (mockup)', 'inbox', 'Send to slip box')}${it('listen', '', 'play', S.listen ? 'Stop listening' : 'Listen to this note')}${it('toast', 'Markdown file exported (mockup)', 'download', 'Export this note')}<hr>${it('toast', 'Moved to Trash, undo in Trash (mockup)', 'trash', 'Delete note', ' danger')}</div>`;
 }
 
 /* ------------------------------------------------------------ overlays */
@@ -830,8 +830,9 @@ function inboxView(p) {
     const prim = x.kind === 'append' && x.best
       ? abtn('ibx', i + ':append', ic('arrow', 'sm') + ' Add to ' + esc(x.best[0]), 'btn pri sm')
       : abtn('ibx', i + ':make', ic('filenew', 'sm') + ' Make note "' + esc(x.suggestTitle || x.title) + '"' + (x.suggestFolder ? ' in ' + esc(x.suggestFolder) : ''), 'btn pri sm');
-    const sec = x.kind === 'append' ? abtn('ibx', i + ':make', ic('filenew', 'sm') + ' Make its own note', 'btn sm') : '';
-    return `<article class="icard"><header><b>${esc(x.title)}</b><span class="m">${esc(x.age)}</span></header><p class="itext">${esc(text)}</p>${src}${pers}${best}<p class="note">${esc(x.why)}</p><div class="row2">${prim}${sec}${abtn('ibx', i + ':later', 'Later', 'btn sm')}${abtn('ibx', i + ':drop', ic('archive', 'sm') + ' Let it go', 'btn sm')}</div></article>`;
+    const sec = (x.kind === 'append' ? abtn('ibx', i + ':make', ic('filenew', 'sm') + ' Make its own note', 'btn sm') : '') + abtn('ibx', i + ':pick', ic('folder', 'sm') + ' Move to folder', 'btn sm', '', `aria-expanded="${S.movePick === i}"`);
+    const picker = S.movePick === i ? `<div class="fpickl" role="menu" aria-label="Move to folder">${FOLDERS.filter((f) => f !== 'Inbox').map((f) => abtn('ibx', i + ':file:' + f, ic(depth(f) ? 'folder' : 'folder', 'sm') + '<span>' + esc(pathShow(f)) + '</span>', 'fpi', '', `role="menuitem" style="padding-left:${10 + depth(f) * 16}px"`)).join('')}</div>` : '';
+    return `<article class="icard"><header><b>${esc(x.title)}</b><span class="m">${esc(x.age)}</span></header><p class="itext">${esc(text)}</p>${src}${pers}${best}<p class="note">${esc(x.why)}</p><div class="row2">${prim}${sec}${abtn('ibx', i + ':later', 'Later', 'btn sm')}${abtn('ibx', i + ':drop', ic('archive', 'sm') + ' Let it go', 'btn sm')}</div>${picker}</article>`;
   }).join('');
   return {
     top: pageTop('Slip box', p, abtn('capnew', '', ic('plus', 'sm') + (p ? '' : ' Capture'), 'btn sm')),
@@ -841,8 +842,11 @@ function inboxView(p) {
   };
 }
 function runInbox(arg) {
-  const [i, how] = arg.split(':'); const x = S.inbox[+i];
+  const [i, how, dest] = arg.split(':'); const x = S.inbox[+i];
   if (!x) return;
+  if (how === 'pick') { S.movePick = S.movePick === +i ? null : +i; render(); return; }
+  S.movePick = null;
+  if (how === 'file') { S.inbox.splice(+i, 1); S.extra.push([x.title, dest, [], [], x.title, 'now', 4]); toast('Moved "' + x.title + '" to ' + pathShow(dest) + '. Send it back from the note menu.'); render(); return; }
   if (how === 'person') { x.person = null; toast('Linked ' + 'the person into the note'); render(); return; }
   S.inbox.splice(+i, 1);
   if (how === 'append') toast('Added to "' + x.best[0] + '" as a quote. The fleeting note moved to Archive.');

@@ -395,3 +395,11 @@ the cache is, and whether attachments download automatically. Each device choose
 stored per device in settings, not in the vault. The defaults are the fast ones from D37 on the phone and
 everything on the Mac. Rule for the real app: a new storage or sync behaviour ships with its setting, and the
 sync engine never assumes a device holds a given note.
+
+## D40 — Capture door: its own Worker, lands in Inbox, slip box files into folders (settled)
+
+Settled 2026-12-19 (Q&A round 5j). Resolves the two open points in D38. The Margio Worker is separate from
+Harbor's, with its own queue and tokens. Shortcut text lands in `Inbox/` as a fleeting note by default, so it
+shows in the slip box. The slip box can move a note into any folder from its card (Move to folder), and a note
+can be sent back to the slip box from its menu, so filing is reversible both ways. Moves go through the normal
+single write path.
