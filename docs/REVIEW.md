@@ -1,6 +1,6 @@
 # Plan review: what is left out
 
-Reviewed 2026-12-19 against `PLAN.md`, `docs/BUILD.md`, `docs/DECISIONS.md` (D1 to D20), `docs/qa-log.md`,
+Reviewed 2026-12-19 against `PLAN.md`, `docs/BUILD.md`, `docs/DECISIONS.md` (D1 to D20 at the time; the log now runs to D26), `docs/qa-log.md`,
 `CLAUDE.md` and the stage-0 code. This is a list of questions for Autumn, not decisions. Nothing here changes
 a settled call; anything she accepts becomes a new numbered entry in `docs/DECISIONS.md` and an edit to the
 slice it lands in. The IDs (G1 to G22) are the same ones shown as "review flags" in the mockups
@@ -47,7 +47,7 @@ Severity: **A** changes the architecture or the "never lose a word" promise, dec
 
 ## Doc inconsistencies found (not fixed here, per CLAUDE.md "fix the doc that is wrong")
 
-- `PLAN.md` line 13, `docs/BUILD.md` lines 5 and 310 still say D1 to D17; the log now runs to D20.
+- `PLAN.md` line 13, `docs/BUILD.md` lines 5 and 310 still say D1 to D17; the log now runs to D26 (D21 to D26 came after this review).
 - `PLAN.md` S0 row says `pi-review.json` and CI workflows are "to come"; the pi-review workflow landed
   (`de30fc1`).
 - `PLAN.md` line 129 ("never note content into the HTTP cache") and `docs/BUILD.md` §4 (blobs cached for a
@@ -59,5 +59,5 @@ Severity: **A** changes the architecture or the "never lose a word" promise, dec
 
 ## Next step
 
-Walk the mockups with her, record her answers in `docs/qa-log.md` as round 4, then append decisions for the
+Walk the mockups with her, record her answers in `docs/qa-log.md` as round 5 (round 4 is the name), then append decisions for the
 A items before X1 starts: G11 and G5 change the sync contract, and G12 changes what the server returns.
