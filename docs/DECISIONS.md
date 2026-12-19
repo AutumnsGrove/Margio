@@ -437,3 +437,21 @@ the edit is an ordinary note change through the single write path. Either way sh
 playback does not pause. Undo of a Glimmer highlight deletes it in Glimmer, which then pushes again. A highlight
 the push could not deliver is kept in Glimmer and retried, so nothing is lost. Needs Glimmer to push on change,
 which is a request to that repo.
+
+## D44 — Phone cache default, gzip, and a batch bodies endpoint (settled, numbers to be measured)
+
+Settled 2026-12-19 (Q&A round 5n). Closes the open cache cap in D37, with the real numbers still to be measured.
+- **Phone default is medium:** the whole title and path index, today's note, recents, bookmarks, pinned notes, and
+  the bodies of a rolling history of her last 200 opened notes, or a total size cap if that is reached first
+  (long "auto journals" of a couple of thousand words are bigger than a typical note), least recently used
+  evicted. Attachments are never bulk-downloaded. Still a setting per device (D39).
+- **The cache is disposable and the outbox is precious:** unsent edits, and today's note, are never evicted. The
+  app asks the browser to keep its storage and shows the result in settings (review gap G4).
+- **Compression:** gzip, from Go's standard library, on API responses and the precompressed shell. Brotli needs
+  a dependency and a `STACK.md` row, so it waits for a measurement that justifies it. Images are never
+  recompressed; any size savings come from serving smaller derivatives later. Tailscale already encrypts the link.
+- **A batch bodies endpoint is in the plan now:** `POST /api/contents/batch`, up to 100 hashes, an 8 MiB response
+  cap, `missing` for anything left out. She wants a good transit path in place before images and more apps make
+  it matter, even if first measurements show a small win today.
+- **To measure before locking the cap:** total bytes of the `.md` files only, the largest note, bytes for 200
+  typical opens, and first-sync time with and without the batch. Only numbers go in the repo, never note content.

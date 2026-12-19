@@ -212,6 +212,7 @@ vault-relative with `/` separators, each segment URL-escaped.
 | `GET /api/graph` | identity | `{nodes:[{path, title, folder, tags}], edges:[{source, target, kind}]}` — resolved links only. |
 | `GET /api/versions/{path}` | identity | `{versions:[{id, hash, size, ts, device, kind, parent_hash}]}`, newest first. |
 | `GET /api/contents/{hash}` | identity | Raw bytes of any stored note version (`text/markdown; charset=utf-8`) — the merge base/head/incoming. |
+| `POST /api/contents/batch` | identity + Origin | `{hashes:[...]}` (at most 100) → `{contents:[{hash, content}], missing:[hash]}`. Many note bodies in one gzipped response, for first sync and the phone's catch-up (proposed, D44). A malformed hash is `invalid`; the response is capped at 8 MiB and a request that would exceed it returns what fits, with the rest in `missing`. Read-only. |
 | `GET /api/blobs/{hash}` | identity | Raw attachment bytes with `blobs.media_type`; immutable by hash (`Cache-Control: private, max-age=31536000, immutable`). |
 | `GET /api/sync/since?seq=N&limit=` | identity | `{head_seq, ops:[{seq, ts, device, path, from_path?, kind, head_hash, deleted}], more}`; `410 resync_required` if `N` is below the retained floor. `limit` default 200, max 1000. |
 | `GET /api/sync/snapshot` | identity | `{head_seq, files:[{path, kind, head_hash, size, deleted, updated_at}]}` — full live state for bootstrap/resync. |
@@ -274,6 +275,11 @@ nicety and must not change the sync contract.
   keep mine (push with `base_hash` = current head), keep theirs (drop the op and take the head), or merge
   (`merge3` against the base, then push with `base_hash` = current head). A `deleted` conflict says "deleted
   on another device" and offers keep as a new note or discard — never a silent resurrection.
+- **Replica size is per device (D39, D44)**: the desktop keeps every note body. The phone's default is medium:
+  the whole title and path index, today, recents, bookmarks and pinned notes, plus a rolling history of the last
+  200 opened notes or a size cap, whichever is reached first, with least recently used evicted. Unsent outbox
+  entries and today's note are never evicted. Bodies are fetched with `POST /api/contents/batch`. The notes below
+  describe the full replica the desktop keeps.
 - **Full replica**: a fresh device (or one answering `410 resync_required`) fetches `/api/sync/snapshot`,
   then prefetches note contents and referenced blobs in the background so every note reads offline. The
   first full sync of the real vault (~2,110 notes) is the acceptance case for this.
@@ -289,6 +295,7 @@ nicety and must not change the sync contract.
 | Attachment blob | ≤ 8 MiB; media types `image/png`, `image/jpeg`, `image/webp`, `image/gif` only (v1) |
 | JSON request body | ≤ 4 MiB generally; `POST /api/sync/push` ≤ 16 MiB |
 | Push batch | ≤ 200 ops; one batch in flight per device |
+| Batch bodies | ≤ 100 hashes per request; response ≤ 8 MiB (proposed, D44) |
 | Pull page | default 200 ops, max 1000; snapshot response ≤ 8 MiB (the real 2,110-note snapshot is ~0.5 MiB) |
 | Ingest | title ≤ 200 chars, body ≤ 1 MiB, path ≤ 512 bytes; slug `[a-z0-9-]+`, ≤ 80 chars |
 | Vault path | ≤ 512 bytes; segments no `.`/`..`/`\`/NUL; no leading or trailing `/`; notes end `.md` |

@@ -328,3 +328,14 @@ She asked to settle where a highlight made while listening goes. Answers (all re
 - Feedback is a tiny toast with Undo; playback never pauses.
 
 → D43.
+
+## Round 5n — 2026-12-19 — phone cache and the transit path
+
+> "we can use gzip. i think the phone keeps maybe a medium amount of stuff by default. things like note text
+> obviously. titles. today, recents, bookmarks, and a rolling history of maybe the past 200 notes ive opened. its
+> either 200 or a cap of a certain size amount because some of my journals are 'auto journals' ... a couple thousand
+> words ... i bet most of that size is coming from attachments. not text. ... we should add batch bodies endpoint
+> to the plan. even if the measurements show it wont help a lot right NOW i might scale this and add image
+> support later ... having a great transit endpoint makes things better when its needed."
+
+→ D44.
