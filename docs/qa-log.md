@@ -188,3 +188,10 @@ the specifics, only to the direction), mockups and plan docs updated. The name s
 Read: the + button also opens the palette (read here as a hold; tap still captures). Pinned and Recent sit at
 the top; holding a command pins it. AI tasks (compose, summarize, turn into tasks) are commands. Rule: every
 new function in the app registers a command. → D27 updated by D28.
+
+## Round 5d — 2026-12-19 — settings navigation
+
+> "i dont like the settings menu. i'd rather it be nested menus with a bac button than a weird pill thing at the top"
+
+→ Settings is now a grouped list of sections; each opens its own page with a back button, on phone and desktop.
+No decision needed (layout only); noted here so the pill row is not brought back.

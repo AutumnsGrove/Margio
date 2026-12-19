@@ -203,7 +203,7 @@ const SCREENS = [
     what: 'Deleted notes are tombstones, so this list is also the undo. Restore is the only action. There is no Delete forever because nothing may lose a word.',
     ask: ['Is a permanent delete ever wanted? (It would break the never lose a word rule, so it needs a decision.)'] },
   { id: 'prefs', group: 'Trust', label: 'Settings',
-    what: 'A big settings panel in sections: Sync, This device, Capture, Editor, Margin notes, Suggestions, Contacts, Widgets, Bookmarks, Daily notes, Appearance, Local copy and Your data. Change the sync state in the toolbar above to see the status card react. Flags show which rows are new ideas.',
+    what: 'A big settings panel as nested menus with a back button: a list of grouped sections, each opening its own page (Sync, This device, Capture, Editor, Margin notes, Suggestions, Contacts, Widgets, Bookmarks, Daily notes, Appearance, Local copy and Your data). Change the sync state in the toolbar above to see the status card react. Flags show which rows are new ideas.',
     ask: ['Which of these settings do you really want? Fewer is better.', 'Local copy on this Mac is a future item (D15). Keep it visible but off?'] },
   { id: 'firstsync', group: 'Trust', label: 'First sync',
     what: 'A fresh device pulls the whole vault. You can start writing before it finishes. Notes arrive first; attachments load as you open them, because the old vault is 2.6 GB.',

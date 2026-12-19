@@ -665,3 +665,16 @@ button.fpick:hover { background: var(--hover); }
 .palrow > svg:not(:first-child) + .hint { margin-left: 8px; }
 .sect.pg svg { display: inline; vertical-align: -3px; }
 .sect.pg { justify-content: flex-start; align-items: center; gap: 6px; }
+
+.slist { background: var(--raised); border: 1px solid var(--rule); border-radius: 14px; overflow: hidden; }
+.srowl { display: flex; align-items: center; gap: 14px; width: 100%; text-align: left; padding: 12px 14px; min-height: 56px; }
+.srowl + .srowl { border-top: 1px solid var(--rule); }
+.srowl:hover { background: var(--hover); }
+.srowl .sl { flex: 1; min-width: 0; }
+.srowl .sl span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.srowl > svg:last-child { color: var(--ink-faint); }
+.si { width: 34px; height: 34px; border-radius: 9px; background: var(--accent-soft); color: var(--accent); display: grid; place-items: center; flex: none; }
+.backbtn { display: inline-flex; align-items: center; gap: 2px; color: var(--accent); padding: 0 10px 0 2px; min-height: 40px; border-radius: 10px; }
+.backbtn:hover { background: var(--hover); }
+.backbtn .bk { font-size: 15px; }
+.setpage { margin: 0 auto; max-width: 640px; }

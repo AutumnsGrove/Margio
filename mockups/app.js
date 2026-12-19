@@ -60,7 +60,7 @@ const S = {
   bookmarks: BOOKMARKS0.slice(),
   smartGone: {},
   inbox: INBOX.slice(),
-  setSec: 'sync',
+  setSec: null,
   vineOpen: { 1: true },
   pins: ['new', 'capture-today'],
   recents: ['inbox', 'graph', 'sync'],
@@ -906,8 +906,14 @@ function prefsView(p) {
   } else {
     c = `<div class="card"><h3>Your data</h3><div class="row2">${abtn('toast', 'Zip made from this device (mockup)', ic('download', 'sm') + ' Export all notes', 'btn')}${flag('G8', 'Works even if the server is down')}${abtn('go', 'trash', ic('trash', 'sm') + ` Trash (${S.trash.length})`, 'btn')}${abtn('go', 'firstsync', 'See first sync', 'btn')}</div><p class="note">The vault is plain markdown on the server. This export is a second copy from what is on this device.</p></div><p class="note">Margio v0.1.0 · build 46c7171 · API v1</p>`;
   }
-  const nav = `<nav class="setnav" aria-label="Settings sections">${SECS.map(([id, l, ico]) => abtn('setsec', id, ic(ico, 'sm') + `<span>${l}</span>`, '', '', `aria-current="${sec === id}"`)).join('')}</nav>`;
-  return { top: pageTop('Settings', p), body: `<div class="setwrap">${nav}<div class="page setpage">${c}</div></div>` };
+  if (!sec) {
+    const sum = { sync: st.t, device: "Autumn's iPhone, storage kept", capture: S.opt.defDest === 'note' ? 'Starts a new note' : S.opt.defDest === 'fleeting' ? 'Starts a fleeting note' : 'Starts a journal line', editor: 'Format bar ' + (S.opt.editorBar ? 'on' : 'off'), vines: S.opt.vines ? 'On' : 'Off', suggest: S.opt.suggest ? 'On' : 'Off', contacts: PEOPLE.length + ' people', widgets: S.opt.widgets ? 'On' : 'Off', bookmarks: S.bookmarks.length + ' saved', daily: 'Journal/YYYY, day starts 4 am', look: 'Estate, dark, amber', local: 'Not built yet', data: 'Export, trash, first sync' };
+    const G = [['Sync', ['sync', 'device']], ['Writing', ['capture', 'editor', 'vines']], ['Smart help', ['suggest', 'contacts', 'widgets', 'bookmarks']], ['Notes', ['daily']], ['App', ['look', 'local', 'data']]];
+    const row = (id) => { const [, l, ico] = SECS.find((x) => x[0] === id); return abtn('setsec', id, `<span class="si">${ic(ico, 'sm')}</span><span class="sl"><b>${l}</b><span>${esc(sum[id])}</span></span>${ic('chevR', 'sm')}`, 'srowl'); };
+    return { top: pageTop('Settings', p), body: `<div class="page setpage">${G.map(([g, ids]) => `<div><div class="sect" style="padding-left:4px">${g}</div><div class="slist">${ids.map(row).join('')}</div></div>`).join('')}<p class="note">Margio v0.1.0 · build 46c7171 · API v1</p></div>` };
+  }
+  const title = SECS.find((x) => x[0] === sec)[1];
+  return { top: `${abtn('setback', '', ic('chevL') + '<span class="bk">Settings</span>', 'backbtn', 'Back to settings')}<div class="ttl">${esc(title)}</div><span class="grow"></span>${chip(p)}`, body: `<div class="page setpage">${c}</div>` };
 }
 
 function firstSyncView(p) {
@@ -1072,6 +1078,7 @@ function go(id) {
     S.swi = 0;
     S.focusNext = false;
   } else {
+    if (id === 'prefs' && S.screen !== 'prefs') S.setSec = null;
     S.sheet = null; S.screen = id; S.restoreAsk = false;
     if (id === 'links') S.panelTab = S.panelTab === 'outline' ? 'outline' : 'links';
   }
@@ -1180,6 +1187,7 @@ const ACT = {
   vine: (a) => { S.vineOpen[a] = !S.vineOpen[a]; render(); },
   ibx: (a) => runInbox(a),
   setsec: (a) => { S.setSec = a; render(); },
+  setback: () => { S.setSec = null; render(); },
   opt: (a) => { S.opt[a] = !S.opt[a]; if (a === 'capLog') S.capLog = S.opt.capLog; render(); },
   optm: (a) => { S.opt[a] = !S.opt[a]; S.menu = false; render(); },
   optv: (a) => { const [k, v] = a.split(':'); S.opt[k] = v; render(); },
