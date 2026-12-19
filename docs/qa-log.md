@@ -319,3 +319,12 @@ She asked for the shared export shape to be drafted, with questions. Answers (al
 
 Answers: the new day starts at midnight (3 am and 4 am are choices in settings); one home time zone for every
 device; stored in the vault. → D42.
+
+## Round 5m — 2026-12-19 — highlights made while listening
+
+She asked to settle where a highlight made while listening goes. Answers (all recommended options):
+- Glimmer owns the highlight and pushes the updated export to the notebook straight away.
+- Highlighting in one of her own notes wraps the sentence in `==highlight==` in the note itself.
+- Feedback is a tiny toast with Undo; playback never pauses.
+
+→ D43.

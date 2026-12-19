@@ -866,12 +866,14 @@ function moreView(p) {
 }
 /* ---- literature and the Glimmer player */
 function player() {
-  const s = S.lit.find((x) => x.id === S.litOpen) || S.lit[0];
+  const own = S.screen !== 'literature';
+  const pi = S.doc.findIndex((r) => kind(r) === 'p' && /\. /.test(r));
+  const s = own ? { title: DOC_TITLE, text: (S.doc[pi] || '').replace(/\[\[([^\]|]*)\|?([^\]]*)\]\]/g, (m, x, y) => y || x).replace(/[*=_^\[\]]/g, '').split('. ')[0] + '.' } : (S.lit.find((x) => x.id === S.litOpen) || S.lit[0]);
   const words = s.text.split(' ');
   const at = Math.min(words.length - 1, 4);
   const sent = words.map((w, i) => (i === at ? `<mark class="gw">${esc(w)}</mark>` : esc(w))).join(' ');
   return `<div class="gplayer" role="region" aria-label="Listening, Glimmer player">
-    <div class="gp-top">${abtn('playpause', '', ic(S.playing ? 'pause' : 'play', 'sm'), 'ibtn', S.playing ? 'Pause' : 'Play')}<span class="gp-t"><b>${esc(s.title)}</b><span>Glimmer · voice Heart · 1.0x</span></span><span class="gp-tm">0:12 / 3:40</span>${abtn('listen', '', ic('x', 'sm'), 'ibtn', 'Close player')}</div>
+    <div class="gp-top">${abtn('playpause', '', ic(S.playing ? 'pause' : 'play', 'sm'), 'ibtn', S.playing ? 'Pause' : 'Play')}<span class="gp-t"><b>${esc(s.title)}</b><span>Glimmer · voice Heart · 1.0x</span></span><span class="gp-tm">0:12 / 3:40</span>${abtn('hl', '', ic('mark', 'sm'), 'ibtn', 'Highlight this sentence')}${abtn('listen', '', ic('x', 'sm'), 'ibtn', 'Close player')}</div>
     <div class="gp-bar"><i style="width:6%"></i></div><p class="gp-line">${sent}</p></div>`;
 }
 function literatureView(p) {
@@ -1104,13 +1106,14 @@ function applyTweaks() {
 }
 
 /* ------------------------------------------------------------ actions */
-function toast(msg) {
+function toast(msg, undoAct) {
   $$('.app').forEach((a) => {
     $$('.toast', a).forEach((t) => t.remove());
     const t = document.createElement('div');
     t.className = 'toast'; t.setAttribute('role', 'status'); t.textContent = msg;
+    if (undoAct) { const u = document.createElement('button'); u.className = 'tundo'; u.dataset.act = undoAct; u.textContent = 'Undo'; t.appendChild(u); }
     a.appendChild(t);
-    setTimeout(() => t.remove(), 2200);
+    setTimeout(() => t.remove(), undoAct ? 6000 : 2200);
   });
 }
 
@@ -1230,6 +1233,28 @@ const ACT = {
   sugglink: (a) => { linkSuggested(a); render(); },
   vine: (a) => { S.vineOpen[a] = !S.vineOpen[a]; render(); },
   ibx: (a) => runInbox(a),
+  hl: () => {
+    if (S.screen === 'literature') {
+      const s = S.lit.find((x) => x.id === S.litOpen); if (!s) return;
+      const q = { q: s.text.split('. ')[0] + '.', note: '', col: 'amber', sent: S.opt.litTo === 'slip', fromListen: true };
+      s.quotes.push(q);
+      if (q.sent) S.inbox.push({ title: q.q.slice(0, 40), age: 'now', lit: s.src, kind: 'new', why: 'A highlight you made while listening.' });
+      S.lastHl = { lit: s.id, q };
+      render(); toast('Saved to Literature' + (q.sent ? ' and the slip box' : ''), 'undohl'); return;
+    }
+    const i = S.doc.findIndex((r) => kind(r) === 'p' && /\. /.test(r)); if (i < 0) return;
+    const before = S.doc[i]; const sentence = before.split('. ')[0] + '.';
+    if (before.includes('==' + sentence)) { render(); toast('Already highlighted'); return; }
+    S.doc[i] = before.replace(sentence, '==' + sentence + '==');
+    S.lastHl = { doc: i, before };
+    render(); toast('Highlighted in the note', 'undohl');
+  },
+  undohl: () => {
+    const h = S.lastHl; if (!h) return;
+    if (h.doc !== undefined) S.doc[h.doc] = h.before;
+    else { const s = S.lit.find((x) => x.id === h.lit); s.quotes = s.quotes.filter((x) => x !== h.q); S.inbox = S.inbox.filter((x) => !(x.lit && x.title === h.q.q.slice(0, 40))); }
+    S.lastHl = null; render(); toast('Undone');
+  },
   listen: () => { S.listen = !S.listen; S.playing = S.listen; S.menu = false; render(); },
   playpause: () => { S.playing = !S.playing; render(); },
   litopen: (a) => { S.litOpen = a || null; render(); },

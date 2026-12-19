@@ -424,3 +424,16 @@ daylight saving follows the zone automatically. The setting lives in `_margio/se
 syncs and survives a restore. The server computes "today" from this zone, never from the device or the wall clock
 in tests (the clock is injected). Edge cases to test: the spring and autumn clock changes, a note created at
 11:59 pm that syncs after midnight, and a zone change on a day that already has a note.
+
+## D43 — Highlights made while listening (settled)
+
+Settled 2026-12-19 (Q&A round 5m). Closes the open point in D29. Reading a Glimmer book or a saved article: the
+highlight is made in Glimmer's player, Glimmer stores it (it stays the one owner, so there is no two-way sync and
+no second store, per its D38) and pushes the updated export to the notebook straight away. The quote then appears
+in the source's Literature note, in the app's marked highlights section (D41), and goes to the slip box or stays
+only logged according to the Reading setting (D29). Listening to one of her own notes: the sentence is wrapped in
+`==...==` in the note itself, which is plain markdown any editor reads; her words are wrapped, never changed, and
+the edit is an ordinary note change through the single write path. Either way she sees a short toast with Undo and
+playback does not pause. Undo of a Glimmer highlight deletes it in Glimmer, which then pushes again. A highlight
+the push could not deliver is kept in Glimmer and retried, so nothing is lost. Needs Glimmer to push on change,
+which is a request to that repo.
