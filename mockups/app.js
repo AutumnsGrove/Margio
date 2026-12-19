@@ -62,6 +62,9 @@ const S = {
   inbox: INBOX.slice(),
   setSec: 'sync',
   vineOpen: { 1: true },
+  pins: ['new', 'capture-today'],
+  recents: ['inbox', 'graph', 'sync'],
+  palMenu: null,
   gSugg: false,
   gOrph: false,
   opt: { vines: true, editorBar: true, suggest: true, contacts: true, bookmarkHints: true, embeddings: true, widgets: true, readFirst: false, props: true, capLog: false, defDest: 'note', folderMode: 'inbox' },
@@ -294,7 +297,7 @@ function rail() {
     <button class="rbtn" data-act="go" data-arg="daily" aria-label="Today" aria-current="${cur(['daily'])}">${ic('daily')}</button>
     <button class="rbtn" data-act="go" data-arg="inbox" aria-label="Slip box, ${n} waiting" aria-current="${cur(['inbox'])}">${ic('inbox')}${n ? `<span class="badge">${n}</span>` : ''}</button>
     <button class="rbtn" data-act="go" data-arg="graph" aria-label="Graph" aria-current="${cur(['graph'])}">${ic('graph')}</button>
-    <button class="rbtn cap" data-act="capnew" aria-label="New note">${ic('plus')}</button>
+    <button class="rbtn cap" data-act="capnew" aria-label="New note. Hold for commands." title="Tap to capture, hold for commands">${ic('plus')}</button>
     <span class="spacer"></span>
     <button class="rbtn" data-act="go" data-arg="prefs" aria-label="Settings" aria-current="${cur(['prefs', 'trash', 'firstsync', 'conflict'])}">${ic('prefs')}<span class="dot ${syncDot()}"></span></button>
   </nav>`;
@@ -305,7 +308,7 @@ function tabbar() {
   return `<nav class="tabbar" aria-label="Main">
     ${t('notes', 'notes', 'Notes', ['notes'])}
     ${t('search', 'search', 'Search', ['search'])}
-    <button class="tb cap" data-act="capnew" aria-label="New note"><span class="circ">${ic('plus')}</span></button>
+    <button class="tb cap" data-act="capnew" aria-label="New note. Hold for commands." title="Tap to capture, hold for commands"><span class="circ">${ic('plus')}</span></button>
     ${t('daily', 'daily', 'Today', ['daily', 'inbox'])}
     ${t('graph', 'graph', 'Graph', ['graph'])}
   </nav>`;
@@ -586,13 +589,16 @@ const CMDS = [
   ['Go to', 'daily', 'today', "Today's note", 'D'], ['Go to', 'graph', 'graph', 'Graph', 'G'], ['Go to', 'search', 'search', 'Search', ''], ['Go to', 'trash', 'trash', 'Trash', ''],
   ['View', 'book', 'reading', 'Toggle Reading mode', 'E'], ['View', 'sup', 'vines', 'Toggle margin notes', ''], ['View', 'sparkles', 'sugg', 'Graph: show suggested links', ''],
   ['Sync', 'sync', 'sync', 'Sync now', ''], ['Sync', 'alert', 'conflict', 'Review a conflict', ''],
-  ['Settings', 'prefs', 'prefs', 'Open settings', ''], ['Settings', 'users', 'contacts', 'Edit contacts', ''], ['Later', 'brain', 'ask', 'Ask your notes (planned, S11)', ''],
+  ['Settings', 'prefs', 'prefs', 'Open settings', ''], ['Settings', 'users', 'contacts', 'Edit contacts', ''], ['AI, planned', 'sparkles', 'ai-compose', 'Compose with AI: draft from this note', ''], ['AI, planned', 'sparkles', 'ai-tasks', 'Turn the selection into tasks', ''], ['AI, planned', 'sparkles', 'ai-sum', 'Summarize this note', ''], ['AI, planned', 'sparkles', 'ai-fleet', 'Draft a note from my fleeting notes', ''], ['AI, planned', 'brain', 'ask', 'Ask your notes', ''],
 ];
 const isPal = () => S.swq.startsWith('>');
 function swItems() {
   if (isPal()) {
     const q = S.swq.slice(1).trim().toLowerCase();
-    return CMDS.filter((c) => !q || c[3].toLowerCase().includes(q) || c[0].toLowerCase().includes(q)).map(([group, icon, id, title, hint]) => ({ type: 'cmd', group, icon, id, title, hint }));
+    const mk = ([group, icon, id, title, hint], g) => ({ type: 'cmd', group: g || group, icon, id, title, hint });
+    const byId = (id) => CMDS.find((c) => c[2] === id);
+    const top = q ? [] : S.pins.map((id) => mk(byId(id), 'Pinned')).concat(S.recents.filter((id) => !S.pins.includes(id)).slice(0, 3).map((id) => mk(byId(id), 'Recent')));
+    return top.concat(CMDS.filter((c) => !q || c[3].toLowerCase().includes(q) || c[0].toLowerCase().includes(q)).map((c) => mk(c)));
   }
   const q = S.swq.trim().toLowerCase();
   const cmds = CMDS.filter((c) => ['new', 'today', 'reading', 'graph', 'capture-today', 'inbox', 'bookmark', 'sync'].includes(c[2])).map(([group, icon, id, title, hint]) => ({ type: 'cmd', icon, id, title, hint }));
@@ -600,22 +606,27 @@ function swItems() {
   const notes = NOTES.slice().sort((a, b) => (q ? (b[0].toLowerCase().includes(q) - a[0].toLowerCase().includes(q)) : 0) || ageMin(a[5]) - ageMin(b[5])).filter((n) => !q || n[0].toLowerCase().includes(q) || sub(n[0])).map((n) => ({ type: 'note', title: n[0], path: n[1], hint: n[5] }));
   return (q ? notes.slice(0, 7).concat(cmds.filter((c) => c.title.toLowerCase().includes(q))) : notes.slice(0, 5).concat(cmds));
 }
+function swRefresh() { $$('[data-slot="sw"]').forEach((e) => { e.innerHTML = swHTML(); }); }
 function swHTML() {
   const items = swItems();
   S.swi = Math.min(S.swi, Math.max(items.length - 1, 0));
   let last = null;
-  return items.map((it, i) => {
-    const head = isPal() && it.group !== last ? `<div class="sect pg">${esc(it.group)}</div>` : '';
+  const hint = isPal() && !S.swq.slice(1).trim() ? '<p class="note palhint">Hold a command, or right click it, to pin it.</p>' : '';
+  return hint + items.map((it, i) => {
+    const head = isPal() && it.group !== last ? `<div class="sect pg">${it.group === 'Pinned' ? ic('pin', 'sm') + ' ' : it.group === 'Recent' ? ic('clock', 'sm') + ' ' : ''}${esc(it.group)}</div>` : '';
     last = it.group;
-    return head + `<button class="palrow" role="option" aria-selected="${i === S.swi}" data-act="swrun" data-arg="${i}">${ic(it.icon || (it.type === 'note' ? 'doc' : 'command'), 'sm')}<span>${esc(it.title)}</span>${it.path ? `<span class="pp">${esc(it.path)}</span>` : ''}<span class="hint">${esc(it.hint || '')}</span></button>`;
+    const pinned = it.type === 'cmd' && S.pins.includes(it.id);
+    const ai = it.group && it.group.startsWith('AI');
+    const menu = it.type === 'cmd' && S.palMenu === it.group + ':' + it.id ? `<div class="palact">${abtn('pin', it.id, ic('pin', 'sm') + (pinned ? ' Unpin' : ' Pin to the top'), 'btn sm')}${abtn('swrun', i, 'Run', 'btn sm')}${abtn('palclose', '', ic('x', 'sm'), 'ibtn sm', 'Close')}</div>` : '';
+    return head + `<button class="palrow${ai ? ' ai' : ''}" role="option" aria-selected="${i === S.swi}" data-act="swrun" data-arg="${i}"${it.type === 'cmd' ? ` data-cmd="${esc(it.group + ':' + it.id)}"` : ''}>${ic(it.icon || (it.type === 'note' ? 'doc' : 'command'), 'sm')}<span>${esc(it.title)}</span>${it.path ? `<span class="pp">${esc(it.path)}</span>` : ''}${pinned && it.group !== 'Pinned' ? ic('pin', 'sm') : ''}<span class="hint">${esc(it.hint || '')}</span></button>` + menu;
   }).join('') || '<p class="note" style="padding:14px">No match. Press Enter to create a note with this name.</p>';
 }
 function ovSwitcher(p) {
   const pal = isPal();
   return `<div class="scrim" data-act="close"></div><section class="modal pal${pal ? ' cmdp' : ''}" aria-label="${pal ? 'Command palette' : 'Quick switcher'}">
-    <div class="palin">${ic('command')}<input data-in="sw" aria-label="Jump to a note or run a command" placeholder="${pal ? 'Run a command' : 'Jump to a note, or type > for commands'}" value="${esc(S.swq)}" autocomplete="off">${pal ? '<span class="cmdtag">Commands</span>' : ''}${p ? abtn('close', '', 'Cancel', 'btn sm') : '<kbd>Esc</kbd>'}</div>
+    <div class="palin">${ic('command')}<input data-in="sw" aria-label="Jump to a note or run a command" placeholder="${pal ? 'Run a command' : 'Jump to a note, or type > for commands'}" value="${esc(S.swq)}" autocomplete="off">${p ? abtn('close', '', 'Cancel', 'btn sm') : '<kbd>Esc</kbd>'}</div>
     <div class="palres" data-slot="sw" role="listbox">${swHTML()}</div>
-    ${p ? '<div class="grab bot"></div>' : `<div class="palfoot"><span><kbd>↑</kbd><kbd>↓</kbd> move</span><span><kbd>Enter</kbd> run</span><span>${pal ? 'Delete the > to search notes' : 'Type > for commands'}</span></div>`}</section>`;
+    ${p ? '<div class="grab bot"></div>' : `<div class="palfoot"><span><kbd>↑</kbd><kbd>↓</kbd> move</span><span><kbd>Enter</kbd> run</span><span>${pal ? 'Hold a command to pin it. Delete the > to search notes' : 'Type > for commands'}</span></div>`}</section>`;
 }
 
 /* ------------------------------------------------------------ pages */
@@ -1100,7 +1111,8 @@ function swRun(i) {
     contacts: () => { S.setSec = 'contacts'; S.screen = 'prefs'; go2(); }, ask: () => { go2(); toast('Not built yet. Planned with the AI slice.'); },
     sync: () => { go2(); toast('Sync started (mockup)'); },
   };
-  (m[it.id] || (() => { go2(); }))();
+  S.recents = [it.id].concat(S.recents.filter((x) => x !== it.id)).slice(0, 6);
+  (m[it.id] || (() => { go2(); toast(it.group && it.group.startsWith('AI') ? 'Not built yet. Planned with the AI slice (S11).' : 'Done (mockup)'); }))();
 }
 
 function sendCapture() {
@@ -1146,6 +1158,8 @@ const ACT = {
   newnote: () => { S.capDest = 'note'; S.capFolder = topOf(NOTE_BY_TITLE[CUR][1]); S.screen = 'editor'; S.sheet = 'capture'; go2(); const t = $('[data-in="cap"]'); if (t) t.focus(); },
   newin: (a) => { S.capDest = 'note'; S.capFolder = a; S.screen = 'editor'; S.sheet = 'capture'; go2(); },
   palette: () => { go('palette'); },
+  pin: (a) => { S.pins = S.pins.includes(a) ? S.pins.filter((x) => x !== a) : S.pins.concat(a); S.palMenu = null; swRefresh(); toast(S.pins.includes(a) ? 'Pinned' : 'Unpinned'); },
+  palclose: () => { S.palMenu = null; swRefresh(); },
   capnew: () => { S.capDest = S.opt.defDest; S.capFolder = S.opt.folderMode === 'current' ? NOTE_BY_TITLE[CUR][1] : 'Inbox'; S.folderMenu = false; go('capture'); },
   captoday: () => { S.capDest = 'today'; go('capture'); },
   capdest: (a) => { S.capDest = a; S.folderMenu = false; render(); const t = $('[data-in="cap"]'); if (t) t.focus(); },
@@ -1181,7 +1195,7 @@ const ACT = {
   qfolder: (a) => { S.qFolder = S.qFolder === a ? null : a; updateResults(); },
   qtag: (a) => { S.qTag = S.qTag === a ? null : a; updateResults(); },
   qclear: () => { S.query = ''; S.qFolder = null; S.qTag = null; $$('[data-in="q"]').forEach((i) => { i.value = ''; }); updateResults(); },
-  swrun: (a) => swRun(+a),
+  swrun: (a) => { if (S.suppress) { S.suppress = false; return; } swRun(+a); },
   capsend: () => sendCapture(),
   gsel: (a) => { S.gSel = a || null; render(); },
   gfold: (a) => { S.gHidden[a] = !S.gHidden[a]; render(); },
@@ -1235,6 +1249,27 @@ document.addEventListener('mousedown', (e) => {
   activate(i, dev);
 });
 
+let holdT = null;
+function startHold(e) {
+  S.suppress = false;
+  const row = e.target.closest && e.target.closest('.palrow[data-cmd]');
+  const plus = e.target.closest && e.target.closest('[data-act="capnew"]');
+  if (!row && !plus) return;
+  clearTimeout(holdT);
+  holdT = setTimeout(() => {
+    S.suppress = true;
+    if (row) { S.palMenu = row.dataset.cmd; swRefresh(); } else { go('palette'); }
+  }, 450);
+}
+document.addEventListener('pointerdown', startHold);
+['pointerup', 'pointerleave', 'pointercancel'].forEach((ev) => document.addEventListener(ev, () => clearTimeout(holdT), true));
+document.addEventListener('contextmenu', (e) => {
+  const row = e.target.closest('.palrow[data-cmd]'), plus = e.target.closest('[data-act="capnew"]');
+  if (!row && !plus) return;
+  e.preventDefault(); S.suppress = true;
+  if (row) { S.palMenu = row.dataset.cmd; swRefresh(); } else go('palette');
+});
+
 document.addEventListener('focusout', (e) => { if (e.target.classList && e.target.classList.contains('raw')) deactivate(e.target); });
 
 document.addEventListener('input', (e) => {
@@ -1242,7 +1277,7 @@ document.addEventListener('input', (e) => {
   if (t.classList.contains('raw')) { S.doc[+t.dataset.i] = t.innerText.replace(/\n$/, ''); return; }
   const k = t.dataset.in;
   if (k === 'q') { S.query = t.value; $$('[data-in="q"]').forEach((i) => { if (i !== t) i.value = S.query; }); updateResults(); }
-  if (k === 'sw') { S.swq = t.value; S.swi = 0; $$('[data-slot="sw"]').forEach((e2) => { e2.innerHTML = swHTML(); }); $$('[data-in="sw"]').forEach((i) => { if (i !== t) i.value = S.swq; }); }
+  if (k === 'sw') { S.palMenu = null; S.swq = t.value; S.swi = 0; $$('[data-slot="sw"]').forEach((e2) => { e2.innerHTML = swHTML(); }); $$('[data-in="sw"]').forEach((i) => { if (i !== t) i.value = S.swq; }); }
   if (k === 'captitle') { S.capTitle = t.value; }
   if (k === 'cap') { S.capText = t.value; updateCapSuggest(); $$('[data-in="cap"]').forEach((i) => { if (i !== t) i.value = S.capText; }); $$('[data-in="capbtn"]').forEach((b) => { b.disabled = !S.capText.trim(); }); }
 });

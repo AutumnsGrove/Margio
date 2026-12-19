@@ -657,3 +657,11 @@ button.fpick:hover { background: var(--hover); }
 .phn .modal.pal { bottom: auto; max-height: 82%; border-radius: 0 0 24px 24px; box-shadow: 0 30px 60px rgba(0, 0, 0, 0.6); padding-top: 28px; }
 .phn .modal.pal .palin { padding-top: 8px; }
 .grab.bot { margin: 6px auto 10px; }
+
+.palhint { padding: 4px 12px 0; }
+.palact { display: flex; gap: 8px; align-items: center; padding: 4px 12px 8px 40px; }
+.palrow.ai svg:first-child { color: var(--accent); }
+.palrow > svg:not(:first-child) { color: var(--accent); margin-left: auto; }
+.palrow > svg:not(:first-child) + .hint { margin-left: 8px; }
+.sect.pg svg { display: inline; vertical-align: -3px; }
+.sect.pg { justify-content: flex-start; align-items: center; gap: 6px; }

@@ -177,3 +177,14 @@ the specifics, only to the direction), mockups and plan docs updated. The name s
 > ... that's where we can put a little bit of everything. it'll be nice to add features into there"
 
 → D27. The mockup shows the palette open (Command palette tab, or the handle on the phone top bar).
+
+## Round 5c — 2026-12-19 — palette details
+
+> "it doesnt need the 'commands' pill in there. we could have it be plus on the plus button as well! im ok with
+> multiple invocations. and for the commands at the top.... YES. we have a way to show recent uses, and a way to
+> 'pin' by holding down on a command and selecting a button. and YES itll be a way to quick compose with ai
+> tasks as well for sure for sure. like i said. we add a function to the app, and the command ends up here"
+
+Read: the + button also opens the palette (read here as a hold; tap still captures). Pinned and Recent sit at
+the top; holding a command pins it. AI tasks (compose, summarize, turn into tasks) are commands. Rule: every
+new function in the app registers a command. → D27 updated by D28.

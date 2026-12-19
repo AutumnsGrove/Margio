@@ -257,3 +257,13 @@ from the top bar area... that's where we can put a little bit of everything"). I
 Ctrl+Shift+P. Phone: pull down from the top bar, with a visible handle and a tap as the fallback (a swipe is
 not discoverable and not testable in the mockups). New features may land as commands before they earn a
 button. Open: the gesture, ordering by use, and commands that act on a selection once the AI slice exists.
+
+## D28 — Palette: pinned and recent commands, hold-to-pin, + also opens it, AI tasks are commands (proposed)
+
+Proposed 2026-12-19, building on D27 with her answers (Q&A round 5c). The palette has no mode pill. Pinned
+commands, then Recent, then the full grouped list. Holding (or right clicking) a command offers Pin or Unpin.
+The + button opens capture on a tap and the palette on a hold, so there are several ways in. AI tasks (compose
+from this note, turn the selection into tasks, summarize, draft from fleeting notes, ask your notes) are
+commands in their own group, planned with the AI slice (S11). Standing rule: a new function in the app is
+registered as a command, so the palette is always the complete list of what the app can do. Pins and recents
+are per device, stored in settings, not in the vault. Open: the exact hold gesture on +, whether pins sync.
