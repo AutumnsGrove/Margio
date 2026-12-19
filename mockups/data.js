@@ -54,7 +54,9 @@ const INBOX = [
   { title: 'Quiet badges instead of alerts', age: '5 h', best: ['Quiet notifications', 0.88], more: ['Slow software', 0.61], kind: 'append', why: 'Nearly the same idea as an existing note.' },
   { title: 'Try 70 percent hydration', age: '1 d', best: ['Sourdough starter log', 0.79], more: ['Fermentation basics', 0.7], kind: 'append', why: 'Same subject, new detail.' },
   { title: 'Widgets as fenced blocks', age: '2 d', best: ['Garden of small tools', 0.46], more: ['Capture gestures', 0.4], kind: 'new', suggestTitle: 'Widgets as code blocks', suggestFolder: 'Ideas', why: 'Nothing close enough. This looks like a new idea.' },
-  { title: 'Book on slow cities from Priya', age: '6 d', person: 'Priya Raman', best: ['Reading list 2026', 0.57], more: ['Slow software', 0.44], kind: 'append', old: true, why: 'Older than three days: decide, or let it go.' },
+  { title: 'Book on slow cities from Priya', age: '6 d', person: 'Priya Raman', best: ['Reading list 2026', 0.57], more: ['Slow software', 0.44], kind: 'append', why: 'Mentions Priya and the reading list.' },
+  { title: 'A calm tool waits for you', age: '3 h', lit: 'Glimmer', best: ['Slow software', 0.74], more: ['Quiet notifications', 0.52], kind: 'append', why: 'A highlight from a book you listened to.' },
+  { title: 'Rest is part of the recipe', age: '1 d', lit: 'Harbor', best: ['Sourdough starter log', 0.62], more: ['Fermentation basics', 0.58], kind: 'append', why: 'A highlight from a saved article.' },
 ];
 
 /* Pairs the suggester thinks should be linked but are not. Shown as dashed amber edges on the graph. */
@@ -179,8 +181,11 @@ const SCREENS = [
     what: 'The + button, always in the middle. It starts a note, not only a line in the journal. Choose where it goes: a new note (with a folder), a fleeting note in the slip box, or today\'s journal. The bar under the text inserts bold, italic, links, tags, tasks, callouts, margin notes and bookmarks. Suggestions below suggest people and related notes as you type.',
     ask: ['Is New note the right default, or Fleeting?', 'The toggle "Also log it in today\'s journal" is off by default. Is that what you meant by appending with the date?', 'Should the sheet remember the last folder you used?'] },
   { id: 'inbox', group: 'Getting around', label: 'Slip box',
-    what: 'Fleeting notes waiting to be processed, the Zettelkasten way: capture quickly, then decide once a day. Each card shows what the notebook suggests (append to a close note, link a person, or make a new permanent note). Nothing moves until you tap.',
-    ask: ['Is a daily nudge the right promise, or should the slip box stay silent?', 'Should "Let it go" delete (to Trash) or only archive?', 'Do you also want a Literature tab for highlights from things you read?'] },
+    what: 'Fleeting notes wait here until you decide what they are. It is a shelf, not a chore: no daily nudge, no count of what is overdue, no streak. Each card shows what the notebook suggests (append to a close note, link a person, or make a new permanent note). "Let it go" moves the note to Archive, where it stays searchable and can come back. Highlights from Harbor and Glimmer appear here too when the setting for that is on.',
+    ask: ['Does the slip box feel light enough with no numbers on it?'] },
+  { id: 'literature', group: 'Getting around', label: 'Literature',
+    what: 'A shelf of what you read and listened to, kept as plain markdown notes in Literature/. Articles saved in Harbor and books read in Glimmer push their highlights and notes here. Open a source to see its quotes; Listen opens the Glimmer player pinned to the top, with the current word highlighted. Where new highlights go (the slip box, or only logged here) is a setting under Reading.',
+    ask: ['Should a quote you make while listening save straight to the source note, or wait for you?', 'Is the Listen player pinned to the top enough, or should it also float on other screens?'] },
   { id: 'palette', group: 'Getting around', label: 'Command palette',
     what: 'Every action in one searchable list, grouped: Capture, This note, Go to, View, Sync, Settings. Open it with Ctrl+Shift+P on desktop, or on a phone by pulling down from the top bar (the small handle above the title; a tap works too, since a swipe cannot be shown here). It is the Quick switcher with a > in front, so one box does both. Pinned and Recent commands sit at the top; hold a command (or right click) to pin it. Holding the + button opens it too. Any new function in the app becomes a command here, and the planned AI tasks (compose, summarize, turn into tasks) live in their own group.',
     ask: ['Pull down from the top bar, or a gesture you would rather have (long press on +, shake)?', 'Should it be able to run on a selection, such as Summarize or Turn into a task list, once the AI slice exists?'] },
@@ -208,4 +213,15 @@ const SCREENS = [
   { id: 'firstsync', group: 'Trust', label: 'First sync',
     what: 'A fresh device pulls the whole vault. You can start writing before it finishes. Notes arrive first; attachments load as you open them, because the old vault is 2.6 GB.',
     ask: ['Is "write while it loads" the right promise, or should the first run block until notes are in?'] },
+];
+
+/* Literature: synthetic sources. Harbor saves articles, Glimmer reads books. */
+const LIT = [
+  { id: 'l1', src: 'Glimmer', kind: 'book', title: 'The Unhurried Machine', by: 'Synthetic Author', when: '2 days ago', text: 'A calm tool waits for the person who is using it. It does not ask for attention it has not earned.', quotes: [
+    { q: 'A calm tool waits for the person who is using it.', note: 'Same idea as Slow software.', col: 'amber', sent: false },
+    { q: 'It does not ask for attention it has not earned.', note: '', col: 'sage', sent: true } ] },
+  { id: 'l2', src: 'Harbor', kind: 'article', title: 'Why the dough needs a rest', by: 'example.test', when: '5 days ago', text: 'Resting lets the flour finish absorbing water. Fifteen minutes is enough for pancakes; bread wants hours.', quotes: [
+    { q: 'Resting lets the flour finish absorbing water.', note: 'Add to the sourdough log.', col: 'amber', sent: false } ] },
+  { id: 'l3', src: 'Harbor', kind: 'article', title: 'Small maps for long walks', by: 'example.test', when: '2 weeks ago', text: 'A good trail map shows what you will decide, not everything that exists.', quotes: [
+    { q: 'A good trail map shows what you will decide, not everything that exists.', note: '', col: 'blue', sent: true } ] },
 ];

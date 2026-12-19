@@ -243,7 +243,7 @@ polish, and the UI exists first as the thinnest thing that can write a note.
 | S9 | Update handshake + Meridian tile + homelab service doc + post-boot check + Meridian issue | not started |
 | S10 | Backups: R2 bucket, nightly timer, restore drill | not started |
 | S11 | AI: ask your notes (local embeddings, OpenRouter answers citing `[[notes]]`) — optional, open-ended | not started |
-| S12 | Ingest API: `POST /api/ingest` with per-service tokens; wire service docs (Sepia, pixelsort-go, Harbor, Outpost — order at scheduling) | not started |
+| S12 | Ingest API: `POST /api/ingest` with per-service tokens; wire service docs (Sepia, pixelsort-go, Harbor, Glimmer, Outpost; order at scheduling; Harbor and Glimmer highlights land in `Literature/`, D29) | not started |
 | S13 | Desktop app: real local-folder replica over the same sync client; toolkit open (not Tauri) | later |
 | R | Release `v1.0.0` | not started |
 

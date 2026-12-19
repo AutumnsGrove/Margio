@@ -195,3 +195,34 @@ new function in the app registers a command. → D27 updated by D28.
 
 → Settings is now a grouped list of sections; each opens its own page with a back button, on phone and desktop.
 No decision needed (layout only); noted here so the pill row is not brought back.
+
+## Round 5e — 2026-12-19 — the slip box, Literature, Harbor and Glimmer
+
+> "it dosent need ot be a dialy nudge sort of thing. i dont want this to feel like a chore. and let it go is an
+> archive thing. ... we have two apps i want to integrate here. harbor, and glimmer. ... glimmer has plans to have
+> future consumers where their app gains a mini glimmer to basically do the read aloud pipeline there. i want that
+> as a part of this notebook app as well"
+
+Answers to the three slip-box questions: no daily nudge (it must not feel like a chore); "Let it go" archives;
+Literature is a shelf for what she reads and listens to.
+
+> "proposal one sounds amazing. dont want it to feel like too much - just a light touch ... harbor and glimmer both
+> are going ot need full markdown export support ... i want ALL my homelab apps to have good markdown export ...
+> this will become the central markdown repository. proposal 2. this makes a lot of sense. proposal three. yes."
+
+> "i think we have an embed player in the iframe, that when started has the iframe like sticky on the top ...
+> and does the glimmer highlighting in the reader experience." On Literature: "option a ... a settings toggle ...
+> maybe at some points i want highlights to go to the slipbox automatically. maybe at another point i want it to
+> just get logged and nothing more."
+
+→ D29 (Literature and the Listen player). The slip box loses its counts, banner and daily framing; the rail shows
+a quiet dot, not a number.
+
+## Round 5f — 2026-12-19 — SQLite or markdown as the truth
+
+> "see just about every app i use is basically a sqlite DB that carrys all the info. makes backing up super
+> easily. but the plan for this is a big bundle of markdown files. should we have a sidecar-like sqlite DB ...
+> or sqlite first where all data lives in the DB but can easily be exported ... or like.... just markdown? ...
+> will it be RIGHT for the goal of this app."
+
+→ Answered in conversation; D30 (proposed) keeps D8 and adds a one-file backup bundle. Open for her to confirm.

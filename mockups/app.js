@@ -64,10 +64,11 @@ const S = {
   vineOpen: { 1: true },
   pins: ['new', 'capture-today'],
   recents: ['inbox', 'graph', 'sync'],
+  lit: LIT.map((s) => ({ ...s, quotes: s.quotes.map((q) => ({ ...q })) })), litOpen: null, listen: false, playing: false,
   palMenu: null,
   gSugg: false,
   gOrph: false,
-  opt: { vines: true, editorBar: true, suggest: true, contacts: true, bookmarkHints: true, embeddings: true, widgets: true, readFirst: false, props: true, capLog: false, defDest: 'note', folderMode: 'inbox' },
+  opt: { vines: true, editorBar: true, suggest: true, contacts: true, bookmarkHints: true, embeddings: true, widgets: true, readFirst: false, props: true, litTo: 'slip', capLog: false, defDest: 'note', folderMode: 'inbox' },
   daily: DAILY_ENTRIES.slice(),
   versions: HISTORY.slice(),
   histSel: 7,
@@ -224,7 +225,7 @@ function widgetHTML(raw) {
     return wrap('clock', 'Recently edited', `<ul>${NOTES.filter((n) => n[1] !== 'Inbox').sort((a, b) => ageMin(a[5]) - ageMin(b[5])).slice(0, 4).map((n) => `<li><span class="wl" data-act="open" data-arg="${esc(n[0])}">${esc(n[0])}</span><span class="from">${n[5]}</span></li>`).join('')}</ul>`);
   }
   if (name === 'inbox') {
-    return wrap('inbox', 'Slip box', `<ul>${S.inbox.slice(0, 3).map((x) => `<li><span>${esc(x.title)}</span><span class="from">${x.age}</span></li>`).join('') || '<li><span>Nothing waiting</span></li>'}</ul>`, `<button class="wl" data-act="go" data-arg="inbox">${S.inbox.length} waiting. Process them</button>`);
+    return wrap('inbox', 'Slip box', `<ul>${inboxList().slice(0, 3).map((x) => `<li><span>${esc(x.title)}</span><span class="from">${x.age}</span></li>`).join('') || '<li><span>Nothing waiting</span></li>'}</ul>`, `<button class="wl" data-act="go" data-arg="inbox">${S.inbox.length} waiting. Process them</button>`);
   }
   if (name === 'bookmarks') {
     return wrap('bookmark', 'Bookmarks', `<ul>${S.bookmarks.map((b) => `<li><span>${esc(b.title)}</span><span class="from">${b.kind}</span></li>`).join('')}</ul>`);
@@ -289,13 +290,13 @@ function syncDot() { return { synced: '', syncing: 'sync', offline: 'off', confl
 
 function rail() {
   const cur = (ids) => (ids.includes(S.screen) && !S.sheet ? 'true' : 'false');
-  const n = S.inbox.length;
+  const n = inboxList().length;
   return `<nav class="rail" aria-label="Main">
     ${abtn('go', 'editor', 'M', 'logo', 'Margio, back to the note', 'style="width:44px;height:36px"')}
     <button class="rbtn" data-act="go" data-arg="notes" aria-label="Notes" aria-current="${cur(['notes'])}">${ic('notes')}</button>
     <button class="rbtn" data-act="go" data-arg="search" aria-label="Search" aria-current="${cur(['search'])}">${ic('search')}</button>
     <button class="rbtn" data-act="go" data-arg="daily" aria-label="Today" aria-current="${cur(['daily'])}">${ic('daily')}</button>
-    <button class="rbtn" data-act="go" data-arg="inbox" aria-label="Slip box, ${n} waiting" aria-current="${cur(['inbox'])}">${ic('inbox')}${n ? `<span class="badge">${n}</span>` : ''}</button>
+    <button class="rbtn" data-act="go" data-arg="inbox" aria-label="Slip box" aria-current="${cur(['inbox'])}">${ic('inbox')}${n ? '<span class="badge dot"></span>' : ''}</button>
     <button class="rbtn" data-act="go" data-arg="graph" aria-label="Graph" aria-current="${cur(['graph'])}">${ic('graph')}</button>
     <button class="rbtn cap" data-act="capnew" aria-label="New note. Hold for commands." title="Tap to capture, hold for commands">${ic('plus')}</button>
     <span class="spacer"></span>
@@ -433,7 +434,7 @@ function docView(p, dev) {
     ? `${abtn('go', 'notes', ic('chevL'), 'ibtn', 'Notes')}<div class="ttlbox"><span class="pth">Projects /</span><span class="ttl3">${esc(DOC_TITLE)}</span></div><div class="cluster">${cluster}</div>`
     : `<div class="ttlbox"><span class="pth">Projects /</span><span class="ttl3">${esc(DOC_TITLE)}</span></div><div class="cluster">${cluster}</div>`;
   const bar = S.opt.editorBar && !p && !reading ? fmtbar() : '';
-  return { top, body: `${bar}<article class="doc${reading ? ' reading' : ''}${S.opt.vines ? ' vines' : ''}">${blocks}</article>`, foot: (reading ? '' : smartRow(p)) + strip(p), tall: true };
+  return { top, body: `${S.listen ? player() : ''}${bar}<article class="doc${reading ? ' reading' : ''}${S.opt.vines ? ' vines' : ''}">${blocks}</article>`, foot: (reading ? '' : smartRow(p)) + strip(p), tall: true };
 }
 
 function menuHTML(p) {
@@ -443,10 +444,11 @@ function menuHTML(p) {
     ${it('go', 'history', 'history', 'History')}${it('go', 'links', 'link', 'Links and outline')}
     ${it('fmt', 'bookmark', 'bookmark', bm ? 'Remove bookmark' : 'Bookmark this note')}${it('toast', 'Move to folder (mockup)', 'folder', 'Move to folder')}
     <hr>${it('optm', 'vines', 'sup', 'Margin notes: ' + (S.opt.vines ? 'on' : 'off'))}${it('optm', 'props', 'doc', 'Properties: ' + (S.opt.props ? 'shown' : 'hidden'))}
-    ${it('toast', 'Markdown file exported (mockup)', 'download', 'Export this note')}<hr>${it('toast', 'Moved to Trash, undo in Trash (mockup)', 'trash', 'Delete note', ' danger')}</div>`;
+    ${it('listen', '', 'play', S.listen ? 'Stop listening' : 'Listen to this note')}${it('toast', 'Markdown file exported (mockup)', 'download', 'Export this note')}<hr>${it('toast', 'Moved to Trash, undo in Trash (mockup)', 'trash', 'Delete note', ' danger')}</div>`;
 }
 
 /* ------------------------------------------------------------ overlays */
+function inboxList() { return S.inbox.filter((x) => !x.lit || S.opt.litTo === 'slip'); }
 function allNotes() { return NOTES.concat(S.extra); }
 function fcount(f) { return allNotes().filter((n) => inFolder(n, f)).length; }
 function folderTree(parent = null) {
@@ -468,7 +470,7 @@ function ovNotes(p) {
   let list = '';
   if (S.listTab === 'notes') {
     const bm = S.bookmarks.map((b) => `<button class="nrow bm" data-act="${b.kind === 'url' ? 'toast' : 'open'}" data-arg="${esc(b.kind === 'url' ? 'Opens ' + b.title + ' (mockup)' : b.kind === 'block' ? b.of : b.title)}"><span class="t">${ic(b.kind === 'url' ? 'ext' : 'bookmark', 'sm')} ${esc(b.title)}</span><span class="m">${b.kind === 'note' ? '' : b.kind}</span></button>`).join('');
-    list = `<button class="slipbtn" data-act="go" data-arg="inbox">${ic('inbox')}<span><b>Slip box</b><span>${S.inbox.length} waiting to be processed</span></span>${ic('chevR', 'sm')}</button>
+    list = `<div class="slips"><button class="slipbtn" data-act="go" data-arg="literature">${ic('book')}<span><b>Literature</b><span>${S.lit.length} sources</span></span>${ic('chevR', 'sm')}</button></div><button class="slipbtn" data-act="go" data-arg="inbox">${ic('inbox')}<span><b>Slip box</b><span>${inboxList().length} waiting</span></span>${ic('chevR', 'sm')}</button>
       <div class="sect"><span>Bookmarks</span><span>${S.bookmarks.length}</span></div>${bm}
       <div class="sect"><span>Recent</span><span>Sorted by edit time</span></div>` +
       allNotes().slice().sort((a, b) => ageMin(a[5]) - ageMin(b[5])).map((n) =>
@@ -585,8 +587,8 @@ function ovCapture(p) {
 
 const CMDS = [
   ['Capture', 'filenew', 'new', 'New note', 'N'], ['Capture', 'zap', 'fleeting', 'New fleeting note', ''], ['Capture', 'daily', 'capture-today', "Add to today's note", ''], ['Capture', 'inbox', 'inbox', 'Process the slip box', 'I'],
-  ['This note', 'bookmark', 'bookmark', 'Bookmark this note', 'Ctrl+D'], ['This note', 'link', 'copylink', 'Copy link to this note', ''], ['This note', 'folder', 'move', 'Move to folder', ''], ['This note', 'info', 'callout', 'Insert a callout', 'Ctrl+Shift+C'], ['This note', 'sup', 'vine', 'Add a margin note', 'Ctrl+Alt+M'], ['This note', 'widget', 'widget', 'Insert widget: open tasks', ''], ['This note', 'history', 'history', 'Show history', ''], ['This note', 'download', 'export', 'Export this note', ''],
-  ['Go to', 'daily', 'today', "Today's note", 'D'], ['Go to', 'graph', 'graph', 'Graph', 'G'], ['Go to', 'search', 'search', 'Search', ''], ['Go to', 'trash', 'trash', 'Trash', ''],
+  ['This note', 'bookmark', 'bookmark', 'Bookmark this note', 'Ctrl+D'], ['This note', 'link', 'copylink', 'Copy link to this note', ''], ['This note', 'folder', 'move', 'Move to folder', ''], ['This note', 'info', 'callout', 'Insert a callout', 'Ctrl+Shift+C'], ['This note', 'sup', 'vine', 'Add a margin note', 'Ctrl+Alt+M'], ['This note', 'widget', 'widget', 'Insert widget: open tasks', ''], ['This note', 'play', 'listen', 'Listen to this note', ''], ['This note', 'history', 'history', 'Show history', ''], ['This note', 'download', 'export', 'Export this note', ''],
+  ['Go to', 'daily', 'today', "Today's note", 'D'], ['Go to', 'graph', 'graph', 'Graph', 'G'], ['Go to', 'search', 'search', 'Search', ''], ['Go to', 'book', 'literature', 'Literature', ''], ['Go to', 'trash', 'trash', 'Trash', ''],
   ['View', 'book', 'reading', 'Toggle Reading mode', 'E'], ['View', 'sup', 'vines', 'Toggle margin notes', ''], ['View', 'sparkles', 'sugg', 'Graph: show suggested links', ''],
   ['Sync', 'sync', 'sync', 'Sync now', ''], ['Sync', 'alert', 'conflict', 'Review a conflict', ''],
   ['Settings', 'prefs', 'prefs', 'Open settings', ''], ['Settings', 'users', 'contacts', 'Edit contacts', ''], ['AI, planned', 'sparkles', 'ai-compose', 'Compose with AI: draft from this note', ''], ['AI, planned', 'sparkles', 'ai-tasks', 'Turn the selection into tasks', ''], ['AI, planned', 'sparkles', 'ai-sum', 'Summarize this note', ''], ['AI, planned', 'sparkles', 'ai-fleet', 'Draft a note from my fleeting notes', ''], ['AI, planned', 'brain', 'ask', 'Ask your notes', ''],
@@ -817,26 +819,24 @@ function dailyView(p) {
 
 /* ---- slip box */
 function inboxView(p) {
-  const list = S.inbox;
-  const old = list.filter((x) => x.old).length;
-  const stages = `<div class="stages" aria-label="Capture, process, write"><span>${ic('zap', 'sm')} Capture <b>${list.filter((x) => /h|now/.test(x.age)).length} today</b></span>${ic('chevR', 'sm')}<span class="on">${ic('inbox', 'sm')} Process <b>${list.length} waiting</b></span>${ic('chevR', 'sm')}<span>${ic('pen', 'sm')} Write <b>3 drafts</b></span></div>`;
-  const cards = list.map((x, i) => {
+  const cards = S.inbox.map((x, i) => {
+    if (x.lit && S.opt.litTo !== 'slip') return '';
     const note = allNotes().find((n) => n[0] === x.title);
     const text = note ? note[4] : x.title;
     const pers = x.person ? `<span class="sgchip static">${ic('user', 'sm')} Mentions <b>${esc(x.person)}</b>${abtn('ibx', i + ':person', 'Link', 'sgo')}</span>` : '';
+    const src = x.lit ? `<span class="sgchip static">${ic('quote', 'sm')} Highlight from <b>${esc(x.lit)}</b></span>` : '';
     const best = x.best ? `<div class="match">${ic('sparkles', 'sm')}<span>Closest: <b class="wl" data-act="open" data-arg="${esc(x.best[0])}">${esc(x.best[0])}</b></span><span class="cl ${x.best[1] >= 0.7 ? 'hi' : ''}">${closeness(x.best[1])}</span><span class="meter"><i style="width:${Math.round(x.best[1] * 100)}%"></i></span></div>` : '';
     const prim = x.kind === 'append' && x.best
       ? abtn('ibx', i + ':append', ic('arrow', 'sm') + ' Add to ' + esc(x.best[0]), 'btn pri sm')
       : abtn('ibx', i + ':make', ic('filenew', 'sm') + ' Make note "' + esc(x.suggestTitle || x.title) + '"' + (x.suggestFolder ? ' in ' + esc(x.suggestFolder) : ''), 'btn pri sm');
     const sec = x.kind === 'append' ? abtn('ibx', i + ':make', ic('filenew', 'sm') + ' Make its own note', 'btn sm') : '';
-    return `<article class="icard${x.old ? ' old' : ''}"><header><b>${esc(x.title)}</b><span class="m">${esc(x.age)}${x.old ? ' · decide soon' : ''}</span></header><p class="itext">${esc(text)}</p>${pers}${best}<p class="note">${esc(x.why)}</p><div class="row2">${prim}${sec}${abtn('ibx', i + ':later', 'Later', 'btn sm')}${abtn('ibx', i + ':drop', ic('trash', 'sm') + ' Let it go', 'btn sm')}</div></article>`;
+    return `<article class="icard"><header><b>${esc(x.title)}</b><span class="m">${esc(x.age)}</span></header><p class="itext">${esc(text)}</p>${src}${pers}${best}<p class="note">${esc(x.why)}</p><div class="row2">${prim}${sec}${abtn('ibx', i + ':later', 'Later', 'btn sm')}${abtn('ibx', i + ':drop', ic('archive', 'sm') + ' Let it go', 'btn sm')}</div></article>`;
   }).join('');
   return {
     top: pageTop('Slip box', p, abtn('capnew', '', ic('plus', 'sm') + (p ? '' : ' Capture'), 'btn sm')),
-    body: `<div class="page"><h1>Slip box</h1><p class="lead">Fleeting notes wait here until you decide what they are. Process them once a day while the thought is fresh. Nothing moves until you tap, and nothing is deleted without Trash.</p>
-      ${stages}${old ? `<div class="banner accent">${ic('clock')}<div class="grow"><b>${old} note is older than three days</b><span>Decide on it, or let it go. Old fleeting notes rarely come back.</span></div></div>` : ''}
+    body: `<div class="page"><h1>Slip box</h1><p class="lead">Quick thoughts wait here until you know what they are. Come when you like; nothing is due. Letting one go moves it to Archive, where search still finds it.</p>
       ${cards || `<div class="card"><h3>${ic('check', 'sm')} Nothing is waiting</h3><p class="note">New fleeting notes from the + button land here.</p></div>`}
-      <p class="note">Suggestions are computed on the server from meaning and shown here. Without the server, a plain word match does the same job offline. ${flag('R5', 'New in round 5')}</p></div>`,
+      <p class="note">Suggestions are computed on the server from meaning and shown here. Without the server, a plain word match does the same job offline.</p></div>`,
   };
 }
 function runInbox(arg) {
@@ -846,13 +846,36 @@ function runInbox(arg) {
   S.inbox.splice(+i, 1);
   if (how === 'append') toast('Added to "' + x.best[0] + '" as a quote. The fleeting note moved to Archive.');
   if (how === 'make') toast('Made "' + (x.suggestTitle || x.title) + '" in ' + (x.suggestFolder || 'Notes'));
-  if (how === 'later') { S.inbox.push(x); toast('Back in the slip box tomorrow morning'); }
-  if (how === 'drop') { S.trash.unshift({ title: x.title, folder: 'Inbox', when: 'Just now', dev: 'This device' }); toast('Moved to Trash. It can come back.'); }
+  if (how === 'later') { S.inbox.push(x); toast('Moved to the bottom of the slip box'); }
+  if (how === 'drop') { S.archived = (S.archived || 0) + 1; toast('Moved to Archive/. Still searchable, and it can come back.'); }
   render();
 }
 
+/* ---- literature and the Glimmer player */
+function player() {
+  const s = S.lit.find((x) => x.id === S.litOpen) || S.lit[0];
+  const words = s.text.split(' ');
+  const at = Math.min(words.length - 1, 4);
+  const sent = words.map((w, i) => (i === at ? `<mark class="gw">${esc(w)}</mark>` : esc(w))).join(' ');
+  return `<div class="gplayer" role="region" aria-label="Listening, Glimmer player">
+    <div class="gp-top">${abtn('playpause', '', ic(S.playing ? 'pause' : 'play', 'sm'), 'ibtn', S.playing ? 'Pause' : 'Play')}<span class="gp-t"><b>${esc(s.title)}</b><span>Glimmer · voice Heart · 1.0x</span></span><span class="gp-tm">0:12 / 3:40</span>${abtn('listen', '', ic('x', 'sm'), 'ibtn', 'Close player')}</div>
+    <div class="gp-bar"><i style="width:6%"></i></div><p class="gp-line">${sent}</p></div>`;
+}
+function literatureView(p) {
+  const s = S.lit.find((x) => x.id === S.litOpen);
+  const where = S.opt.litTo === 'slip' ? 'New highlights go to the slip box.' : 'New highlights are only logged here.';
+  if (!s) {
+    const rows = S.lit.map((x) => `<button class="nrow" data-act="litopen" data-arg="${x.id}"><span class="t">${esc(x.title)}</span><span class="m">${esc(x.when)}</span><span class="p">${ic(x.src === 'Glimmer' ? 'book' : 'bookmark', 'sm')} ${x.src} · ${x.quotes.length} ${x.quotes.length === 1 ? 'highlight' : 'highlights'}</span></button>`).join('');
+    return { top: pageTop('Literature', p), body: `<div class="page"><h1>Literature</h1><p class="lead">What you read and listened to, as plain notes in <code class="inl">Literature/</code>. Harbor and Glimmer send their highlights here on their own. ${where}</p><div class="card flush">${rows}</div>
+      <p class="note">${abtn('setsec', 'reading', 'Change where highlights go', 'btn sm')}</p></div>` };
+  }
+  const qs = s.quotes.map((q, i) => `<blockquote class="lq"><p>${esc(q.q)}</p>${q.note ? `<p class="ln">${esc(q.note)}</p>` : ''}<div class="row2"><span class="sgchip static">${ic(q.sent ? 'check' : 'inbox', 'sm')} ${q.sent ? 'In the slip box' : 'Only logged'}</span>${q.sent ? '' : abtn('litsend', s.id + ':' + i, 'Send to slip box', 'btn sm')}</div></blockquote>`).join('');
+  return { top: `${abtn('litopen', '', ic('chevL') + '<span class="bk">Literature</span>', 'backbtn', 'Back to Literature')}<div class="ttl">${esc(s.title)}</div><span class="grow"></span>${abtn('listen', '', ic('play', 'sm') + ' Listen', 'btn sm')}${chip(p)}`,
+    body: `${S.listen ? player() : ''}<div class="page"><h1>${esc(s.title)}</h1><p class="note">${s.src} · ${esc(s.by)} · ${esc(s.when)} · saved as <code class="inl">Literature/${esc(s.title)}.md</code></p><p class="lead">${esc(s.text)}</p><div class="sect"><span>Highlights</span><span>${s.quotes.length}</span></div>${qs}</div>` };
+}
+
 /* ---- settings */
-const SECS = [['sync', 'Sync', 'sync'], ['device', 'This device', 'phone'], ['capture', 'Capture', 'plus'], ['editor', 'Editor', 'pen'], ['vines', 'Margin notes', 'sup'], ['suggest', 'Suggestions', 'sparkles'], ['contacts', 'Contacts', 'users'], ['widgets', 'Widgets', 'widget'], ['bookmarks', 'Bookmarks', 'bookmark'], ['daily', 'Daily notes', 'daily'], ['look', 'Appearance', 'eye'], ['local', 'Local copy', 'laptop'], ['data', 'Your data', 'download']];
+const SECS = [['sync', 'Sync', 'sync'], ['device', 'This device', 'phone'], ['capture', 'Capture', 'plus'], ['editor', 'Editor', 'pen'], ['vines', 'Margin notes', 'sup'], ['suggest', 'Suggestions', 'sparkles'], ['contacts', 'Contacts', 'users'], ['widgets', 'Widgets', 'widget'], ['bookmarks', 'Bookmarks', 'bookmark'], ['reading', 'Reading', 'book'], ['daily', 'Daily notes', 'daily'], ['look', 'Appearance', 'eye'], ['local', 'Local copy', 'laptop'], ['data', 'Your data', 'download']];
 function prefsView(p) {
   const st = {
     synced: { cls: '', t: 'Everything is on this device and on the server.', d: 'Last synced 12 seconds ago. Nothing is waiting.' },
@@ -880,6 +903,10 @@ function prefsView(p) {
       ${sw('capLog', "Also log new notes in today's journal under the date", 'Off by default. When on, each capture adds a line such as 09:57 Captured [[note]] to today.')}
       ${sw('suggest', 'Suggest people and related notes while typing')}
       ${sw('editorBar', 'Show the format bar in the capture sheet')}</div>`;
+  } else if (sec === 'reading') {
+    c = `<div class="card"><h3>Highlights from Harbor and Glimmer</h3>${pick('litTo', 'New highlights go to', [['slip', 'The slip box'], ['log', 'Only logged']], 'Either way they are saved as notes in Literature. The slip box also asks nothing of you.')}</div>
+    <div class="card"><h3>Listening</h3><p class="note">The player is Glimmer's own, shown pinned above the note. It reaches Glimmer over Tailscale with its own token. Nothing it plays is stored in your notes.</p></div>
+    <div class="card"><h3>Markdown in, markdown out</h3><p class="note">Each app writes its highlights as plain markdown through a write-only door. Notebook keeps the files; the apps keep nothing of yours in a second place.</p></div>`;
   } else if (sec === 'editor') {
     c = `<div class="card"><h3>Editor ${flag('R5')}</h3>${sw('editorBar', 'Format bar', 'Above the text on desktop, above the keyboard on a phone.')}${sw('props', 'Show properties')}${sw('readFirst', 'Open notes in Viewing mode')}</div>
       <div class="card"><h3>Shortcuts</h3><div class="kv"><span>Bold, italic</span><b><kbd>Ctrl+B</kbd> <kbd>Ctrl+I</kbd></b><span>Link a note</span><b><kbd>Ctrl+K</kbd> or type <kbd>[[</kbd></b><span>Callout</span><b><kbd>Ctrl+Shift+C</kbd></b><span>Margin note</span><b><kbd>Ctrl+Alt+M</kbd></b><span>Bookmark</span><b><kbd>Ctrl+D</kbd></b><span>Switcher</span><b><kbd>Ctrl+Shift+K</kbd></b></div></div>`;
@@ -908,7 +935,7 @@ function prefsView(p) {
   }
   if (!sec) {
     const sum = { sync: st.t, device: "Autumn's iPhone, storage kept", capture: S.opt.defDest === 'note' ? 'Starts a new note' : S.opt.defDest === 'fleeting' ? 'Starts a fleeting note' : 'Starts a journal line', editor: 'Format bar ' + (S.opt.editorBar ? 'on' : 'off'), vines: S.opt.vines ? 'On' : 'Off', suggest: S.opt.suggest ? 'On' : 'Off', contacts: PEOPLE.length + ' people', widgets: S.opt.widgets ? 'On' : 'Off', bookmarks: S.bookmarks.length + ' saved', daily: 'Journal/YYYY, day starts 4 am', look: 'Estate, dark, amber', local: 'Not built yet', data: 'Export, trash, first sync' };
-    const G = [['Sync', ['sync', 'device']], ['Writing', ['capture', 'editor', 'vines']], ['Smart help', ['suggest', 'contacts', 'widgets', 'bookmarks']], ['Notes', ['daily']], ['App', ['look', 'local', 'data']]];
+    const G = [['Sync', ['sync', 'device']], ['Writing', ['capture', 'editor', 'vines']], ['Smart help', ['suggest', 'contacts', 'widgets', 'bookmarks']], ['Reading', ['reading']], ['Notes', ['daily']], ['App', ['look', 'local', 'data']]];
     const row = (id) => { const [, l, ico] = SECS.find((x) => x[0] === id); return abtn('setsec', id, `<span class="si">${ic(ico, 'sm')}</span><span class="sl"><b>${l}</b><span>${esc(sum[id])}</span></span>${ic('chevR', 'sm')}`, 'srowl'); };
     return { top: pageTop('Settings', p), body: `<div class="page setpage">${G.map(([g, ids]) => `<div><div class="sect" style="padding-left:4px">${g}</div><div class="slist">${ids.map(row).join('')}</div></div>`).join('')}<p class="note">Margio v0.1.0 · build 46c7171 · API v1</p></div>` };
   }
@@ -965,7 +992,7 @@ const DOC_PANELS = ['notes', 'links', 'history'];
 function viewFor(p, dev) {
   const sc = S.screen;
   if (['editor', 'reading', 'notes', 'links', 'history'].includes(sc)) return docView(p, dev);
-  return { search: searchView, graph: graphView, daily: dailyView, inbox: inboxView, prefs: prefsView, firstsync: firstSyncView, trash: trashView, conflict: conflictView }[sc](p, dev);
+  return { search: searchView, graph: graphView, daily: dailyView, inbox: inboxView, literature: literatureView, prefs: prefsView, firstsync: firstSyncView, trash: trashView, conflict: conflictView }[sc](p, dev);
 }
 function overlayFor(p) {
   if (S.sheet === 'capture') return ovCapture(p);
@@ -1109,7 +1136,7 @@ function swRun(i) {
   const R = (scr) => () => { S.screen = scr; go2(); };
   const m = {
     new: () => { S.capDest = 'note'; S.sheet = 'capture'; go2(); }, fleeting: () => { S.capDest = 'fleeting'; S.sheet = 'capture'; go2(); }, 'capture-today': () => { S.capDest = 'today'; S.sheet = 'capture'; go2(); },
-    inbox: R('inbox'), today: R('daily'), graph: R('graph'), search: R('search'), trash: R('trash'), history: R('history'), prefs: R('prefs'), conflict: () => { S.sync = 'conflict'; S.screen = 'conflict'; go2(); },
+    listen: () => { S.listen = true; S.screen = 'editor'; go2(); }, literature: R('literature'), inbox: R('inbox'), today: R('daily'), graph: R('graph'), search: R('search'), trash: R('trash'), history: R('history'), prefs: R('prefs'), conflict: () => { S.sync = 'conflict'; S.screen = 'conflict'; go2(); },
     reading: () => { S.screen = S.screen === 'reading' ? 'editor' : 'reading'; go2(); },
     bookmark: () => { applyFmt('bookmark'); }, callout: () => { go2(); toast('Inserts a callout at the cursor (open a block first)'); }, vine: () => { go2(); toast('Adds the next ^n and its note line (open a block first)'); },
     copylink: () => { go2(); toast('Link copied. Opens this note over Tailscale.'); }, move: () => { go2(); toast('Pick a folder (mockup)'); }, export: () => { go2(); toast('Markdown file exported (mockup)'); },
@@ -1186,6 +1213,10 @@ const ACT = {
   sugglink: (a) => { linkSuggested(a); render(); },
   vine: (a) => { S.vineOpen[a] = !S.vineOpen[a]; render(); },
   ibx: (a) => runInbox(a),
+  listen: () => { S.listen = !S.listen; S.playing = S.listen; S.menu = false; render(); },
+  playpause: () => { S.playing = !S.playing; render(); },
+  litopen: (a) => { S.litOpen = a || null; render(); },
+  litsend: (a) => { const [id, i] = a.split(':'); const q = S.lit.find((x) => x.id === id).quotes[+i]; q.sent = true; S.inbox.push({ title: q.q.slice(0, 40), age: 'now', lit: S.lit.find((x) => x.id === id).src, kind: 'new', why: 'A highlight you sent.' }); toast('Sent to the slip box'); render(); },
   setsec: (a) => { S.setSec = a; render(); },
   setback: () => { S.setSec = null; render(); },
   opt: (a) => { S.opt[a] = !S.opt[a]; if (a === 'capLog') S.capLog = S.opt.capLog; render(); },

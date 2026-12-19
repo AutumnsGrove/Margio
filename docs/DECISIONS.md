@@ -267,3 +267,31 @@ from this note, turn the selection into tasks, summarize, draft from fleeting no
 commands in their own group, planned with the AI slice (S11). Standing rule: a new function in the app is
 registered as a command, so the palette is always the complete list of what the app can do. Pins and recents
 are per device, stored in settings, not in the vault. Open: the exact hold gesture on +, whether pins sync.
+
+## D29 — Literature shelf and an embedded Listen player (proposed)
+
+Proposed 2026-12-19 (Q&A round 5e). Highlights and notes from Harbor (saved articles) and Glimmer (books) arrive
+as plain markdown notes in a top-level `Literature/` folder, each with its source, quotes and her notes, and a
+stable id comment per quote so a re-import updates instead of duplicating. The apps push through a write-only,
+per-service bearer door (the S12 ingest API); the notebook writes the files, so D2 holds and neither app is read
+from. Neither app exports highlights automatically yet, so each gains full markdown export; this is a request to
+those repos, not a change made here. A setting, Reading, chooses where new highlights go: the slip box, or only
+logged in Literature. Either way the note exists. The slip box has no daily nudge, no overdue banner and no
+count; "Let it go" moves the note to `Archive/`, which stays searchable and restorable, never to Trash.
+Listen: any note or Literature item can be read aloud by Glimmer's own player, embedded as an iframe pinned to
+the top, with Glimmer's word highlighting. The iframe is first-party (Glimmer on the same tailnet) and is a
+deliberate, narrow exception to "no third-party script at runtime": it must be served from an allowlisted
+Glimmer origin, needs a frame-src entry in the notebook's CSP, and carries a per-consumer Glimmer token whose
+name only appears in docs (`GLIMMER_TOKEN_<CONSUMER>`). Nothing it plays is stored in the vault. Depends on
+Glimmer shipping its `/embed/{id}` route (its S6, surface still undecided); until then the notebook could link
+out. Open: whether a highlight made while listening saves straight to the source note.
+
+## D30 — Markdown stays the truth; SQLite stays the index and history (proposed)
+
+Proposed 2026-12-19 (Q&A round 5f). Restates D8 and adds one thing. The files are the truth because the notebook
+is meant to be the central markdown repository for every homelab app: other tools, git, grep and a file manager
+must read the vault directly, and an export can never drift from what is stored. SQLite already is the sidecar:
+the rebuildable index plus the version and sync history. Because the history exists only there, the backup unit
+is one bundle: the vault directory plus a consistent copy of the database (`VACUUM INTO`), written by the
+`snapshot` command as a single archive. That gives the one-file backup she likes in SQLite-first apps without
+making the database the truth. Costs accepted: a file watcher, atomic writes, and a reindex on a rebuild.
