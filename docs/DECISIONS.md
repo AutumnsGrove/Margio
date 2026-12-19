@@ -455,3 +455,25 @@ Settled 2026-12-19 (Q&A round 5n). Closes the open cache cap in D37, with the re
   it matter, even if first measurements show a small win today.
 - **To measure before locking the cap:** total bytes of the `.md` files only, the largest note, bytes for 200
   typical opens, and first-sync time with and without the batch. Only numbers go in the repo, never note content.
+
+## D45 — Reconciling D4, D15, invariants 10 and 12, and the intake sheet (proposed)
+
+Proposed 2026-12-19 (pi-review of PR #4). Supersedes the parts of earlier entries below; `PLAN.md` and
+`docs/BUILD.md` are edited in the same commit to match.
+- **D4 (full offline replica) is amended by D37, D39 and D44.** Every device keeps an offline replica, but how much
+  is a per-device option: the Mac every note body by default, the phone a medium set. D35's "phone storage not
+  decided" is superseded by D44.
+- **D15 and D4's shared-client rule are amended by D36.** The desktop agent is a second sync implementation, so
+  BUILD invariant 10 now says it must pass the same JSON sync fixtures as the TypeScript client (base hashes, 409s,
+  tombstones, idempotent ids). BUILD S13 and the `PLAN.md` S13 row say the same.
+- **BUILD invariant 12 and the intake sheet gain one named exception.** Besides the AI slice, the capture door
+  (D38, D40) is an outbound call: the server polls its own separate Cloudflare Worker queue. Boundary, to be
+  written into the capture door's service doc before the first call: the Worker holds only captured text until the
+  server acknowledges it, then deletes it, and unacknowledged items expire after a set time (proposed 14 days);
+  it has no read path; each token is hashed, scoped to append, rate limited, and each item is size capped
+  (proposed 64 KiB); no content is logged; the Worker never sees the vault. The poll is not a second writer: items
+  go through the single write path. No live Worker in tests or CI: a hand-written fake behind an interface.
+- **S12 paths:** apps that follow `docs/EXPORT.md` use its paths; the `services/<service>/<slug>.md` default stays
+  for services that do not. `Saved/<kind-slug>/` uses a normalised slug of `kind`, so free text can never become
+  an unsafe path segment.
+- **Margin notes:** the `PLAN.md` remaining-questions item no longer lists `^1` versus `[^1]` as open (D34).

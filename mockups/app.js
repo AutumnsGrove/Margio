@@ -582,7 +582,7 @@ function ovCapture(p) {
       <div class="capsg" data-slot="capsg" aria-live="polite">${capSuggestHTML()}</div>
       <div class="capmeta"><span class="wrapf">${where}${menu}</span><span class="grow"></span>${queued ? `<span class="tag">${ic('cloudoff', 'sm')} Offline, will queue</span>` : ''}${S.capBookmark ? `<span class="tag ok">${ic('bookmark', 'sm')} Bookmark</span>` : ''}</div>
       ${logT}
-      <div class="row2" style="justify-content:flex-end">${p ? '' : '<span class="note" style="flex:1">Cmd+Enter sends. Stamped with this device\'s clock. ' + flag('G9', 'Which day counts after midnight?') + '</span>'}${abtn('capsend', '', ic('send', 'sm') + ' Save', 'btn pri', '', `data-in="capbtn" ${S.capText.trim() ? '' : 'disabled'}`)}</div>
+      <div class="row2" style="justify-content:flex-end">${p ? '' : '<span class="note" style="flex:1">Cmd+Enter sends. The day comes from your home time zone, set in Settings.</span>'}${abtn('capsend', '', ic('send', 'sm') + ' Save', 'btn pri', '', `data-in="capbtn" ${S.capText.trim() ? '' : 'disabled'}`)}</div>
     </div></section>`;
 }
 
@@ -814,7 +814,7 @@ function dailyView(p) {
     <div class="dgrid"><div style="display:grid;gap:18px"><div class="card"><h3>Captured today</h3><div class="tl">${entries}</div>${abtn('captoday', '', ic('plus', 'sm') + ' Add to today', 'btn pri', '', 'style="justify-self:start"')}</div>
       <div class="widgets2">${widgetHTML('```widget tasks\n```')}${widgetHTML('```widget inbox\n```')}</div>
       <div class="card"><h3>Body</h3><div class="doc" style="padding:0;font-size:16px"><p>Slow morning. The starter doubled, so bread tonight. Thinking about what <span class="wl" data-act="open" data-arg="Capture gestures">Capture gestures</span> should feel like on the lock screen.</p></div></div></div>
-      <div class="card"><h3>December 2026 ${flag('G9', 'Day boundary and templates are open questions')}</h3><div class="cal">${cells}</div><p class="note">A dot means a note exists. Today's file is created on the first write.</p></div></div></div>`,
+      <div class="card"><h3>December 2026</h3><div class="cal">${cells}</div><p class="note">A dot means a note exists. Today's file is created on the first write. The day starts at ${S.opt.dayStart === '0' ? 'midnight' : S.opt.dayStart + ' am'} in your home time zone.</p></div></div></div>`,
   };
 }
 
@@ -846,7 +846,7 @@ function runInbox(arg) {
   if (!x) return;
   if (how === 'pick') { S.movePick = S.movePick === +i ? null : +i; render(); return; }
   S.movePick = null;
-  if (how === 'file') { S.inbox.splice(+i, 1); S.extra.push([x.title, dest, [], [], x.title, 'now', 4]); toast('Moved "' + x.title + '" to ' + pathShow(dest) + '. Send it back from the note menu.'); render(); return; }
+  if (how === 'file') { S.inbox.splice(+i, 1); const ex = allNotes().find((n) => n[0] === x.title && n[1] === 'Inbox'); if (ex) ex[1] = dest; else S.extra.push([x.title, dest, [], [], x.title, 'now', 4]); toast('Moved "' + x.title + '" to ' + pathShow(dest) + '. Send it back from the note menu.'); render(); return; }
   if (how === 'person') { x.person = null; toast('Linked ' + 'the person into the note'); render(); return; }
   S.inbox.splice(+i, 1);
   if (how === 'append') toast('Added to "' + x.best[0] + '" as a quote. The fleeting note moved to Archive.');
@@ -953,7 +953,7 @@ function prefsView(p) {
     c = `<div class="card"><h3>Your data</h3><div class="row2">${abtn('toast', 'Zip made from this device (mockup)', ic('download', 'sm') + ' Export all notes', 'btn')}${flag('G8', 'Works even if the server is down')}${abtn('go', 'trash', ic('trash', 'sm') + ` Trash (${S.trash.length})`, 'btn')}${abtn('go', 'firstsync', 'See first sync', 'btn')}</div><p class="note">The vault is plain markdown on the server. This export is a second copy from what is on this device.</p></div><p class="note">Margio v0.1.0 · build 46c7171 · API v1</p>`;
   }
   if (!sec) {
-    const sum = { sync: st.t, device: "Autumn's iPhone, storage kept", capture: S.opt.defDest === 'note' ? 'Starts a new note' : S.opt.defDest === 'fleeting' ? 'Starts a fleeting note' : 'Starts a journal line', editor: 'Format bar ' + (S.opt.editorBar ? 'on' : 'off'), vines: S.opt.vines ? 'On' : 'Off', suggest: S.opt.suggest ? 'On' : 'Off', contacts: PEOPLE.length + ' people', widgets: S.opt.widgets ? 'On' : 'Off', bookmarks: S.bookmarks.length + ' saved', daily: 'Journal/YYYY, day starts 4 am', look: 'Estate, dark, amber', local: 'Not built yet', data: 'Export, trash, first sync' };
+    const sum = { sync: st.t, device: "Autumn's iPhone, storage kept", capture: S.opt.defDest === 'note' ? 'Starts a new note' : S.opt.defDest === 'fleeting' ? 'Starts a fleeting note' : 'Starts a journal line', editor: 'Format bar ' + (S.opt.editorBar ? 'on' : 'off'), vines: S.opt.vines ? 'On' : 'Off', suggest: S.opt.suggest ? 'On' : 'Off', contacts: PEOPLE.length + ' people', widgets: S.opt.widgets ? 'On' : 'Off', bookmarks: S.bookmarks.length + ' saved', daily: 'Journal/YYYY, day starts ' + (S.opt.dayStart === '0' ? 'at midnight' : 'at ' + S.opt.dayStart + ' am'), look: 'Estate, dark, amber', local: 'Not built yet', data: 'Export, trash, first sync' };
     const G = [['Sync', ['sync', 'device']], ['Writing', ['capture', 'editor', 'vines']], ['Smart help', ['suggest', 'contacts', 'widgets', 'bookmarks']], ['Reading', ['reading']], ['Notes', ['daily']], ['App', ['look', 'local', 'data']]];
     const row = (id) => { const [, l, ico] = SECS.find((x) => x[0] === id); return abtn('setsec', id, `<span class="si">${ic(ico, 'sm')}</span><span class="sl"><b>${l}</b><span>${esc(sum[id])}</span></span>${ic('chevR', 'sm')}`, 'srowl'); };
     return { top: pageTop('Settings', p), body: `<div class="page setpage">${G.map(([g, ids]) => `<div><div class="sect" style="padding-left:4px">${g}</div><div class="slist">${ids.map(row).join('')}</div></div>`).join('')}<p class="note">Margio v0.1.0 · build 46c7171 · API v1</p></div>` };
@@ -1243,8 +1243,9 @@ const ACT = {
       render(); toast('Saved to Literature' + (q.sent ? ' and the slip box' : ''), 'undohl'); return;
     }
     const i = S.doc.findIndex((r) => kind(r) === 'p' && /\. /.test(r)); if (i < 0) return;
-    const before = S.doc[i]; const sentence = before.split('. ')[0] + '.';
-    if (before.includes('==' + sentence)) { render(); toast('Already highlighted'); return; }
+    const before = S.doc[i]; const sentence = before.replace(/==/g, '').split('. ')[0] + '.';
+    if (before.includes('==' + sentence + '==')) { render(); toast('Already highlighted'); return; }
+    if (!before.includes(sentence)) { render(); toast('Could not find a plain sentence to mark'); return; }
     S.doc[i] = before.replace(sentence, '==' + sentence + '==');
     S.lastHl = { doc: i, before };
     render(); toast('Highlighted in the note', 'undohl');

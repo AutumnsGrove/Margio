@@ -339,3 +339,10 @@ She asked to settle where a highlight made while listening goes. Answers (all re
 > support later ... having a great transit endpoint makes things better when its needed."
 
 → D44.
+
+## Round 5o — 2026-12-19 — pi-review on PR #4
+
+pi-review found that D36 to D40 contradicted settled docs (D4, BUILD invariants 10 and 12, the PLAN intake sheet),
+that three places in the mockups still showed the day boundary as open, that filing from the slip box left a
+duplicate, that a repeat highlight corrupted markdown, and that `Saved/<kind>/` used free text in a path. All were
+fixed; D45 is the superseding entry. No new answers from her.
