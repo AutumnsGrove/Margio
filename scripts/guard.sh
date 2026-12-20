@@ -82,26 +82,34 @@ check_seeds() {
 
 check_stack() {
   # A dependency without a STACK.md row is a build failure. This is the mechanical half for npm package names
-  # and Go module paths; the human half is the reason column in STACK.md.
-  local missing=0 pkg
+  # and Go module paths; the human half is the reason column in STACK.md. Parser failures are not masked:
+  # a broken extraction must fail the guard, never silently report success with no dependencies.
+  local missing=0 pkg web_deps go_deps
   if [ -f web/package.json ]; then
+    web_deps="$(sed -n '/"dependencies"[[:space:]]*:/,/}/p; /"devDependencies"[[:space:]]*:/,/}/p' web/package.json |
+      sed -n 's/^[[:space:]]*"\([^"]*\)"[[:space:]]*:[[:space:]]*"\(.*\)/\1/p')"
     while IFS= read -r pkg; do
       [ -n "$pkg" ] || continue
       if ! grep -qF -- "$pkg" STACK.md; then
         echo "guard: web dependency $pkg has no STACK.md row" >&2
         missing=1
       fi
-    done < <(sed -n '/"dependencies"[[:space:]]*:/,/}/p; /"devDependencies"[[:space:]]*:/,/}/p' web/package.json |
-      sed -n 's/^[[:space:]]*"\([^"]*\)"[[:space:]]*:[[:space:]]*".*/\1/p')
+    done <<< "$web_deps"
   fi
   if [ -f go.mod ]; then
+    go_deps="$(awk '
+      /^require[[:space:]]*\(/ { in_require=1; next }
+      in_require && /^\)/ { in_require=0; next }
+      in_require && NF>=2 && $1 !~ /^\/\// { print $1; next }
+      /^require [^(]/ { print $2 }
+    ' go.mod)"
     while IFS= read -r pkg; do
       [ -n "$pkg" ] || continue
       if ! grep -qF -- "$pkg" STACK.md; then
         echo "guard: Go dependency $pkg has no STACK.md row" >&2
         missing=1
       fi
-    done < <(awk '/^require[[:space:]]*\(/{in=1; next} in && /^\)/{in=0} in && NF>=2 && $1 !~ /^\/\//{print $1} /^require [^(]/{print $2}' go.mod 2>/dev/null || true)
+    done <<< "$go_deps"
   fi
   [ "$missing" -eq 0 ] || fail "STACK.md rows"
   echo "guard: every manifest dependency has a STACK.md row ok"
