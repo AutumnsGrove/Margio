@@ -1,0 +1,305 @@
+// Package archtest enforces Inky Letters' own structural rules with normal go tests. Rules live in
+// docs/BUILD.md §2 and docs/STANDARDS.md; this is the mechanical half.
+package archtest
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+)
+
+const module = "github.com/AutumnsGrove/ink"
+
+type pkg struct {
+	ImportPath   string
+	Dir          string
+	Imports      []string
+	TestImports  []string
+	XTestImports []string
+	GoFiles      []string
+}
+
+func repoRoot(t *testing.T) string {
+	t.Helper()
+	root, err := filepath.Abs(filepath.Join("..", ".."))
+	if err != nil {
+		t.Fatalf("resolve repo root: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "go.mod")); err != nil {
+		t.Fatalf("repo root %s has no go.mod: %v", root, err)
+	}
+	return root
+}
+
+func listPackages(t *testing.T) []pkg {
+	t.Helper()
+	cmd := exec.CommandContext(context.Background(), "go", "list", "-json", "./...")
+	cmd.Dir = repoRoot(t)
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("go list: %v", err)
+	}
+	var pkgs []pkg
+	dec := json.NewDecoder(strings.NewReader(string(out)))
+	for dec.More() {
+		var p pkg
+		if err := dec.Decode(&p); err != nil {
+			t.Fatalf("decode go list: %v", err)
+		}
+		if p.ImportPath == "" || len(p.GoFiles) == 0 {
+			continue
+		}
+		pkgs = append(pkgs, p)
+	}
+	return pkgs
+}
+
+func allImports(p pkg) []string {
+	out := make([]string, 0, len(p.Imports)+len(p.TestImports)+len(p.XTestImports))
+	out = append(out, p.Imports...)
+	out = append(out, p.TestImports...)
+	out = append(out, p.XTestImports...)
+	return out
+}
+
+func TestImportRules(t *testing.T) {
+	for _, p := range listPackages(t) {
+		for _, imp := range allImports(p) {
+			if p.ImportPath == module+"/cmd/ink" && strings.HasPrefix(imp, module+"/") && imp != module+"/internal/cli" {
+				t.Errorf("cmd/ink imports %s; a command imports only internal/cli", imp)
+			}
+			if imp == module+"/internal/webui" && p.ImportPath != module+"/internal/cli" {
+				t.Errorf("%s imports internal/webui; only internal/cli may embed the UI", p.ImportPath)
+			}
+			if imp == "database/sql" && !strings.HasPrefix(p.ImportPath, module+"/internal/store") {
+				t.Errorf("%s imports database/sql; SQL lives only in internal/store", p.ImportPath)
+			}
+		}
+	}
+}
+
+var (
+	exitRE   = regexp.MustCompile(`\b(os|syscall)\.Exit\(`)
+	routeRE  = regexp.MustCompile(`http\.(NewServeMux|HandleFunc|Handle|ListenAndServe)\b`)
+	svelteRE = regexp.MustCompile(`(?m)^\s*import\b.*(svelte|\$app|\$lib)`)
+)
+
+func walkGo(t *testing.T, root string, fn func(path string, body string)) {
+	t.Helper()
+	err := filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			switch d.Name() {
+			case ".git", "node_modules", "bin", ".svelte-kit", "build", "dist":
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !strings.HasSuffix(path, ".go") {
+			return nil
+		}
+		b, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		fn(path, string(b))
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("walk %s: %v", root, err)
+	}
+}
+
+func TestExitOnlyInCmd(t *testing.T) {
+	root := repoRoot(t)
+	walkGo(t, root, func(path, body string) {
+		rel, _ := filepath.Rel(root, path)
+		if strings.HasPrefix(rel, "cmd/") {
+			return
+		}
+		if exitRE.MatchString(body) {
+			t.Errorf("%s calls os.Exit/syscall.Exit; only cmd/ink may", rel)
+		}
+	})
+}
+
+func TestRouteHandlingOnlyInServer(t *testing.T) {
+	root := repoRoot(t)
+	walkGo(t, root, func(path, body string) {
+		if strings.HasSuffix(path, "_test.go") {
+			return
+		}
+		rel, _ := filepath.Rel(root, path)
+		if strings.HasPrefix(rel, "internal/server/") {
+			return
+		}
+		if routeRE.MatchString(body) {
+			t.Errorf("%s handles HTTP routes; route handling lives in internal/server", rel)
+		}
+	})
+}
+
+func TestWebSyncIsDOMFree(t *testing.T) {
+	dir := filepath.Join(repoRoot(t), "web", "src", "lib", "sync")
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return // arrives with S8a/X1
+		}
+		t.Fatalf("read %s: %v", dir, err)
+	}
+	for _, e := range entries {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".ts") {
+			continue
+		}
+		b, err := os.ReadFile(filepath.Join(dir, e.Name()))
+		if err != nil {
+			t.Fatalf("read %s: %v", e.Name(), err)
+		}
+		if svelteRE.Match(b) {
+			t.Errorf("web/src/lib/sync/%s imports Svelte/DOM modules; the sync client is plain TS", e.Name())
+		}
+	}
+}
+
+func repoFile(t *testing.T, name string) string {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(repoRoot(t), name))
+	if err != nil {
+		t.Fatalf("read %s: %v", name, err)
+	}
+	return string(b)
+}
+
+func TestComposeIsHardened(t *testing.T) {
+	compose := repoFile(t, "docker-compose.yml")
+	for _, want := range []string{
+		"read_only: true",
+		"cap_drop: [ALL]",
+		"no-new-privileges:true",
+		"mem_limit: 256m",
+		"memswap_limit: 384m",
+		"127.0.0.1:${INK_PORT:-8901}:8080",
+		"./data:/data",
+		"./update-signal:/update-signal",
+		"./.env:/run/ink/env:ro",
+		"restart: unless-stopped",
+		"${INK_UID:-1000}:${INK_GID:-1000}",
+		"${INK_IMAGE:",
+		"INK_ADDR: 0.0.0.0:8080",
+		"INK_OWNER_LOGIN: ${INK_OWNER_LOGIN",
+		"INK_ALLOWED_HOSTS: ${INK_ALLOWED_HOSTS",
+		"INK_ALLOWED_ORIGINS: ${INK_ALLOWED_ORIGINS",
+	} {
+		if !strings.Contains(compose, want) {
+			t.Errorf("docker-compose.yml missing %q", want)
+		}
+	}
+	for _, line := range strings.Split(compose, "\n") {
+		if strings.HasPrefix(strings.TrimSpace(line), "build:") {
+			t.Error("docker-compose.yml has a build: key; the potato never builds")
+		}
+		if strings.Contains(line, "docker.sock") {
+			t.Error("docker-compose.yml mounts the Docker socket")
+		}
+	}
+}
+
+func TestDockerfileIsHardened(t *testing.T) {
+	dockerfile := repoFile(t, "Dockerfile")
+	for _, want := range []string{
+		"gcr.io/distroless/static-debian12:nonroot@sha256:",
+		"USER nonroot:nonroot",
+		"HEALTHCHECK",
+		`CMD ["/ink", "healthcheck"]`,
+		`ENTRYPOINT ["/ink", "serve"]`,
+		"github.com/AutumnsGrove/ink/internal/version.Version",
+		"-trimpath",
+		"CGO_ENABLED=0",
+		"node:26-alpine@sha256:",
+		"golang:1.27.5-trixie@sha256:",
+		"org.opencontainers.image.title=\"Inky Letters\"",
+	} {
+		if !strings.Contains(dockerfile, want) {
+			t.Errorf("Dockerfile missing %q", want)
+		}
+	}
+	if got := strings.Count(dockerfile, "FROM --platform=$BUILDPLATFORM"); got != 2 {
+		t.Errorf("Dockerfile has %d $BUILDPLATFORM stages, want 2 (web and Go)", got)
+	}
+	if got := strings.Count(dockerfile, "@sha256:"); got < 3 {
+		t.Errorf("Dockerfile has %d digest pins, want at least 3 base images pinned", got)
+	}
+	if strings.Contains(dockerfile, "apt-get") || strings.Contains(dockerfile, "apk add") {
+		t.Error("Dockerfile installs system packages at runtime; the image needs none")
+	}
+}
+
+func TestConfigSurfaceFiles(t *testing.T) {
+	env := repoFile(t, ".env.example")
+	for _, name := range []string{
+		"INK_IMAGE", "INK_UID", "INK_GID", "INK_PORT", "INK_OWNER_LOGIN",
+		"INK_ALLOWED_HOSTS", "INK_ALLOWED_ORIGINS",
+	} {
+		if !strings.Contains(env, name+"=") {
+			t.Errorf(".env.example missing %s", name)
+		}
+	}
+	ignore := repoFile(t, ".gitignore")
+	for _, want := range []string{".env", "/data/", "/update-signal/", "internal/webui/dist/*"} {
+		if !strings.Contains(ignore, want) {
+			t.Errorf(".gitignore missing %q", want)
+		}
+	}
+	dockerignore := repoFile(t, ".dockerignore")
+	for _, want := range []string{".env", "web/node_modules", "internal/webui/dist"} {
+		if !strings.Contains(dockerignore, want) {
+			t.Errorf(".dockerignore missing %q", want)
+		}
+	}
+}
+
+func TestScriptsParse(t *testing.T) {
+	for _, name := range []string{"deploy/install.sh", "scripts/guard.sh"} {
+		cmd := exec.CommandContext(context.Background(), "bash", "-n", filepath.Join(repoRoot(t), name))
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Errorf("bash -n %s: %v\n%s", name, err, out)
+		}
+	}
+	info, err := os.Stat(filepath.Join(repoRoot(t), "deploy/install.sh"))
+	if err != nil {
+		t.Fatalf("stat deploy/install.sh: %v", err)
+	}
+	if info.Mode()&0o111 == 0 {
+		t.Error("deploy/install.sh is not executable")
+	}
+}
+
+func TestCIWorkflowShape(t *testing.T) {
+	ci := repoFile(t, ".github/workflows/ci.yml")
+	for _, want := range []string{
+		"name: ci",
+		"pull_request:",
+		"permissions:",
+		"contents: read",
+		"  go:",
+		"  web:",
+		"  guard:",
+		"gitleaks/gitleaks-action@",
+		"make fuzz-smoke",
+		"pnpm run lint",
+		"pnpm run format:check",
+		"bash scripts/guard.sh all",
+	} {
+		if !strings.Contains(ci, want) {
+			t.Errorf(".github/workflows/ci.yml missing %q", want)
+		}
+	}
+}

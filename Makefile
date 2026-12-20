@@ -16,7 +16,7 @@ GO_FILES   := $(shell find . -name '*.go' -not -path './$(WEB_DIR)/node_modules/
 GOVERSION  := $(shell $(GO) env GOVERSION)
 
 .DEFAULT_GOAL := check
-.PHONY: help check fmt fmt-check vet lint test nocgo web web-check guard gitleaks build clean tidy version verify-embed
+.PHONY: help check check-fast fmt fmt-check vet lint test nocgo web web-check guard gitleaks build clean tidy version verify-embed fuzz-smoke
 
 help: ## Show this help
 	@grep -hE '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-14s\033[0m %s\n", $$1, $$2}'
@@ -25,6 +25,8 @@ help: ## Show this help
 
 check: fmt-check vet lint test guard web-check ## Everything CI requires, locally
 	@echo "check: all green"
+
+check-fast: fmt-check vet test guard ## The quick subset for a pre-commit hook (skips lint and the web build)
 
 fmt: ## Format Go and the docs
 	$(GO) run mvdan.cc/gofumpt@v0.12.0 -l -w . || gofumpt -w .
@@ -84,7 +86,7 @@ web-check: ## svelte-check, lint, format and Vitest for the frontend (skipped un
 	@if [ ! -f $(WEB_DIR)/package.json ]; then \
 	  echo "web-check: no $(WEB_DIR)/package.json yet, skipped"; \
 	else \
-	  cd $(WEB_DIR) && $(PNPM) install --frozen-lockfile && $(PNPM) run check && $(PNPM) run test:unit; \
+	  cd $(WEB_DIR) && $(PNPM) install --frozen-lockfile && $(PNPM) run check && $(PNPM) run lint && $(PNPM) run format:check && $(PNPM) run test:unit; \
 	fi
 
 ## --- build ---------------------------------------------------------------------------------------------
