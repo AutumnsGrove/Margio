@@ -20,7 +20,8 @@ doc that is wrong — never quietly pick one. Workflow and read order live in `A
   gets **happy, bad and sad** routes named that way. Fuzz every parser and security-boundary validator. No
   sleeping, no wall clock, no network beyond `httptest`; inject clock and IDs; `-race -shuffle=on`.
 - **Public repo = public logs.** Synthetic notes only in fixtures, tests, CI logs, screenshots. No real note
-  content, no secrets, no keys, no `.env` in the repo, a log, an error or a fixture.
+  content or note paths (a path is a title), no secrets, no keys, no `.env` in the repo, a log, an error or a
+  fixture. Logs carry route templates, statuses and counts only.
 - **Secrets** live in `~/ink/.env` (mode 0600), names only in docs.
 - **No dependency without a `STACK.md` row.** Standard library first.
 - **Go**: pure Go, `CGO_ENABLED=0` except `go test -race`; `modernc.org/sqlite`, never `mattn/go-sqlite3`;
@@ -31,11 +32,15 @@ doc that is wrong — never quietly pick one. Workflow and read order live in `A
   plain CSS with tokens (no Tailwind, no component library, no CSS-in-JS), one typed client module
   (components never `fetch` or open a socket directly), no third-party font, icon or script at runtime, no
   em dashes and no emojis in UI copy. Built output is not committed (`web/build/.gitkeep` stays).
-- **Service worker**: precaches the shell only; **never** caches `/api/*`, `/healthz`, a socket upgrade or
-  note content. A test pins both halves.
+- **Service worker**: precaches the shell only; **never** caches `/api/*`, `/healthz`, a socket upgrade, note
+  content or blobs. API responses including blobs are `Cache-Control: no-store`. A test pins both halves.
 - **Exposure**: listen on `127.0.0.1:8901`; `tailscale serve` is the only way in. No Funnel, no `0.0.0.0`,
   no accounts. Refuse requests whose `Host` is not allowlisted; refuse state-changing requests and socket
-  upgrades whose `Origin` does not match; `/healthz` is exempt. The loopback probe host must be allowed.
+  upgrades whose `Origin` does not match. `/healthz` is exempt from Host, Origin and identity, and the loopback
+  probe host must be allowed. Enforce `Tailscale-User-Login` on every other route except `/api/ingest`, which
+  uses a per-service bearer token, still requires an allowlisted Host, accepts an absent Origin for
+  server-to-server calls and refuses a mismatched one (D9, D49); tokens are constant-time compared and never
+  logged.
 - **`/healthz`** returns exactly `{"status":"ok","version":"<v>"}` (two fields), touches nothing, never waits
   on the database, a model or a lock.
 - **Docs in the same commit** as the code that made them true. A design choice is appended to

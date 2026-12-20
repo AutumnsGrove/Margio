@@ -372,11 +372,13 @@ land in. "Done when" is the gate — a slice is not done because the code exists
   `scripts/guard.sh` expanded (embed placeholder, no committed build output, exit only under cmd, STACK/import
   check, gitleaks); `make check-fast` for the pre-commit hook; docs: `docs/INSTALL.md` skeleton.
 - **Done when**: `docker compose up -d` on the laptop serves `/` and `/healthz` on loopback; requests to
-  `/api/*` without the identity header → 403, with it + matching Host → passes guards, with a foreign Origin
-  → 403; `/healthz` answers with none of the identity/Origin headers and passes any Host; the shell response
-  carries the CSP, no-inline-script policy and cache headers; `make check` and CI green; guards have
-  happy/bad/sad tests and a fuzz target for the header validators; `ink healthcheck` hits loopback and `ink
-  snapshot` is a tested no-op; `docker compose config` shows both memory caps and no `build:` key.
+  `/api/*` other than `/api/ingest` without the identity header → 403, with it + matching Host → passes
+  guards, with a foreign Origin → 403; `/api/ingest` skips the identity header, passes with an allowlisted Host
+  and absent Origin, and refuses a mismatched Origin with 403; `/healthz` answers with none of the
+  identity/Origin headers and passes any Host; the shell response carries the CSP, no-inline-script policy
+  and cache headers; `make check` and CI green; guards have happy/bad/sad tests and a fuzz target for the
+  header validators; `ink healthcheck` hits loopback and `ink snapshot` is a tested no-op; `docker compose
+  config` shows both memory caps and no `build:` key.
 - **Gates**: none expected. (The container binding `0.0.0.0:8080` inside the bridge namespace is not the
   host-interface trap — the published port is loopback-only.)
 

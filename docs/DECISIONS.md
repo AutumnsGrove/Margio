@@ -570,4 +570,5 @@ Settled 2026-12-20 in the planning alignment pass before Phase 1. Aligns the pla
   pre-commit hook. S9 adds `tools/covercheck` and the remaining CI jobs; `fuzz-smoke` joins `go` with the first
   fuzz target at S3. The missing Testing Library, Playwright and axe rows are in `STACK.md` for S4.
 - **Docs moved with it.** `PLAN.md`, `docs/BUILD.md`, `README.md`, `STACK.md`, `docs/CI.md`,
-  `docs/STANDARDS.md`, `docs/TESTING.md` and `SECURITY.md` are updated in the same commit as this entry.
+  `docs/STANDARDS.md`, `docs/TESTING.md`, `SECURITY.md` and `CLAUDE.md` are updated in the same commit as this
+  entry.
