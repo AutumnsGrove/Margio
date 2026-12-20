@@ -19,7 +19,5 @@ export default defineConfig(async () => ({
   test: {
     include: ['src/**/*.test.ts'],
     environment: 'node',
-    // Until the first real test lands with the sync client. Remove once src/**/*.test.ts exists.
-    passWithNoTests: true,
   },
 }));

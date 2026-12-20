@@ -664,5 +664,9 @@ maskable safe zone, which lets one master serve both `any` and `maskable`. The o
 `mockups/icon/` so the reasons are not re-litigated: the nib (A), the i and its drop (B, which read as a candle
 flame until the drop was tipped), the letter and seal (D), and the cream page (G1).
 
-Only the favicon and the touch icon are linked from `app.html` today. The manifest, its separate maskable
-entries and the service worker stay with S8a. Divergence from the house sheet: none.
+`app.html` links the manifest, the favicon and the opaque touch icon. `web/static/manifest.webmanifest` follows
+Harbor's, the house reference: `any` and `maskable` are separate entries on separate files, the colours are the
+page tone, and there is no share target because nothing in the plan asks for one. `web/src/lib/pwa.test.ts`
+pins it (every icon exists at the size it claims, no file is both `any` and `maskable`, and the manifest, the
+head and the master agree on the colour). The service worker stays with S8a. Divergence from the house sheet:
+none.

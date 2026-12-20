@@ -290,7 +290,7 @@ Why the phases are in this order:
 | S3 | 2 | Data layer: vault dir (folders), `attachments/` blobs, SQLite schema + migrations, FTS5 check, fs watcher, `snapshot`, `doctor`, `reindex` | not started |
 | S4 | 3 | Editor: CM6 live preview + Reading mode, extras (tasks, frontmatter, highlights/callouts, embeds, math, Mermaid), note open/save, writing-first shell, dark estate palette, settings shell with the update screen | not started |
 | S6a | 3 | Daily notes (`Journal/YYYY`), quick capture composer sheet, note-first capture into `Inbox/`, the slip box with move-to-folder (D22–D26, D40) | not started |
-| S8a | 3 | Replica core: IndexedDB store, outbox, sync client (DOM-free TS), conflict/merge UI, service worker shell, manifest + icons, staleness banner | not started |
+| S8a | 3 | Replica core: IndexedDB store, outbox, sync client (DOM-free TS), conflict/merge UI, service worker shell, staleness banner (the manifest and icons landed early, D54) | not started |
 | S8b | 4 | On the phone: Home Screen install, medium cache + batch bodies (D44), `persist()` (G4), history + trash (G3), export (G8), offline Playwright (WebKit + Chromium) | not started |
 | S10 | 5 | Backups: R2 bucket, nightly timer, restore drill — **before** the import | not started |
 | S3b | 5 | Import: test folder first, then AutumnsGarden markdown-only pass, cutover runbook (G17) | not started |
