@@ -400,7 +400,7 @@ land in. "Done when" is the gate — a slice is not done because the code exists
   check is behind the identity lock and the watcher sends `Tailscale-User-Login` from `.env`, so it is not an
   exempt route (D49, D51, D52); `docs/UPDATE.md`
   and the fleshed-out `docs/INSTALL.md`, including
-  `tailscale serve --https=8901 http://127.0.0.1:8901` (trap 7); **file the Meridian planning issue**; install
+  `tailscale serve --https=8902 http://127.0.0.1:8902` (trap 7); **file the Meridian planning issue**; install
   on the potato through `deploy/install.sh`; `deploy/meridian/*` from the snippets in `homelab/docs/ink.md`
   (everyday section, build-stamp vital, control target, observed watcher unit); the homelab README service
   entry, Quick Access row, port-map row (stop saying reserved), backup row and changelog entry;

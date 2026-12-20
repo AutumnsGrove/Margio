@@ -85,7 +85,7 @@ log "data, update-signal and .env are owned by $uid:$gid"
 # ── 3. the port is free ─────────────────────────────────────────────────────
 
 port="$(read_env INK_PORT || true)"
-port="${port:-8901}"
+port="${port:-8902}"
 in_use=0
 if command -v ss >/dev/null 2>&1; then
 	if ss -ltn "sport = :$port" 2>/dev/null | grep -q LISTEN; then in_use=1; fi

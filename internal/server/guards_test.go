@@ -7,22 +7,22 @@ import (
 
 func TestHostAllowed(t *testing.T) {
 	allowed := map[string]struct{}{
-		"localhost:8901":                  {},
-		"127.0.0.1:8901":                  {},
-		"lepotato.taild95077.ts.net:8901": {},
+		"localhost:8902":                  {},
+		"127.0.0.1:8902":                  {},
+		"lepotato.taild95077.ts.net:8902": {},
 	}
 	tests := []struct {
 		name string
 		host string
 		want bool
 	}{
-		{"happy exact", "localhost:8901", true},
-		{"happy case fold", "LOCALHOST:8901", true},
-		{"happy surrounding spaces", " 127.0.0.1:8901 ", true},
+		{"happy exact", "localhost:8902", true},
+		{"happy case fold", "LOCALHOST:8902", true},
+		{"happy surrounding spaces", " 127.0.0.1:8902 ", true},
 		{"bad unknown", "evil.example", false},
 		{"bad empty", "", false},
-		{"bad suffix", "localhost:8901.evil", false},
-		{"bad prefix", "evil.localhost:8901", false},
+		{"bad suffix", "localhost:8902.evil", false},
+		{"bad prefix", "evil.localhost:8902", false},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -35,23 +35,23 @@ func TestHostAllowed(t *testing.T) {
 
 func TestOriginAllowed(t *testing.T) {
 	allowed := map[string]struct{}{
-		"https://lepotato.taild95077.ts.net:8901": {},
-		"http://localhost:8901":                   {},
+		"https://lepotato.taild95077.ts.net:8902": {},
+		"http://localhost:8902":                   {},
 	}
 	tests := []struct {
 		name   string
 		origin string
 		want   bool
 	}{
-		{"happy tailnet", "https://lepotato.taild95077.ts.net:8901", true},
-		{"happy localhost", "http://localhost:8901", true},
-		{"happy case fold", "HTTPS://LEPOTATO.TAILD95077.TS.NET:8901", true},
+		{"happy tailnet", "https://lepotato.taild95077.ts.net:8902", true},
+		{"happy localhost", "http://localhost:8902", true},
+		{"happy case fold", "HTTPS://LEPOTATO.TAILD95077.TS.NET:8902", true},
 		{"bad foreign", "https://evil.example", false},
 		{"bad null", "null", false},
 		{"bad empty", "", false},
-		{"bad path", "https://lepotato.taild95077.ts.net:8901/x", false},
-		{"bad userinfo", "https://user@lepotato.taild95077.ts.net:8901", false},
-		{"bad scheme", "ftp://lepotato.taild95077.ts.net:8901", false},
+		{"bad path", "https://lepotato.taild95077.ts.net:8902/x", false},
+		{"bad userinfo", "https://user@lepotato.taild95077.ts.net:8902", false},
+		{"bad scheme", "ftp://lepotato.taild95077.ts.net:8902", false},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -87,10 +87,10 @@ func TestLoginAllowed(t *testing.T) {
 }
 
 func FuzzHostAllowed(f *testing.F) {
-	for _, seed := range []string{"localhost:8901", "LOCALHOST:8901", "evil.example", "", " localhost:8901 ", "localhost:8901\x00"} {
+	for _, seed := range []string{"localhost:8902", "LOCALHOST:8902", "evil.example", "", " localhost:8902 ", "localhost:8902\x00"} {
 		f.Add(seed)
 	}
-	allowed := map[string]struct{}{"localhost:8901": {}, "127.0.0.1:8901": {}}
+	allowed := map[string]struct{}{"localhost:8902": {}, "127.0.0.1:8902": {}}
 	f.Fuzz(func(t *testing.T, host string) {
 		if hostAllowed("", allowed) {
 			t.Fatal("empty host allowed")
@@ -107,16 +107,16 @@ func FuzzHostAllowed(f *testing.F) {
 
 func FuzzOriginAllowed(f *testing.F) {
 	for _, seed := range []string{
-		"https://lepotato.taild95077.ts.net:8901",
-		"http://localhost:8901",
+		"https://lepotato.taild95077.ts.net:8902",
+		"http://localhost:8902",
 		"https://evil.example",
 		"null",
 		"",
-		"https://user@lepotato.taild95077.ts.net:8901",
+		"https://user@lepotato.taild95077.ts.net:8902",
 	} {
 		f.Add(seed)
 	}
-	allowed := map[string]struct{}{"http://localhost:8901": {}}
+	allowed := map[string]struct{}{"http://localhost:8902": {}}
 	f.Fuzz(func(t *testing.T, origin string) {
 		if originAllowed("", allowed) {
 			t.Fatal("empty origin allowed")

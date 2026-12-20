@@ -77,7 +77,7 @@ If the watcher is wedged or a rollback failed, from `~/ink`:
 # What is pinned and what is running?
 grep '^INK_IMAGE=' .env
 docker compose ps
-curl -s http://127.0.0.1:8901/healthz
+curl -s http://127.0.0.1:8902/healthz
 
 # Latest watcher state
 cat update-signal/result update-signal/available.json update-signal/heartbeat 2>/dev/null

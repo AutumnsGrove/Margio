@@ -16,7 +16,7 @@ import (
 
 const (
 	// DefaultAddr is loopback only; tailscale serve is the only way in.
-	DefaultAddr      = "127.0.0.1:8901"
+	DefaultAddr      = "127.0.0.1:8902"
 	defaultDataDir   = "./data"
 	defaultUpdateDir = "./update-signal"
 )

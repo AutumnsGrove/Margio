@@ -273,7 +273,7 @@ func buildCSP(index []byte) string {
 }
 
 // Run serves on addr until ctx is cancelled, then shuts down gracefully. It returns nil after a clean
-// shutdown. The caller owns the listener address (127.0.0.1:8901 in the compose file).
+// shutdown. The caller owns the listener address (127.0.0.1:8902 in the compose file).
 func (s *Server) Run(ctx context.Context, addr string) error {
 	srv := &http.Server{
 		Addr:              addr,

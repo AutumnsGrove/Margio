@@ -13,7 +13,7 @@ values; the container receives only the runtime subset.
 |---|---|---|
 | `INK_IMAGE` | compose / watcher | Image reference (`ghcr.io/autumnsgrove/ink`, pinned by digest; a local build can use `ink:dev`) |
 | `INK_UID`, `INK_GID` | compose | Host uid/gid for `data/`, `update-signal/` and `.env` (default `1000`) |
-| `INK_PORT` | compose / probes | Host loopback port (default `8901`) |
+| `INK_PORT` | compose / probes | Host loopback port (default `8902`) |
 | `INK_ADDR` | container | Listen address inside the container; compose sets `0.0.0.0:8080`, published only on `127.0.0.1:${INK_PORT}` |
 | `INK_DATA_DIR`, `INK_UPDATE_DIR` | container | Data and watcher signal paths (compose sets `/data`, `/update-signal`) |
 | `INK_OWNER_LOGIN` | container / watcher | The exact `Tailscale-User-Login` header `tailscale serve` injects for the operator; the watcher also uses it for the authenticated `/api/busy` check |
@@ -30,11 +30,11 @@ in docs. The core app needs none.
 make check
 docker build -t ink:dev .
 INK_IMAGE=ink:dev INK_OWNER_LOGIN=owner@example.test \
-  INK_ALLOWED_HOSTS=localhost:8901,127.0.0.1:8901 \
-  INK_ALLOWED_ORIGINS=http://localhost:8901 \
+  INK_ALLOWED_HOSTS=localhost:8902,127.0.0.1:8902 \
+  INK_ALLOWED_ORIGINS=http://localhost:8902 \
   docker compose up -d
-curl -s http://127.0.0.1:8901/healthz
-curl -sI http://127.0.0.1:8901/ | grep -iE 'content-security|cache-control|etag'
+curl -s http://127.0.0.1:8902/healthz
+curl -sI http://127.0.0.1:8902/ | grep -iE 'content-security|cache-control|etag'
 docker compose config | grep -E 'mem_limit|memswap_limit|build'
 docker compose down
 ```
@@ -50,7 +50,7 @@ The host needs Docker with Compose, systemd, `flock` (util-linux), `curl` and `s
 cd ~/ink
 # Fill in .env: INK_OWNER_LOGIN, INK_ALLOWED_HOSTS, INK_ALLOWED_ORIGINS, and a published INK_IMAGE digest.
 sudo deploy/install.sh
-sudo tailscale serve --bg --https=8901 http://127.0.0.1:8901
+sudo tailscale serve --bg --https=8902 http://127.0.0.1:8902
 ```
 
 The installer is idempotent: it creates `data/` and `update-signal/`, writes `.env` from `.env.example` with
@@ -58,8 +58,8 @@ mode `0600` only when missing (then stops so you can fill it in), refuses a port
 installs and enables `ink-update.path` and `ink-tick.timer`, pulls the image, starts the container, and waits
 for `/healthz`.
 
-`--https=8901` is deliberate: bare `tailscale serve --bg 8901` serves 443, not 8901 (house trap 7). The
-tailnet URL is `https://lepotato.taild95077.ts.net:8901`; only `tailscale serve` reaches loopback.
+`--https=8902` is deliberate: bare `tailscale serve --bg 8902` serves 443, not 8902 (house trap 7). The
+tailnet URL is `https://lepotato.taild95077.ts.net:8902`; only `tailscale serve` reaches loopback.
 
 The container is non-root, read-only, drops all capabilities, has no Docker socket and declares
 `mem_limit: 256m` / `memswap_limit: 384m`.
@@ -67,7 +67,7 @@ The container is non-root, read-only, drops all capabilities, has no Docker sock
 ## Checks and baseline
 
 ```bash
-curl -s http://127.0.0.1:8901/healthz
+curl -s http://127.0.0.1:8902/healthz
 systemctl is-active ink-update.path ink-tick.timer
 docker inspect --format '{{.State.Health.Status}}' ink
 docker stats --no-stream ink
@@ -78,9 +78,9 @@ Record the measured memory baseline and the two caps in `homelab/docs/ink.md` (h
 ## Meridian and the homelab
 
 Add the snippets in `deploy/meridian/` to `~/Meridian/config.yaml`, `/etc/meridian/targets.json` and
-`/etc/meridian/observe.json` (the tile probes `http://localhost:8901/healthz`, the vital is the build stamp,
+`/etc/meridian/observe.json` (the tile probes `http://localhost:8902/healthz`, the vital is the build stamp,
 and the update action calls `ink-update.service`). The service page is `homelab/docs/ink.md`; the post-boot
-check adds `check_docker_health ink` and `check_http "Inky Letters" "http://localhost:8901/healthz"` to
+check adds `check_docker_health ink` and `check_http "Inky Letters" "http://localhost:8902/healthz"` to
 `maintenance-setup/service-healthcheck.sh`.
 
 ## Updating
