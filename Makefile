@@ -16,17 +16,17 @@ GO_FILES   := $(shell find . -name '*.go' -not -path './$(WEB_DIR)/node_modules/
 GOVERSION  := $(shell $(GO) env GOVERSION)
 
 .DEFAULT_GOAL := check
-.PHONY: help check check-fast fmt fmt-check vet lint test nocgo web web-check guard gitleaks build clean tidy version verify-embed fuzz-smoke
+.PHONY: help check check-fast fmt fmt-check vet lint test test-watcher nocgo web web-check guard gitleaks build clean tidy version verify-embed fuzz-smoke
 
 help: ## Show this help
 	@grep -hE '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-14s\033[0m %s\n", $$1, $$2}'
 
 ## --- checks --------------------------------------------------------------------------------------------
 
-check: fmt-check vet lint test guard web-check ## Everything CI requires, locally
+check: fmt-check vet lint test test-watcher guard web-check ## Everything CI requires, locally
 	@echo "check: all green"
 
-check-fast: fmt-check vet test guard ## The quick subset for a pre-commit hook (skips lint and the web build)
+check-fast: fmt-check vet test test-watcher guard ## The quick subset for a pre-commit hook (skips lint and the web build)
 
 fmt: ## Format Go and the docs
 	$(GO) run mvdan.cc/gofumpt@v0.12.0 -l -w . || gofumpt -w .
@@ -45,6 +45,9 @@ lint: ## staticcheck and golangci-lint
 
 test: ## go test -race -shuffle=on ./... (the only cgo use)
 	CGO_ENABLED=1 $(GO) test -race -shuffle=on -count=1 ./...
+
+test-watcher: ## The update watcher against fake docker/curl/timeout/sleep
+	bash deploy/watcher/test.sh
 
 fuzz-smoke: ## A short run of every fuzz target; guards the parsers that take untrusted input
 	@set -e; \
