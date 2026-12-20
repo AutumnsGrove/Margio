@@ -1,5 +1,5 @@
-// Package server holds Margio's HTTP surface: the health endpoint and the embedded shell now, the vault API
-// and the sync engine later. A health response never touches a note, a database or a clock
+// Package server holds the HTTP surface of Inky Letters: the health endpoint and the embedded shell now, the
+// vault API and the sync engine later. A health response never touches a note, a database or a clock
 // (docs/STANDARDS.md).
 package server
 
@@ -98,7 +98,7 @@ func (s *Server) Run(ctx context.Context, addr string) error {
 		}
 		errCh <- nil
 	}()
-	s.log.Info("margio listening", "addr", addr, "version", s.version)
+	s.log.Info("ink listening", "addr", addr, "version", s.version)
 
 	select {
 	case err := <-errCh:

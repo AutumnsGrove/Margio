@@ -1,4 +1,4 @@
-# Margio — workflow notes
+# Inky Letters — workflow notes
 
 The hard constraints live in `CLAUDE.md`; if the two files disagree, `CLAUDE.md` wins.
 
@@ -19,7 +19,7 @@ The hard constraints live in `CLAUDE.md`; if the two files disagree, `CLAUDE.md`
 make check          # the only command anyone needs to remember: fmt-check, vet, lint, test, guard
 make test           # go test -race -shuffle=on ./...
 make web            # build SvelteKit into the embed directory
-make build          # bin/margio
+make build          # bin/ink
 make clean
 ```
 

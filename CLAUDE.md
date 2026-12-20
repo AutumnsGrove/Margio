@@ -1,4 +1,4 @@
-# Margio — hard constraints
+# Inky Letters — hard constraints
 
 Read `PLAN.md` first; it is the source of truth for what and why. If two docs disagree, stop and fix the
 doc that is wrong — never quietly pick one. Workflow and read order live in `AGENTS.md`. If this file and
@@ -21,10 +21,10 @@ doc that is wrong — never quietly pick one. Workflow and read order live in `A
   sleeping, no wall clock, no network beyond `httptest`; inject clock and IDs; `-race -shuffle=on`.
 - **Public repo = public logs.** Synthetic notes only in fixtures, tests, CI logs, screenshots. No real note
   content, no secrets, no keys, no `.env` in the repo, a log, an error or a fixture.
-- **Secrets** live in `~/Margio/.env` (mode 0600), names only in docs.
+- **Secrets** live in `~/ink/.env` (mode 0600), names only in docs.
 - **No dependency without a `STACK.md` row.** Standard library first.
 - **Go**: pure Go, `CGO_ENABLED=0` except `go test -race`; `modernc.org/sqlite`, never `mattn/go-sqlite3`;
-  `cmd/margio` thin, logic in `internal/`; nothing outside `cmd/` calls `os.Exit`; errors wrapped with `%w`;
+  `cmd/ink` thin, logic in `internal/`; nothing outside `cmd/` calls `os.Exit`; errors wrapped with `%w`;
   `errors.Is`/`errors.As` in tests; log **or** return, never both; context first, deadlines on every network
   call, one owner and a shutdown path per goroutine.
 - **Frontend**: SvelteKit + Svelte 5 runes, `adapter-static`, TS strict, pnpm with a committed lockfile,
@@ -45,5 +45,5 @@ doc that is wrong — never quietly pick one. Workflow and read order live in `A
 
 ## The house sheet
 
-`../homelab/docs/project-start.md` is the standard this project is built to. Where Margio deliberately
+`../homelab/docs/project-start.md` is the standard this project is built to. Where Inky Letters deliberately
 diverges from it, record the divergence in `docs/DECISIONS.md` rather than silently departing.

@@ -1,6 +1,6 @@
 # Security
 
-Margio is a private, single-user notebook. It runs on one machine on a Tailscale tailnet and holds the
+Inky Letters is a private, single-user notebook. It runs on one machine on a Tailscale tailnet and holds the
 operator's own notes — the most personal data on the box. This file says how to report a problem and what
 the security model actually is, so a report lands in the right place.
 
@@ -27,7 +27,7 @@ and disagree with their real origin. The plan is to enforce the `Tailscale-User-
 
 The worst asset is the note content itself, which is the operator's own words and must never appear in a log,
 a fixture, a screenshot, a test or CI output. If the AI slice lands, the next worst asset is the provider key
-in `~/Margio/.env` (mode 0600, never in the repo, never in a log or an error body).
+in `~/ink/.env` (mode 0600, never in the repo, never in a log or an error body).
 
 ## What is a vulnerability here
 
@@ -49,5 +49,5 @@ in `~/Margio/.env` (mode 0600, never in the repo, never in a log or an error bod
 
 ## Supported versions
 
-Margio is deployed from `main` and from digest-pinned images. Only the current `main` is supported; there
+Inky Letters is deployed from `main` and from digest-pinned images. Only the current `main` is supported; there
 are no maintenance branches.

@@ -364,3 +364,32 @@ Answers:
 - Phone capture in the first cut: **the composer sheet plus the slip box**; the Worker capture door waits.
 
 → D46, the seven phases in `PLAN.md`, and `docs/BUILD.md` §8 regrouped under them.
+
+## Round 7 — 2026-12-20 — the name, settled: Inky Letters
+
+She wanted to hold off building until the name was right, and asked for a fresh round: paper writing, recording
+what is going on in life, a second brain, a little dreamy, simple wording, nothing fancy.
+
+> "the name for this project kind of highkey sucks. ... the vibe is.... paper writing. a place to write down
+> whats going on in your life. a place to record all your knowledge, like a second brain. the vibe can be a
+> little bit dreamy as well. nothing fancy on the wording - simpler is better. but margio? horrible name. it
+> was a fun quip my friend arturo came up with when i asked him either margins or folio and he was like
+> 'combine them lol' and i did and it kind of sucked so .... lets try and come up with a better name"
+
+The candidates went through page and book words, the slipbox/container family, warmth and the letter vein:
+
+> "i like the vibe of slipbox as well, maybe not the explicit name but like. some thing like it"
+>
+> Folio: "this is still the best one but im still not SUPER SOLD ON IT"
+> (what Folio was missing) "It needs more warmth"
+> Leaves: "still not super sold on these"
+> "i like the vibe of letters. maybe something in this vein? they are a bunch of letters afterall"
+> "what if it was like... inky letters or something? that sounds a little cheesy but it sounds nice enough.
+> im ok with a two worder"
+
+She settled on Inky Letters with a short internal name:
+
+> "Inky Letters, and we can hjave the internal name just be 'ink' so make it simpler. tha way we dont need
+> complex naming for our internal mechanisms"
+
+→ D47 (supersedes D1, closes D21).

@@ -1,14 +1,14 @@
 # Standards
 
-Margio is built to the house standard in `../homelab/docs/project-start.md` §2. This file is the short form,
-with the places Margio's own shape changes the answer called out. If this file and the house sheet disagree,
-this file wins for Margio and the divergence belongs in `docs/DECISIONS.md`.
+Inky Letters is built to the house standard in `../homelab/docs/project-start.md` §2. This file is the short
+form, with the places this project's own shape changes the answer called out. If this file and the house sheet
+disagree, this file wins here and the divergence belongs in `docs/DECISIONS.md`.
 
 ## Code
 
 - Go, current stable pinned in `go.mod`. Pure Go; `CGO_ENABLED=0` for every build (`go test -race` is the
   only place cgo appears, because the race runtime needs it).
-- `cmd/margio/main.go` is thin: parse flags, call `internal/cli`, exit with its code. Nothing outside `cmd/`
+- `cmd/ink/main.go` is thin: parse flags, call `internal/cli`, exit with its code. Nothing outside `cmd/`
   calls `os.Exit`. Logic lives in `internal/`, in packages named for what they do (`server`, `vault`, `store`,
   `sync`, `cli`).
 - Standard library first: `net/http` pattern mux, `log/slog`, `database/sql`, `embed`. A dependency earns a
@@ -25,7 +25,7 @@ this file wins for Margio and the divergence belongs in `docs/DECISIONS.md`.
 
 ## Data
 
-- **The vault directory is the truth** (`~/Margio/data/vault`, `.md` files). SQLite (`margio.db`) is a
+- **The vault directory is the truth** (`~/ink/data/vault`, `.md` files). SQLite (`ink.db`) is a
   rebuildable index plus version/sync history: deleting it and re-indexing the directory must lose nothing
   except history, and that is a test.
 - SQLite via `modernc.org/sqlite`, WAL, file mode `0600`, migrations append-only and positional.
@@ -49,7 +49,7 @@ this file wins for Margio and the divergence belongs in `docs/DECISIONS.md`.
   is exempt, and the loopback probe host is allowed so the container's own health check passes.
 - Identity lock: the plan is to enforce the `Tailscale-User-Login` header `tailscale serve` adds on every
   route except `/healthz` (decided at stage 1; notes are the most personal data on the box).
-- Secrets live in `~/Margio/.env`, mode `0600`, never in config, logs, errors, responses or fixtures. `doctor`
+- Secrets live in `~/ink/.env`, mode `0600`, never in config, logs, errors, responses or fixtures. `doctor`
   reports present/empty/missing, never values.
 - Container: non-root, `read_only: true`, `cap_drop: [ALL]`, `no-new-privileges`, tmpfs `/tmp`, no Docker
   socket, `user: 1000:1000`. Every writable path is a mount or tmpfs.

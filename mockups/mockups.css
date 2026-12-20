@@ -1,4 +1,4 @@
-/* Margio mockups. Layout idea: a viewer toolbar on top, one or two scaled device frames below, a caption under them.
+/* Inky Letters mockups. Layout idea: a viewer toolbar on top, one or two scaled device frames below, a caption under them.
    Inside a frame: slim rail, centered writing column, panels on demand. Dark only, estate palette (D17). */
 :root {
   color-scheme: dark;

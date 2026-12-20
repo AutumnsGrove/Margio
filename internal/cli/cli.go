@@ -1,4 +1,4 @@
-// Package cli is the margio command line: argument parsing and exit codes, so cmd/margio/main.go stays a
+// Package cli is the ink command line: argument parsing and exit codes, so cmd/ink/main.go stays a
 // thin wrapper and every branch here is testable without a process.
 package cli
 
@@ -9,9 +9,9 @@ import (
 	"io"
 	"log/slog"
 
-	"github.com/AutumnsGrove/margio/internal/server"
-	"github.com/AutumnsGrove/margio/internal/version"
-	"github.com/AutumnsGrove/margio/internal/webui"
+	"github.com/AutumnsGrove/ink/internal/server"
+	"github.com/AutumnsGrove/ink/internal/version"
+	"github.com/AutumnsGrove/ink/internal/webui"
 )
 
 // DefaultAddr is loopback only on purpose: tailscale serve is the only way in (docs/STANDARDS.md).
@@ -34,19 +34,19 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		usage(stdout)
 		return 0
 	default:
-		fmt.Fprintf(stderr, "margio: unknown command %q\n", args[0])
+		fmt.Fprintf(stderr, "ink: unknown command %q\n", args[0])
 		usage(stderr)
 		return 2
 	}
 }
 
 func usage(w io.Writer) {
-	fmt.Fprint(w, `margio — a markdown notebook with only the good parts
+	fmt.Fprint(w, `ink — a markdown notebook with only the good parts
 
 Usage:
-  margio serve [-addr 127.0.0.1:8901]   run the server
-  margio version                        print the build string
-  margio help                           show this text
+  ink serve [-addr 127.0.0.1:8901]   run the server
+  ink version                        print the build string
+  ink help                           show this text
 `)
 }
 
@@ -61,7 +61,7 @@ func runServe(ctx context.Context, args []string, stderr io.Writer) int {
 
 	log := slog.New(slog.NewTextHandler(stderr, nil))
 	if err := server.New(version.Version, log, webui.Dist()).Run(ctx, *addr); err != nil {
-		fmt.Fprintf(stderr, "margio: serve: %v\n", err)
+		fmt.Fprintf(stderr, "ink: serve: %v\n", err)
 		return 1
 	}
 	return 0

@@ -14,8 +14,8 @@ import (
 // testStatic is a tiny stand-in for the built SvelteKit app: a shell and one hashed-looking asset.
 func testStatic() fstest.MapFS {
 	return fstest.MapFS{
-		"index.html":    {Data: []byte("<!doctype html><title>Margio</title><div id=svelte>Margio shell</div>")},
-		"_app/app.js":   {Data: []byte("console.log('margio')")},
+		"index.html":    {Data: []byte("<!doctype html><title>Inky Letters</title><div id=svelte>Inky Letters shell</div>")},
+		"_app/app.js":   {Data: []byte("console.log('ink')")},
 		"favicon.svg":   {Data: []byte("<svg xmlns='http://www.w3.org/2000/svg'></svg>")},
 		".gitkeep-test": {Data: []byte("")},
 	}
@@ -91,7 +91,7 @@ func TestIndexHappy(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want %d", rec.Code, http.StatusOK)
 	}
-	if !strings.Contains(rec.Body.String(), "Margio shell") {
+	if !strings.Contains(rec.Body.String(), "Inky Letters shell") {
 		t.Errorf("body = %q, want the shell", rec.Body.String())
 	}
 }
@@ -104,7 +104,7 @@ func TestStaticAssetHappy(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want %d", rec.Code, http.StatusOK)
 	}
-	if !strings.Contains(rec.Body.String(), "console.log('margio')") {
+	if !strings.Contains(rec.Body.String(), "console.log('ink')") {
 		t.Errorf("body = %q, want the asset", rec.Body.String())
 	}
 }
@@ -117,7 +117,7 @@ func TestClientRouteFallbackHappy(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want %d", rec.Code, http.StatusOK)
 	}
-	if !strings.Contains(rec.Body.String(), "Margio shell") {
+	if !strings.Contains(rec.Body.String(), "Inky Letters shell") {
 		t.Errorf("body = %q, want the shell fallback", rec.Body.String())
 	}
 }

@@ -506,3 +506,20 @@ phases"), with each slice's lands, done-when and gates under its phase in `docs/
 - **Nothing settled in D1 to D45 is reversed.** The gaps left open stay open: G5, G11, G12 are settled at the
   start of X1, G14 before the schema freezes at S3, the D22–D26 details not named above when their slice is
   scheduled.
+
+## D47 — The name is Inky Letters, internal name ink (settled)
+
+Settled 2026-12-20 (Q&A round 7). Supersedes D1 (Margio) and closes D21 (Reverie, provisional). The visible
+name is **Inky Letters**: paper and correspondence, a little dreamy, and the notes are a bunch of letters after
+all. The internal name is **ink**, so mechanisms stay short: the Go module is `github.com/AutumnsGrove/ink`,
+the command and binary are `ink` (`cmd/ink`, `bin/ink`), the repo and host directory are `ink` (`~/ink`), the
+database is `ink.db`, the vault's app folder is `_ink/`, secrets are `~/ink/.env`, the env var is `INK_PORT`,
+the image is `ghcr.io/autumnsgrove/ink`, systemd units are `ink-*`, the backup bucket is `ink-backups`, the web
+package is `ink-web`, the sync lock is `ink-sync`, and the mockup storage key is `ink-tweaks`. UI copy and
+docs use the display name "Inky Letters".
+
+Renamed in this repository in the same slice: module path, `cmd/ink`, CLI usage and log prefix, web title and
+Home Screen name, mockups, and every live doc. Still external and hers to do: rename the GitHub repo to `ink`,
+rename the local checkout directory, and rename the homelab page and service entries from `margio` to `ink`
+(`homelab/docs/ink.md`, port map, Meridian snippets). Until those happen the remote URL and homelab still say
+`margio`.

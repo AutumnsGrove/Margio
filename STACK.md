@@ -1,6 +1,6 @@
 # Stack
 
-Every dependency Margio takes, with its licence, the reason it is here and what it costs. A dependency without
+Every dependency Inky Letters takes, with its licence, the reason it is here and what it costs. A dependency without
 an entry here is a build failure once the `guard` target exists. Standard library first: if a sentence here
 cannot explain why the standard library was not enough, the dependency does not belong.
 

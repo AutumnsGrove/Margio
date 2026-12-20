@@ -1,4 +1,4 @@
-# Margio — build brief
+# Inky Letters — build brief
 
 The standing brief for the build: the invariants, the concrete data model, the HTTP API, the limits, the
 gates that stop a session, and what "done" means for each slice. `PLAN.md` says **what** and **why**;
@@ -13,8 +13,8 @@ invariants and rules are not sketches.
 
 Each one is written so a test or the architecture test can enforce it.
 
-1. **The vault directory is the truth.** Every note byte lives in `~/Margio/data/vault/`. Deleting
-   `margio.db` and running `margio reindex` loses nothing except history; that is a test.
+1. **The vault directory is the truth.** Every note byte lives in `~/ink/data/vault/`. Deleting
+   `ink.db` and running `ink reindex` loses nothing except history; that is a test.
 2. **One writer.** Everything that writes a vault file or the database goes through `internal/store`'s single
    writer (one writer connection, serialised `IMMEDIATE` transactions) plus one reader pool. No other package
    opens SQLite for writing; there is no second write path to vault files (the fs watcher feeds the same
@@ -33,7 +33,7 @@ Each one is written so a test or the architecture test can enforce it.
    are compared in constant time and never logged.
 7. **No note content outside the vault.** Not in a log line, an error body, a fixture, a test, CI output, a
    screenshot or a service-worker cache. Synthetic notes only.
-8. **Secrets only in `~/Margio/.env` (0600).** `doctor` reports present/empty/missing, never values.
+8. **Secrets only in `~/ink/.env` (0600).** `doctor` reports present/empty/missing, never values.
 9. **The service worker caches the shell only** — never `/api/*`, `/healthz`, a socket upgrade or note
    content. Versioned with the build; the shell is served `no-cache` with a validator, hashed assets
    immutable.
@@ -53,7 +53,7 @@ Each one is written so a test or the architecture test can enforce it.
 ## 2. Package layout and import rules
 
 ```
-cmd/margio/               thin main → internal/cli (the only os.Exit)
+cmd/ink/                  thin main → internal/cli (the only os.Exit)
 internal/cli/             subcommands: serve, version (now); snapshot, doctor, reindex, import,
                           healthcheck, prune (added by their slices)
 internal/server/          HTTP: route table, guards (host, origin, identity, ingest token), handlers, shell
@@ -179,7 +179,7 @@ Rules that ride with the schema:
   `.` or `..`, no `\` or NUL. A note path ends in `.md`. Only `attachments/` is reserved (pasted images);
   every other folder is a user folder. Folders are implicit in paths — an empty folder does not sync.
 - **Wikilink resolution (D10)**: `[[Note]]` resolves by basename (without `.md`) among live notes, case-
-  insensitively; a path in the link (`[[projects/margio/sync]]`) resolves exactly; ambiguity prefers the
+  insensitively; a path in the link (`[[projects/ink/sync]]`) resolves exactly; ambiguity prefers the
   same folder, then the shortest path, then lexicographic order; unresolved is a dangling link (kept in the
   index with `dst_path NULL` and shown as a "create this note" affordance). A basename-changing move rewrites
   incoming basename-only links in the touched notes (one version per touched note, recorded in the log).
@@ -190,7 +190,7 @@ Rules that ride with the schema:
 - **Daily notes**: `Journal/YYYY/YYYY-MM-DD.md`; created on first write through a normal outbox mutation.
 - **Delete then re-create**: a tombstoned path may be re-created with `note.create` (`base_hash` absent).
   `update`/`move` against a tombstoned file is refused with a deleted conflict — never a silent resurrection.
-- **History retention**: v1 keeps every version and every `sync_log` row. `margio prune` (later slice) is the
+- **History retention**: v1 keeps every version and every `sync_log` row. `ink prune` (later slice) is the
   only thing that removes them, and when it does, `/api/sync/since` answers `410 resync_required` below the
   retained floor.
 - **Import attribution**: the importer writes versions attributed to `import` (or `reindex` for a rebuild)
@@ -270,7 +270,7 @@ nicety and must not change the sync contract.
   append the outbox entry with its `mutation_id` (reading and bumping `meta.lastMutationId`) in the same
   readwrite transaction. After a crash the two exist or neither does.
 - **Sync loop**: push first, then pull; strict FIFO; delete an outbox entry only after the server's ok
-  result; one flusher per origin via `navigator.locks.request('margio-sync', {ifAvailable: true})`; triggers
+  result; one flusher per origin via `navigator.locks.request('ink-sync', {ifAvailable: true})`; triggers
   as above; network failures back off 2 s → 60 s (capped, jittered) and never block editing. Background Sync
   is Chromium-only, so it is an optimisation, never the path.
 - **Conflict flow**: an op that returns `conflict` is kept in the outbox as `conflict` with
@@ -315,7 +315,7 @@ nicety and must not change the sync contract.
 - **Before touching the box**: deploy, R2 bucket/token creation, the Meridian issue and tile, anything
   outside the repo. Bucket names and tokens are hers.
 - **Before importing the real vault**: a passing restore drill (S10) before S3b, and the test folder checked
-  with her before the real pass. Margio is never the only copy until the drill passes (G17).
+  with her before the real pass. Inky Letters is never the only copy until the drill passes (G17).
 - **Before an outbound provider call**: boundary written in the service doc; for S11 she picks/approves the
   provider and model at the time (the AI slice was left open-ended on purpose).
 - **Before changing a shipped migration**: never edit `000N`; add a migration and an invariant note.
@@ -335,16 +335,16 @@ land in. "Done when" is the gate — a slice is not done because the code exists
 
 - **Lands**: `Dockerfile` (web stage + Go stage pinned to `$BUILDPLATFORM`, runtime
   `gcr.io/distroless/static-debian12:nonroot` per-arch; pins by digest; version ldflag; `HEALTHCHECK`
-  `/margio healthcheck` asking itself on loopback); `docker-compose.yml` (bridge network,
-  `127.0.0.1:${MARGIO_PORT}:8080`, `read_only`, `cap_drop: [ALL]`, `no-new-privileges`, tmpfs `/tmp`,
+  `/ink healthcheck` asking itself on loopback); `docker-compose.yml` (bridge network,
+  `127.0.0.1:${INK_PORT}:8080`, `read_only`, `cap_drop: [ALL]`, `no-new-privileges`, tmpfs `/tmp`,
   `user: 1000:1000`, `./data:/data`, `./update-signal:/update-signal`, `restart: unless-stopped`, no
-  `build:` key); `.env.example`; `deploy/install.sh` (idempotent: creates `~/Margio`, `data/`,
+  `build:` key); `.env.example`; `deploy/install.sh` (idempotent: creates `~/ink`, `data/`,
   `update-signal/`, writes `.env` only if missing, refuses a port owned by something else, pulls, starts,
   waits for health); the guards in `internal/server` — Host allowlist, Origin, `Tailscale-User-Login`
   equality on every route except `/healthz`, `/healthz` exempt from identity and Origin; the security headers
   from G13 (`Content-Security-Policy` with `default-src 'self'`, no inline script, `img-src 'self' blob:
   data:`, `connect-src 'self'`; `X-Content-Type-Options: nosniff`; `Referrer-Policy: no-referrer`);
-  `margio healthcheck` subcommand; `.github/workflows/ci.yml` (go + web jobs copied from Sepia, trimmed to
+  `ink healthcheck` subcommand; `.github/workflows/ci.yml` (go + web jobs copied from Sepia, trimmed to
   what exists; pi-review is already installed); docs: `docs/INSTALL.md` skeleton.
 - **Done when**: `docker compose up -d` on the laptop serves `/` and `/healthz` on loopback; requests to
   `/api/*` without the identity header → 403, with it + matching Host → passes guards, with a foreign Origin
@@ -359,14 +359,14 @@ land in. "Done when" is the gate — a slice is not done because the code exists
 - **Lands**: `.github/workflows/docker-publish.yml` copied from Sepia's shape (runs on green `main`,
   version `r<commit count>.<short sha>` as the ldflag, the image label and the index annotation the watcher
   reads; multi-arch `linux/amd64,linux/arm64`; SBOM and provenance; Trivy on the arm64 image; `:latest` moved
-  only after the scan passes); `deploy/watcher/update.sh` + `margio-update.path/.service`, `margio-tick.timer`
+  only after the scan passes); `deploy/watcher/update.sh` + `ink-update.path/.service`, `ink-tick.timer`
   and `deploy/watcher/test.sh` copied from Warbler's shape (digest-only targets, flock, atomic signals,
   `json_escape`, snapshot, pin, pull, recreate, health poll, rollback, result on every path); `docs/UPDATE.md`
   and the fleshed-out `docs/INSTALL.md`; **file the Meridian planning issue** (owed); install on the potato
-  through `deploy/install.sh`; `deploy/meridian/*` from the snippets in `homelab/docs/margio.md` (everyday
+  through `deploy/install.sh`; `deploy/meridian/*` from the snippets in `homelab/docs/ink.md` (everyday
   section, build-stamp vital, control target, observed watcher unit); the homelab README service entry, Quick
-  Access row, port-map row (stop saying reserved) and backup row; `homelab/docs/margio.md` moved from
-  "planned" to live; `service-healthcheck.sh` (`check_docker_health margio` + `check_http`). The app's own
+  Access row, port-map row (stop saying reserved) and backup row; `homelab/docs/ink.md` moved from
+  "planned" to live; `service-healthcheck.sh` (`check_docker_health ink` + `check_http`). The app's own
   update screen (requested / check / result / heartbeat / "the updater is not installed") is **not here** —
   the empty shell has no settings screen yet; it lands with the shell in S4. Also here: `.github/workflows/ci.yml`
   brought up to the full house job set in `docs/CI.md`, adding each job as its target exists — `nocgo`,
@@ -407,7 +407,7 @@ land in. "Done when" is the gate — a slice is not done because the code exists
   index from the vault without minting versions), `healthcheck`. Version retention policy from G14
   (coalescing consecutive same-device updates) decided here, before the schema freezes.
 - **Done when**: a `.md` dropped into the vault is indexed and versioned `fs` within 1 s; the push/pull path
-  persists versions + `sync_log` in one transaction; deleting `margio.db` and running `reindex` restores
+  persists versions + `sync_log` in one transaction; deleting `ink.db` and running `reindex` restores
   identical notes/links/tags/FTS and heads on a seeded vault; the app's own writes do not echo back as `fs`
   versions (hash compare); migration test and FTS5 query test exist; path validation fuzz target with seeds
   passes; `doctor` names each check on the box.
@@ -435,7 +435,7 @@ land in. "Done when" is the gate — a slice is not done because the code exists
 ### S6a — Daily notes, capture and the slip box
 
 - **Lands**: daily notes at `Journal/YYYY/YYYY-MM-DD.md` (D42: midnight default, 3 am and 4 am options, one
-  home zone `America/New_York` in `_margio/settings.md`); create-if-absent and `note.append` (G5) so two
+  home zone `America/New_York` in `_ink/settings.md`); create-if-absent and `note.append` (G5) so two
   devices capturing the same day do not collide; quick capture composer sheet (phone default: opens straight
   to the sheet; desktop shortcut) with the note-first shape (D22, D40): text lands in today's note, a new
   fleeting note in `Inbox/`, or a chosen folder; the slip box screen listing fleeting notes with
@@ -491,8 +491,8 @@ land in. "Done when" is the gate — a slice is not done because the code exists
 
 ### S10 — Backups (before the import)
 
-- **Lands**: `margio snapshot` (VACUUM INTO) wired into `margio-backup.service` + `.timer` (nightly,
-  jittered); vault tar + DB snapshot → encrypted rclone → R2 `margio-backups` (bucket + scoped token created
+- **Lands**: `ink snapshot` (VACUUM INTO) wired into `ink-backup.service` + `.timer` (nightly,
+  jittered); vault tar + DB snapshot → encrypted rclone → R2 `ink-backups` (bucket + scoped token created
   by her); integrity check; prune 30; read-back compare; the restore runbook in `docs/INSTALL.md`, including
   the G12 epoch check (a restored server makes clients diff and re-push, never wipe); the backup line in the
   Meridian tile and the homelab service doc; the password kept off the potato.
@@ -503,18 +503,18 @@ land in. "Done when" is the gate — a slice is not done because the code exists
 
 ### S3b — Import, and the cutover
 
-- **Lands**: `internal/importer`, `margio import --from <dir> [--mode notes|attachments] [--apply]` (dry-run
+- **Lands**: `internal/importer`, `ink import --from <dir> [--mode notes|attachments] [--apply]` (dry-run
   by default, prints counts + collisions + unresolved links + dataview block count); **test folder first**
   (the AmberSync Test Vault, 1 note, then a small real folder copy) before the real vault; then the
   AutumnsGarden **markdown-only pass** — `.obsidian/` and `thumbnails/` never imported, folders and
   frontmatter verbatim, dataview blocks left as fences; path edge cases named and reported (G16: NFC,
   case collisions); the cutover runbook in `docs/INSTALL.md` (G17: freeze Obsidian, final import, point the
-  Mac and the phone at Margio, keep Obsidian read-only until the first backup after cutover); `v0.1.0` tag
+  Mac and the phone at Inky Letters, keep Obsidian read-only until the first backup after cutover); `v0.1.0` tag
   and release notes.
 - **Done when**: the test folder imports byte-identically (frontmatter + body); the real pass reconciles its
   count against a dry-run count of `.md` files (2,110), sample notes are byte-identical, no `.obsidian/` or
   `thumbnails/` path exists in the index, link/backlink counts are recorded, a second run is a no-op (adds no
-  versions), and a dry run writes nothing; the cutover has happened and she is writing in Margio daily;
+  versions), and a dry run writes nothing; the cutover has happened and she is writing in Inky Letters daily;
   `v0.1.0` is tagged on a green `main` with release notes saying what it does not do yet.
 - **Gates**: run the real vault pass only after the test folder is checked with her; the cutover day is hers;
   the first backup after cutover has run before Obsidian is retired.
@@ -558,7 +558,7 @@ land in. "Done when" is the gate — a slice is not done because the code exists
 
 ### S3c — Attachments pass
 
-- **Lands**: the AutumnsGarden attachments pass (`margio import --mode attachments`) under the size and type
+- **Lands**: the AutumnsGarden attachments pass (`ink import --mode attachments`) under the size and type
   rules (G15: 8 MiB, four image types; what is over the limit is reported, not silently dropped); the
   attachments path layout; images shown inline in notes from the replica on demand.
 - **Done when**: the dry run lists files over the limit by type; the pass imports what fits, sample images
@@ -576,11 +576,11 @@ land in. "Done when" is the gate — a slice is not done because the code exists
 ### S11 — AI: ask your notes (optional, open-ended)
 
 - **Lands**: embeddings (`nomic-embed-text` via the box's Ollama; chunk ≈ 500 tokens with overlap; vectors
-  stored in SQLite and searched by brute-force cosine in Go — no vector extension), `margio embed` backfill
+  stored in SQLite and searched by brute-force cosine in Go — no vector extension), `ink embed` backfill
   job; `POST /api/ask` retrieve top-k → OpenRouter (nova `decide`, model approved by her at the time) →
   answer with `[[note]]` citations; an ask panel in the UI; boundary and provider written in the service doc;
   an operator-run `make eval` against a fixture corpus.
-- **Done when**: fake-world tests for retrieval/citations; boundary documented in `homelab/docs/margio.md`;
+- **Done when**: fake-world tests for retrieval/citations; boundary documented in `homelab/docs/ink.md`;
   no model in tests or CI; one real eval run recorded.
 - **Gates**: she approves provider/model/feature scope at scheduling; the boundary is written before the
   first outbound call. The embedding index may ship before "ask your notes" if link suggestions, related
@@ -588,7 +588,7 @@ land in. "Done when" is the gate — a slice is not done because the code exists
 
 ### S12 — Ingest API
 
-- **Lands**: `POST /api/ingest` per §4 with per-service tokens in `~/Margio/.env` (names never values);
+- **Lands**: `POST /api/ingest` per §4 with per-service tokens in `~/ink/.env` (names never values);
   canonical path convention (`services/<service>/<slug>.md` by default, explicit `path` accepted; apps that
   follow `docs/EXPORT.md` (D41) use its paths instead: `Literature/<App>/` and `Saved/<kind-slug>/`);
   attribution `ingest:<service>`; overwrite semantics (the service owns its path); a `curl` example and a
@@ -600,7 +600,7 @@ land in. "Done when" is the gate — a slice is not done because the code exists
 
 ### S12b — Capture door
 
-- **Lands**: Margio's own Cloudflare Worker (separate from Harbor's, D40) with an append-only queue and
+- **Lands**: Inky Letters' own Cloudflare Worker (separate from Harbor's, D40) with an append-only queue and
   hashed, revocable, per-token rate limits; server-side poll over the tailnet delivering items through the
   single write path as `note.create` into `Inbox/` (D38, D40); the iOS Shortcut; the boundary written in
   the service doc first (D45: the Worker holds only captured text until acknowledgement, expires
