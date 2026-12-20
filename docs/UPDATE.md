@@ -47,9 +47,18 @@ If the watcher is not installed, the app's update screen (S4) shows "the updater
 - `deploy/watcher/ink-update.path`, `ink-update.service`, `ink-tick.service`, `ink-tick.timer` — unit
   templates installed by `deploy/install.sh`.
 - `deploy/meridian/*` — tile, target and observed-unit snippets for Meridian.
-- `.github/workflows/docker-publish.yml` — publishes `linux/amd64,linux/arm64` images on green `main`,
-  version `r<commit count>.<short sha>`, SBOM + provenance, Trivy scan, and moves `:latest` only after the
-  scan passes.
+- `.github/workflows/docker-publish.yml` — triggered by `workflow_run` after the `ci` workflow succeeds on
+  `main`, so a failing commit cannot publish; publishes `linux/amd64,linux/arm64` images, version
+  `r<commit count>.<short sha>`, SBOM + provenance, Trivy scan, and moves `:latest` only after the scan passes.
+
+## Safety details
+
+- **Path unit is edge-based.** `ink-update.path` uses `PathChanged=` for the check and requested files. When
+  another run holds the lock and exits leaving a signal in place, systemd does not restart the oneshot in a
+  loop; the tick timer and the active run still handle the signal.
+- **Rollback refuses to touch a live database.** `rollback_container` only copies the snapshot and removes
+  `ink.db-wal`/`ink.db-shm` after `docker compose stop` succeeds; if the stop fails, it reports the rollback
+  as failed and leaves the database files untouched.
 
 ## Manual recovery
 

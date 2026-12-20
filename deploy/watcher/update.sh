@@ -203,7 +203,10 @@ service_running() {
 rollback_container() {
 	restore_pin
 	if [ "$SNAPSHOT_TAKEN" = "yes" ] && [ -f "$SNAPSHOT_FILE" ] && [ -f "$DATA_DIR/ink.db" ]; then
-		timeout 60 docker compose stop "$SERVICE" 2>&1 | tee "$CMD_LOG" || true
+		if ! timeout 60 docker compose stop "$SERVICE" 2>&1 | tee "$CMD_LOG"; then
+			echo "refusing to restore the database snapshot: the container did not stop" >&2
+			return 1
+		fi
 		cp "$SNAPSHOT_FILE" "$DATA_DIR/ink.db"
 		rm -f "$DATA_DIR/ink.db-wal" "$DATA_DIR/ink.db-shm"
 		echo "restored the database snapshot taken before this update"

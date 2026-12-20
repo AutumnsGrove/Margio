@@ -72,7 +72,8 @@ history that leaves rebase as the only PR merge method.
 ## Publish (the release cycle)
 
 `.github/workflows/docker-publish.yml` lands in Phase 1 (S9) and is copied from Sepia's shape, not written
-fresh: it runs on a green `main`, stamps the version as `r<commit count>.<short sha>` into the ldflag, the
+fresh: it is triggered by `workflow_run` after the `ci` workflow completes successfully on `main` (so a
+failing commit never publishes), stamps the version as `r<commit count>.<short sha>` into the ldflag, the
 image label and the index annotation the watcher reads, builds `linux/amd64,linux/arm64` with SBOM and
 provenance, scans the arm64 image with Trivy, and only then moves `:latest` to the scanned digest. The potato
 never builds; `deploy/watcher/update.sh` (Warbler's shape) resolves `:latest`, pins the digest, recreates and
