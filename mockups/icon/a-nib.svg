@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="Inky Letters">
+  <title>Inky Letters, direction A: the nib</title>
+  <!--
+    A fountain pen nib, point down and tipped to the left the way a right hand holds it, writing one line.
+    Amber body, cream collar, the field showing through the breather hole and the slit. Flat, two colours
+    and the field.
+  -->
+  <rect width="512" height="512" fill="#15120f"/>
+  <g transform="translate(-4 14) rotate(30 256 264)">
+    <path fill="#d9a066" d="M256 440C246 396 190 352 182 276C178 236 196 196 214 168V96Q214 88 222 88H290Q298 88 298 96V168C316 196 334 236 330 276C322 352 266 396 256 440Z"/>
+    <path fill="#ece5da" d="M214 168V96Q214 88 222 88H290Q298 88 298 96V168Z"/>
+    <path d="M256 288V456" stroke="#15120f" stroke-width="7" fill="none"/>
+    <circle cx="256" cy="288" r="19" fill="#15120f"/>
+  </g>
+  <path d="M158 440C198 470 238 418 292 440S344 454 360 436" fill="none" stroke="#ece5da" stroke-width="10" stroke-linecap="round"/>
+</svg>

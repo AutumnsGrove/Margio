@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="Inky Letters">
+  <!--
+    Inky Letters' master icon, and the only source of the art. Every other file in this directory is generated
+    from it by homelab/scripts/make_icons.sh, which also copies this file to favicon.svg so there is one copy of
+    the shapes. Do not edit the copies.
+
+      ~/Documents/Projects/homelab/scripts/make_icons.sh web/static/app-icon.svg web/static
+
+    The mark is a page lit by one point of amber. The dot of a lowercase i is the amber node: it is the candle
+    flame, the drop of ink and the graph node at once, and the rings around it are the lamplight on the dark,
+    the ripple on the page and the reach of the links. The stem is the letter, and the two small nodes linked
+    in from the side are the wikilinks and the graph view. The amber bookmark is the one other thing the page
+    keeps. It came from three mockups (a graph i, a desk at night, a ripple on a page) in mockups/icon/.
+
+    Geometry, on a 512 grid. The colours are the app's own tokens in sRGB (web/src/app.css), because the field
+    has to be the page tone and the glyph has to be the accent:
+      field    #15120f, full bleed, the page tone and the theme colour in app.html
+      amber    #d9a066 is the accent; the node is #e8ae6c, a step lighter so it is the brightest thing here
+      page     #2a231c with a #40362c edge, 208 by 320, corners 26, at (152, 96)
+      node     r 34 at (256, 192), the dot of the i
+      stem     30 wide, 132 tall, from y 244, fully rounded
+      links    stroke 9 in #a99e8f at 75 percent, to solid nodes r 14 at (196, 296) and (316, 346)
+      rings    r 58, 86, 118 around the node in amber, clipped to the page; r 122, 176, 236 behind the page
+               as stacked translucent discs, which is the house's way of drawing light without a gradient
+      ribbon   34 wide, 76 tall, notched, at the page's top edge, in the accent
+      shadow   the page again, darker and offset (10, 14), which is the whole of the depth
+
+    The page is turned 5 degrees counter clockwise and set 8 down, and the whole composition is scaled to 95
+    percent about the centre. That last step is the safe zone: the shadow's far corner was 214 from the
+    centre, outside the 204.8 radius of the inner 80 percent circle that an Android launcher keeps, and is 203.7
+    now. The page's own farthest corner is 188. So this one file serves the any and the maskable entries.
+    The stars are decoration and sit outside the circle on purpose, where a crop costs nothing.
+  -->
+  <defs>
+    <clipPath id="page"><rect x="152" y="96" width="208" height="320" rx="26"/></clipPath>
+  </defs>
+  <rect width="512" height="512" fill="#15120f"/>
+  <g fill="#ece5da">
+    <circle cx="70" cy="110" r="3" opacity=".5"/>
+    <circle cx="448" cy="86" r="2.5" opacity=".4"/>
+    <circle cx="430" cy="400" r="2" opacity=".3"/>
+    <circle cx="62" cy="372" r="2" opacity=".3"/>
+  </g>
+  <g id="frame" transform="translate(256 256) scale(.95) translate(-256 -256) translate(0 8) rotate(-5 256 256)">
+    <g fill="#d9a066">
+      <circle cx="256" cy="192" r="236" opacity=".05"/>
+      <circle cx="256" cy="192" r="176" opacity=".07"/>
+      <circle cx="256" cy="192" r="122" opacity=".1"/>
+    </g>
+    <rect x="162" y="110" width="208" height="320" rx="26" fill="#0b0907" opacity=".6"/>
+    <rect x="152" y="96" width="208" height="320" rx="26" fill="#2a231c"/>
+    <rect x="152" y="96" width="208" height="320" rx="26" fill="none" stroke="#40362c" stroke-width="4"/>
+    <g clip-path="url(#page)" fill="none" stroke="#d9a066">
+      <circle cx="256" cy="192" r="118" stroke-width="6" opacity=".12"/>
+      <circle cx="256" cy="192" r="86" stroke-width="7" opacity=".2"/>
+      <circle cx="256" cy="192" r="58" stroke-width="8" opacity=".34"/>
+    </g>
+    <path d="M300 96H334V172L317 156L300 172Z" fill="#d9a066"/>
+    <g fill="none" stroke="#a99e8f" stroke-width="9" stroke-linecap="round" opacity=".75">
+      <path d="M256 214L196 296"/>
+      <path d="M256 322L316 346"/>
+    </g>
+    <rect x="241" y="244" width="30" height="132" rx="15" fill="#ece5da"/>
+    <circle cx="196" cy="296" r="14" fill="#a99e8f"/>
+    <circle cx="316" cy="346" r="14" fill="#a99e8f"/>
+    <circle cx="256" cy="192" r="34" fill="#e8ae6c"/>
+  </g>
+</svg>

@@ -1,4 +1,10 @@
+<div align="center">
+
+<img width="180" height="180" src="web/static/icon-512.png" alt="Inky Letters' icon: a dark page lit by one amber point, the dot of a lowercase i, with rings spreading out like lamplight and an amber bookmark at the corner">
+
 # Inky Letters
+
+</div>
 
 A personal markdown notebook with only the good parts: live-preview writing, wikilinks and backlinks, tags,
 full-text search, daily notes, and a force-directed graph — offline-first, with its own sync engine, as one

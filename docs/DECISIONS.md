@@ -658,3 +658,32 @@ are live with one restart receipt in the control audit log, and the homelab READ
 changelog/post-boot check are updated. Idle memory baseline measured by `docker stats --no-stream ink`:
 **3.2 MiB** against the declared `mem_limit: 256m` / `memswap_limit: 384m`. Backups and the restore drill (S10)
 remain before any real vault import; no notes live on the box yet.
+
+## D55 — The icon is the lamplit page (settled)
+
+Settled 2026-12-20, from six mockups in `mockups/icon/` and a combination of three of them. She picked the
+night version on sight ("that's our design"). The mark is a dark page lit by one point of amber: the dot of a
+lowercase i is the candle flame, the drop of ink and the graph node at once; the rings around it are the
+lamplight, the ripple and the reach of the links; two small linked nodes and an amber bookmark finish it. It
+joined the graph i (C), the desk at night (E) and the ripple on the page (F). A first pass used ring-shaped
+nodes on thin lines and read as a pair of scissors, so the nodes are solid.
+
+The master is `web/static/app-icon.svg` and the rest of the set is generated from it by
+`homelab/scripts/make_icons.sh` and committed (house sheet §2.16). The field is `#15120f`, the page tone and
+the `theme-color` in `app.html`; the colours are the app's own tokens. The whole composition is scaled to 95
+percent so the page's shadow, its farthest part, sits at 203.7 from the centre inside the 204.8 radius of the
+maskable safe zone, which lets one master serve both `any` and `maskable`. The other directions stay in
+`mockups/icon/` so the reasons are not re-litigated: the nib (A), the i and its drop (B, which read as a candle
+flame until the drop was tipped), the letter and seal (D), and the cream page (G1).
+
+`app.html` links the manifest, the favicon and the opaque touch icon. `web/static/manifest.webmanifest` follows
+Harbor's, the house reference: `any` and `maskable` are separate entries on separate files, the colours are the
+page tone, and there is no share target because nothing in the plan asks for one. `web/src/lib/pwa.test.ts`
+pins it (every icon exists at the size it claims, no file is both `any` and `maskable`, and the manifest, the
+head and the master agree on the colour). The service worker stays with S8a. Divergence from the house sheet:
+none.
+
+Found in review: Go's type table has no entry for `.webmanifest`, so `http.FileServerFS` sent the manifest as
+`text/plain`, and a source-file test cannot see that. The static handler now sets `application/manifest+json`
+for that one extension, and `internal/server` tests pin the type, that it does not leak onto other files, and
+that the manifest sits behind the identity lock like every other static file.

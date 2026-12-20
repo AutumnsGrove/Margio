@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="Inky Letters">
+  <title>Inky Letters, direction C: the i, linked</title>
+  <!--
+    A sans i drawn as a graph: the dot is the amber node, the stem is a cream rule, and two small ring nodes
+    are linked in from the side. It is the wikilink and the graph view in one mark, and it still reads as a
+    letter at 16 px because only the dot and the stem survive there. The dot sits close to the stem, because
+    the first version left a gap wide enough that the two read as separate things.
+  -->
+  <rect width="512" height="512" fill="#15120f"/>
+  <g fill="none" stroke="#a99e8f" stroke-width="8" stroke-linecap="round" opacity=".75">
+    <path d="M256 168L172 270"/>
+    <path d="M256 330L340 372"/>
+  </g>
+  <rect x="238" y="232" width="36" height="176" rx="18" fill="#ece5da"/>
+  <circle cx="172" cy="270" r="22" fill="#15120f" stroke="#a99e8f" stroke-width="8"/>
+  <circle cx="340" cy="372" r="22" fill="#15120f" stroke="#a99e8f" stroke-width="8"/>
+  <circle cx="256" cy="162" r="46" fill="#d9a066"/>
+</svg>
