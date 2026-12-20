@@ -228,7 +228,7 @@ canvases; plugins include dataview, Raindrop highlights, quickadd and daily note
 | Limits | request body cap (1 MB notes, 8 MB attachments), batch cap on sync push, deadlines on every network call, cursor page size; container `mem_limit: 256m` and `memswap_limit: 384m` as starting caps, measured baseline recorded in `homelab/docs/ink.md` after deploy (house §2.17, D49). Exact request table lands with the data layer |
 | Mockups | interactive, in `mockups/` (PR #4), reviewed in Q&A rounds 4 and 5; layout/theme direction settled (D17), later features proposed in D22 to D41; the visible-control walker test is still to write (D31) |
 | Meridian | everyday section, build stamp vital; actions restart/stop/start/update; snippets in `homelab/docs/ink.md`; planning-time issue owed before S9 |
-| Installable app | manifest + icon set + service worker **yes** (offline requires the worker). Master SVG drawn (`web/static/app-icon.svg`, D54) and rendered through `homelab/scripts/make_icons.sh`; maskable entries separate, opaque `apple-touch-icon.png` linked from `app.html` |
+| Installable app | manifest + icon set + service worker **yes** (offline requires the worker). Master SVG drawn (`web/static/app-icon.svg`, D55) and rendered through `homelab/scripts/make_icons.sh`; maskable entries separate, opaque `apple-touch-icon.png` linked from `app.html` |
 | Post-boot check | `check_docker_health` + `check_http http://localhost:8902/healthz` |
 | Cloudflare Worker | the core: no. The optional capture door (D38, D40) has its own separate Worker and queue, see D45 |
 | Licence | MIT |
@@ -285,12 +285,12 @@ Why the phases are in this order:
 |---|---|---|---|
 | S0 | — | Skeleton and rules: repo, docs, Go module, `/healthz`, Makefile, SvelteKit placeholder | **done 2026-12-18** — `make check` green, `/healthz` two fields, `/` serves the embedded shell |
 | S1 | 1 | A way in: Dockerfile, compose (caps + config surface), install, Host/Origin + `Tailscale-User-Login` identity lock (D9, D49), security + shell cache headers (G13), `ink healthcheck`, `snapshot` stub, `ci.yml` | **done 2026-12-20** — tests, fuzz, compose config caps and local container smoke green |
-| S9 | 1 | Release cycle: `docker-publish.yml` (`r<count>.<sha>`, multi-arch, SBOM, Trivy, `:latest` after the scan), watcher + systemd units, Meridian planning issue/tile/control target, homelab page + changelog + measured baseline, `INSTALL.md` + `UPDATE.md`, `ci.yml` up to the full house job set | **in progress** — repo side landed; box install, Meridian issue/tile and homelab edits are her gates |
+| S9 | 1 | Release cycle: `docker-publish.yml` (`r<count>.<sha>`, multi-arch, SBOM, Trivy, `:latest` after the scan), watcher + systemd units, Meridian planning issue/tile/control target, homelab page + changelog + measured baseline, `INSTALL.md` + `UPDATE.md`, `ci.yml` up to the full house job set | **done 2026-12-20** — deployed on the potato on **8902** (`r56.f4815be`, image pinned by digest), watcher units active, Meridian #63 filed and tile/target/observe live with a restart receipt, homelab page/README/healthcheck updated, baseline 3.2 MiB against 256m/384m caps (port moved from reserved 8901 after Glimmer's bridge took it: D53) |
 | X1 | 2 | **Sync spike** (timeboxed): server version log + two fake clients, offline edits, conflict, lost response, crash mid-sync | not started |
 | S3 | 2 | Data layer: vault dir (folders), `attachments/` blobs, SQLite schema + migrations, FTS5 check, fs watcher, `snapshot`, `doctor`, `reindex` | not started |
 | S4 | 3 | Editor: CM6 live preview + Reading mode, extras (tasks, frontmatter, highlights/callouts, embeds, math, Mermaid), note open/save, writing-first shell, dark estate palette, settings shell with the update screen | not started |
 | S6a | 3 | Daily notes (`Journal/YYYY`), quick capture composer sheet, note-first capture into `Inbox/`, the slip box with move-to-folder (D22–D26, D40) | not started |
-| S8a | 3 | Replica core: IndexedDB store, outbox, sync client (DOM-free TS), conflict/merge UI, service worker shell, staleness banner (the manifest and icons landed early, D54) | not started |
+| S8a | 3 | Replica core: IndexedDB store, outbox, sync client (DOM-free TS), conflict/merge UI, service worker shell, staleness banner (the manifest and icons landed early, D55) | not started |
 | S8b | 4 | On the phone: Home Screen install, medium cache + batch bodies (D44), `persist()` (G4), history + trash (G3), export (G8), offline Playwright (WebKit + Chromium) | not started |
 | S10 | 5 | Backups: R2 bucket, nightly timer, restore drill — **before** the import | not started |
 | S3b | 5 | Import: test folder first, then AutumnsGarden markdown-only pass, cutover runbook (G17) | not started |

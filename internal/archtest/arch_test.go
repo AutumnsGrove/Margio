@@ -105,7 +105,7 @@ func walkGo(t *testing.T, root string, fn func(path string, body string)) {
 		}
 		if d.IsDir() {
 			switch d.Name() {
-			case ".git", "node_modules", "bin", ".svelte-kit", "build", "dist":
+			case ".git", ".claude", "node_modules", "bin", ".svelte-kit", "build", "dist":
 				return filepath.SkipDir
 			}
 			return nil
@@ -136,6 +136,34 @@ func TestExitOnlyInCmd(t *testing.T) {
 			t.Errorf("%s calls os.Exit/syscall.Exit; only cmd/ink may", rel)
 		}
 	})
+}
+
+func TestWalkGoSkipsClaudeWorktrees(t *testing.T) {
+	root := t.TempDir()
+	for _, rel := range []string{
+		"cmd/ink/main.go",
+		"internal/thing/thing.go",
+		".claude/worktrees/feat-an-icon-for-ink/cmd/ink/main.go",
+	} {
+		path := filepath.Join(root, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatalf("mkdir: %v", err)
+		}
+		if err := os.WriteFile(path, []byte("package main\n"), 0o600); err != nil {
+			t.Fatalf("write: %v", err)
+		}
+	}
+	seen := map[string]bool{}
+	walkGo(t, root, func(path, _ string) {
+		rel, _ := filepath.Rel(root, path)
+		seen[filepath.ToSlash(rel)] = true
+	})
+	if !seen["cmd/ink/main.go"] || !seen["internal/thing/thing.go"] {
+		t.Errorf("walkGo did not see ordinary Go files: %v", seen)
+	}
+	if seen[".claude/worktrees/feat-an-icon-for-ink/cmd/ink/main.go"] {
+		t.Errorf("walkGo descended into a .claude worktree: %v", seen)
+	}
 }
 
 func TestRouteHandlingOnlyInServer(t *testing.T) {

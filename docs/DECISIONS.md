@@ -647,7 +647,19 @@ is 8903. The change touches the default address, compose mapping, `.env.example`
 Meridian snippet, scripts and live docs; the host and tile probing use `http://localhost:8902/healthz` and
 `https://lepotato.taild95077.ts.net:8902`.
 
-## D54 — The icon is the lamplit page (settled)
+## D54 — S9 deployed on the potato (settled)
+
+Settled 2026-12-20. S9 is live: the digest-pinned multi-arch image `r56.f4815be` (digest
+`sha256:febf9bd6dc5d16cb79df84fd8c62571e67d8be518873b413894dc26441f3e425`) is installed at `~/ink` and serving
+`/healthz` on loopback and through `tailscale serve` at `https://lepotato.taild95077.ts.net:8902` (D53 port
+move). The house watcher units (`ink-update.path`, `ink-update.service`, `ink-update-signal.service`,
+`ink-tick.service`, `ink-tick.timer`) are installed and active, the Meridian issue #63 tile/target/observed-unit
+are live with one restart receipt in the control audit log, and the homelab README/service page/port map/
+changelog/post-boot check are updated. Idle memory baseline measured by `docker stats --no-stream ink`:
+**3.2 MiB** against the declared `mem_limit: 256m` / `memswap_limit: 384m`. Backups and the restore drill (S10)
+remain before any real vault import; no notes live on the box yet.
+
+## D55 — The icon is the lamplit page (settled)
 
 Settled 2026-12-20, from six mockups in `mockups/icon/` and a combination of three of them. She picked the
 night version on sight ("that's our design"). The mark is a dark page lit by one point of amber: the dot of a
