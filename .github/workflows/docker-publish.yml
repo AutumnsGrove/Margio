@@ -7,7 +7,11 @@ name: docker-publish
 # Actions are pinned by full commit sha (docs/CI.md). Nothing here touches the potato: the watcher pulls.
 
 on:
-  push:
+  # Publish only after the ci workflow succeeds on main. A failing commit must never move :latest, even if
+  # Trivy would find no CVE in it. workflow_run carries the tested head sha; checkout uses it below.
+  workflow_run:
+    workflows: [ci]
+    types: [completed]
     branches: [main]
 
 permissions:
@@ -21,6 +25,7 @@ concurrency:
 jobs:
   publish:
     name: publish
+    if: github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -29,14 +34,17 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          ref: ${{ github.event.workflow_run.head_sha }}
           # The commit count is part of the version, so the shallow default clone is not enough.
           fetch-depth: 0
 
       - name: Compute the version
         id: vars
+        env:
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
           set -euo pipefail
-          short_sha="${GITHUB_SHA::7}"
+          short_sha="${HEAD_SHA::7}"
           count="$(git rev-list --count HEAD)"
           echo "short_sha=${short_sha}" >> "$GITHUB_OUTPUT"
           echo "version=r${count}.${short_sha}" >> "$GITHUB_OUTPUT"
@@ -71,7 +79,7 @@ jobs:
             org.opencontainers.image.title=Inky Letters
             org.opencontainers.image.description=A personal markdown notebook
             org.opencontainers.image.version=${{ steps.vars.outputs.version }}
-            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.revision=${{ github.event.workflow_run.head_sha }}
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
           build-args: |
             VERSION=${{ steps.vars.outputs.version }}

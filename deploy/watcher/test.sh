@@ -45,7 +45,7 @@ setup() {
 	export SB INST
 	export FAKE_DIGEST="$D2" FAKE_CURRENT="$D1" FAKE_RUNNING=yes FAKE_HEALTH=healthy
 	export FAKE_LATEST_FAIL=0 FAKE_PULL_FAIL=0 FAKE_UP_FAIL=0 FAKE_SNAPSHOT_FAIL=0 FAKE_BUSY_COUNT=0
-	export FAKE_ROLLBACK_UP_FAIL=0 FAKE_HEALTH_AFTER_UP="" INK_HEALTH_SLEEP=0
+	export FAKE_ROLLBACK_UP_FAIL=0 FAKE_STOP_FAIL=0 FAKE_HEALTH_AFTER_UP="" INK_HEALTH_SLEEP=0
 
 	cat >"$SB/bin/timeout" <<'T'
 #!/usr/bin/env bash
@@ -99,7 +99,9 @@ case "$*" in
 "compose exec -T ink /ink snapshot")
 	[ "$FAKE_SNAPSHOT_FAIL" = "1" ] && { echo "database is locked"; exit 1; }
 	mkdir -p "$INST/data/backups"; echo SNAP >"$INST/data/backups/pre-update.db"; exit 0 ;;
-"compose stop ink") exit 0 ;;
+"compose stop ink")
+	[ "$FAKE_STOP_FAIL" = "1" ] && { echo "timeout stopping ink"; exit 1; }
+	exit 0 ;;
 "compose logs --no-color --tail=30 ink") echo "panic: could not open database" ;;
 esac
 exit 0
@@ -255,6 +257,19 @@ check "previous pin restored" test "$(env_pin)" = "$REPO@$D1"
 check "database snapshot restored" test "$(cat "$INST/data/ink.db")" = "SNAP"
 check "stale write-ahead file removed" test ! -e "$INST/data/ink.db-wal"
 check "rolled back" test "$(up_count)" -eq 2
+teardown
+
+echo "rollback refuses to overwrite the database when stop fails"
+setup
+echo "INK_IMAGE=$REPO@$D1" >"$INST/.env"
+echo "OLD-DATABASE" >"$INST/data/ink.db"
+echo "old-wal" >"$INST/data/ink.db-wal"
+FAKE_HEALTH_AFTER_UP=unhealthy FAKE_STOP_FAIL=1; export FAKE_HEALTH_AFTER_UP FAKE_STOP_FAIL
+run_watcher
+check "result is failed" test "$(result_status)" = "failed"
+check "says rollback failed" contains "$INST/update-signal/result" "AND rollback"
+check "database is untouched" test "$(cat "$INST/data/ink.db")" = "OLD-DATABASE"
+check "stale write-ahead file is untouched" test "$(cat "$INST/data/ink.db-wal")" = "old-wal"
 teardown
 
 echo "snapshot fails while Inky Letters is running"

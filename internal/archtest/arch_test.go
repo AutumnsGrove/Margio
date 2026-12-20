@@ -317,8 +317,11 @@ func TestWatcherUnits(t *testing.T) {
 		}
 	}
 	path := repoFile(t, "deploy/watcher/ink-update.path")
-	if !strings.Contains(path, "PathExists=@INSTALL_DIR@/update-signal/requested") {
-		t.Error("ink-update.path does not watch update-signal/requested")
+	if !strings.Contains(path, "PathChanged=@INSTALL_DIR@/update-signal/requested") {
+		t.Error("ink-update.path does not watch update-signal/requested with PathChanged")
+	}
+	if strings.Contains(path, "PathExists=") {
+		t.Error("ink-update.path uses PathExists=; a held lock and a left-behind signal would loop systemd")
 	}
 }
 
@@ -334,6 +337,9 @@ func TestPublishWorkflowShape(t *testing.T) {
 		"TRIVY_PLATFORM: linux/arm64",
 		"Point latest at the scanned image",
 		"git rev-list --count HEAD",
+		"workflow_run:",
+		"github.event.workflow_run.conclusion == 'success'",
+		"ref: ${{ github.event.workflow_run.head_sha }}",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("docker-publish.yml missing %q", want)
