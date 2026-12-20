@@ -1,0 +1,120 @@
+name: ci
+
+# Everything Inky Letters' main branch requires. Runs on a push to main and on every pull request; docs-only
+# changes skip the code jobs. On a public repository: least privilege, actions pinned by commit, no secrets.
+# The house CI is in homelab/docs/project-start.md §2.11–2.12; Sepia's workflow is the shape copied here.
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - 'docs/**'
+      - 'PLAN.md'
+      - 'README.md'
+      - 'SECURITY.md'
+      - 'LICENSE'
+      - 'mockups/**'
+  pull_request:
+    paths-ignore:
+      - 'docs/**'
+      - 'PLAN.md'
+      - 'README.md'
+      - 'SECURITY.md'
+      - 'LICENSE'
+      - 'mockups/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GO_VERSION_FILE: go.mod
+  GOTOOLCHAIN: local
+
+jobs:
+  go:
+    name: go
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: ${{ env.GO_VERSION_FILE }}
+          cache: true
+      - name: Check formatting
+        run: |
+          go run mvdan.cc/gofumpt@v0.12.0 -l $(git ls-files '*.go') | tee /tmp/fmt
+          test ! -s /tmp/fmt
+      - run: go vet ./...
+      - name: staticcheck
+        run: go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
+      - name: golangci-lint
+        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
+        with:
+          version: v2.15.0
+          args: --timeout=5m
+      - name: Race tests
+        run: CGO_ENABLED=1 go test -race -shuffle=on -count=1 ./...
+      - name: Fuzz smoke
+        run: make fuzz-smoke FUZZTIME=10s
+      - name: govulncheck
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...
+      - name: Compile for the potato
+        run: CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -o /dev/null ./cmd/ink
+
+  web:
+    name: web
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: web/package.json
+          version: 10.32.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run check
+      - run: pnpm run lint
+      - run: pnpm run format:check
+      - run: pnpm run test:unit
+      - name: Build into a scratch directory
+        run: pnpm run build
+      - name: Size budget
+        run: |
+          set -euo pipefail
+          bytes=$(du -sb build | cut -f1)
+          echo "build is $bytes bytes"
+          # A skeleton with one page has no business near a megabyte. Raise this deliberately, with a reason.
+          if [ "$bytes" -gt 2000000 ]; then
+            echo "::error::the frontend build is over 2 MB"
+            exit 1
+          fi
+
+  guard:
+    name: guard
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: gitleaks
+        uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+      - name: The guard script
+        run: bash scripts/guard.sh all
