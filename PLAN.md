@@ -112,9 +112,10 @@ Tables (the final columns land with the data layer slice; see `docs/BUILD.md` §
 
 The rest of the contract:
 
-- **Push**: `POST /api/sync/push` with a batch of outbox entries. See `docs/BUILD.md` §4 for the frozen
-  shapes (`note.create`, `note.update`, `note.delete`, `note.move`, `note.append`, `blob.put`); G5, G11 and
-  G12 are settled at the start of X1 before the contract freezes.
+- **Push**: `POST /api/sync/push` with a batch of outbox entries. See `docs/BUILD.md` §4 for the current
+  shapes (`note.create`, `note.update`, `note.delete`, `note.move`, `blob.put`); G5, G11 and G12 are settled
+  at the start of X1 before the contract freezes, and G5 adds the `note.append` shape (and its create-if-absent
+  companion) then.
   - If the note's `head_hash` equals `base_hash` → accept: store a new version, append to `sync_log`, return
     the new seq + head hash.
   - If it does not match → `409` conflict; nothing is overwritten. Return the server's current version so the
