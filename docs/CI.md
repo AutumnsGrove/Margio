@@ -1,8 +1,8 @@
 # CI
 
 The house CI is in `../homelab/docs/project-start.md` §2.11–2.12 and Sepia's `.github/workflows/ci.yml` is
-the reference to copy when the repo gets a remote. This file records what the CI for Inky Letters will run and the
-public-repo rules that apply from the first push.
+the reference to copy; the pi-review workflow is already installed. This file records what the CI for Inky
+Letters will run and the public-repo rules that apply to every push.
 
 ## Jobs (to be copied from Sepia, renamed)
 
@@ -11,7 +11,7 @@ One `ci.yml` on push to `main` and every PR, path-filtered, `concurrency` cancel
 
 | Job | What it runs |
 |---|---|
-| `go` | build, `gofumpt -l`, vet, staticcheck, golangci-lint, `go test -race -shuffle=on`, `govulncheck`, arm64 compile |
+| `go` | build, `gofumpt -l`, vet, staticcheck, golangci-lint, `go test -race -shuffle=on`, `govulncheck`, arm64 compile; `fuzz-smoke` once the first fuzz target exists (S3) |
 | `nocgo` | fail if any dependency has cgo files |
 | `drift` | regenerate contracts/generated code, fail on a diff |
 | `web` | frozen install, `svelte-check`, ESLint, Prettier, Vitest, build with size budgets |
@@ -21,9 +21,12 @@ One `ci.yml` on push to `main` and every PR, path-filtered, `concurrency` cancel
 | `deps` | `dependency-review-action` (advisory unless PRs are required) |
 | `codeql` | Go and TypeScript, weekly too |
 
-S1 adds only the `go` and `web` jobs, trimmed to what exists; S9 brings `ci.yml` up to the rest of the table
-as each job has a target (`nocgo`, `guard`, `coverage`, `deps`, `codeql`); `drift` and `e2e` arrive with
-generated code and the Playwright suite (S4 onwards).
+S1 adds the `go`, `web` and `guard` jobs, trimmed to what exists (the frontend gains ESLint/Prettier/Vitest
+tooling and `STACK.md` rows in the same slice; `guard` includes gitleaks, the embed placeholder, no committed
+build output, exit only under `cmd/`, STACK/import checks and fuzz seeds). S9 brings the rest of the table as
+each job has a target (`nocgo`, `coverage` with `tools/covercheck`, `deps`, `codeql`); `fuzz-smoke` joins `go`
+when the first fuzz target lands (S3); `drift` and `e2e` arrive with generated code and the Playwright suite
+(S4 onwards).
 
 `.github/pi-review.json` is written by `/pi-review install` with the current schema defaults (the same
 shape `pixelsort-go` started from; `paths.exclude` is the only per-repo knob today), and the workflow is
@@ -58,8 +61,8 @@ history that leaves rebase as the only PR merge method.
 
 ## Public-repo rules that apply to every run
 
-- No real note content in a fixture, a test, a log, a job summary or a screenshot. Synthetic notes only
-  ("Synthetic note 1: the quick brown fox…").
+- No real note content or note paths in a fixture, a test, a log, a job summary or a screenshot. Synthetic
+  notes only ("Synthetic note 1: the quick brown fox…").
 - No secrets in the repo or in CI output; `gitleaks` on the diff is the backstop.
 - No test or CI step reaches a live model provider or the internet beyond module/package downloads.
 - Action versions pinned by full commit SHA (the one exception is the pi-review caller, documented under

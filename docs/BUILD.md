@@ -2,12 +2,12 @@
 
 The standing brief for the build: the invariants, the concrete data model, the HTTP API, the limits, the
 gates that stop a session, and what "done" means for each slice. `PLAN.md` says **what** and **why**;
-`docs/DECISIONS.md` holds the settled calls (D1–D46); this file says **how the build runs** and is updated as
+`docs/DECISIONS.md` holds the settled calls (D1–D49); this file says **how the build runs** and is updated as
 slices land. If this file and `PLAN.md` disagree, stop and fix the wrong one.
 
 Written 2026-12-18, after Q&A rounds 1–3, before S1; §8 regrouped under the buildout phases on 2026-12-19
-(D46). A concrete thing here is a sketch with a slice attached ("final at S3", "final at S4") — the
-invariants and rules are not sketches.
+(D46); aligned with the house sheet on 2026-12-20 (D49). A concrete thing here is a sketch with a slice
+attached ("final at S3", "final at S4") — the invariants and rules are not sketches.
 
 ## 1. Invariants
 
@@ -26,17 +26,19 @@ Each one is written so a test or the architecture test can enforce it.
 4. **Writes are atomic.** Vault files are written temp-file + fsync + rename (fsync the directory too);
    database writes are in a transaction. A crash leaves the old file or the new file, never half of one.
 5. **`/healthz` returns exactly `{"status":"ok","version":"<v>"}`** and touches no database, model, clock or
-   lock. It is the only route exempt from the identity guard; `/api/ingest` is the only other route not
-   behind the identity header, and it requires a service token instead.
+   lock. It is exempt from the Host, Origin and identity guards so probes and Meridian work. `/api/ingest` is
+   the only other route not behind the identity header: it requires an allowlisted Host and a per-service
+   bearer token, accepts an absent Origin for server-to-server calls, and refuses a mismatched Origin (D49).
 6. **Auth on everything else.** Allowlisted `Host`; the operator's `Tailscale-User-Login` on every route
    except the two above; state-changing requests and socket upgrades also need a matching `Origin`. Tokens
    are compared in constant time and never logged.
 7. **No note content outside the vault.** Not in a log line, an error body, a fixture, a test, CI output, a
-   screenshot or a service-worker cache. Synthetic notes only.
+   screenshot or a service-worker cache. Note paths are titles and are not logged either: logs carry route
+   templates, statuses and counts only (D49). Synthetic notes only.
 8. **Secrets only in `~/ink/.env` (0600).** `doctor` reports present/empty/missing, never values.
-9. **The service worker caches the shell only** — never `/api/*`, `/healthz`, a socket upgrade or note
-   content. Versioned with the build; the shell is served `no-cache` with a validator, hashed assets
-   immutable.
+9. **The service worker caches the shell only** — never `/api/*`, `/healthz`, a socket upgrade, note content
+   or blobs. Versioned with the build; the shell is served `no-cache` with a validator, hashed assets
+   immutable, and API responses including blobs are `Cache-Control: no-store` (D49).
 10. **Devices read and write only their local replica through the sync client.** No component fetches or
     saves a note directly; the sync client (`web/src/lib/sync`, plain TS, no DOM or Svelte imports) is the
     only note writer on a device. The future desktop sync agent (D36) is a second implementation, held to the
@@ -53,16 +55,19 @@ Each one is written so a test or the architecture test can enforce it.
 ## 2. Package layout and import rules
 
 ```
-cmd/ink/                  thin main → internal/cli (the only os.Exit)
-internal/cli/             subcommands: serve, version (now); snapshot, doctor, reindex, import,
-                          healthcheck, prune (added by their slices)
+cmd/ink/                  thin main; the only os.Exit in the tree, calling internal/cli
+internal/cli/             subcommands: serve, version, healthcheck, snapshot (no-op stub in S1);
+                          doctor, reindex, import, prune added later
 internal/server/          HTTP: route table, guards (host, origin, identity, ingest token), handlers, shell
 internal/vault/           path validation, atomic file IO, markdown parse (wikilinks, embeds, tags,
                           frontmatter), fs watcher
 internal/store/           SQLite: schema/migrations, single writer, reader pool, FTS, queries
 internal/sync/            version-log core: push/pull/conflict/cursor/idempotency (pure, no HTTP, no SQL)
 internal/importer/        markdown-folder importer (S3b)
+internal/world/           in-process fakes for filesystem, clock, IDs and outside services (tests)
+internal/archtest/        architecture and invariant tests
 internal/webui/           embedded SvelteKit build (imported only by internal/cli)
+tools/covercheck/         per-package coverage floors (S9)
 web/src/lib/sync/         DOM-free TS sync client: outbox, replica, three-way merge, transport interface
 web/src/lib/api/          typed fetch client, used by the sync transport and read endpoints
 web/src/lib/store/        IndexedDB replica behind one small module (raw API or a 1 KB helper)
@@ -178,6 +183,8 @@ Rules that ride with the schema:
 - **Paths**: vault-relative, `/` separators, UTF-8, at most 512 bytes, no leading or trailing `/`, no segment
   `.` or `..`, no `\` or NUL. A note path ends in `.md`. Only `attachments/` is reserved (pasted images);
   every other folder is a user folder. Folders are implicit in paths — an empty folder does not sync.
+  NFC normalisation, case-fold collisions and invalid UTF-8 are settled here before the schema freezes
+  (G16).
 - **Wikilink resolution (D10)**: `[[Note]]` resolves by basename (without `.md`) among live notes, case-
   insensitively; a path in the link (`[[projects/ink/sync]]`) resolves exactly; ambiguity prefers the
   same folder, then the shortest path, then lexicographic order; unresolved is a dangling link (kept in the
@@ -216,12 +223,12 @@ vault-relative with `/` separators, each segment URL-escaped.
 | `GET /api/versions/{path}` | identity | `{versions:[{id, hash, size, ts, device, kind, parent_hash}]}`, newest first. |
 | `GET /api/contents/{hash}` | identity | Raw bytes of any stored note version (`text/markdown; charset=utf-8`) — the merge base/head/incoming. |
 | `POST /api/contents/batch` | identity + Origin | `{hashes:[...]}` (at most 100) → `{contents:[{hash, content}], missing:[hash]}`. Many note bodies in one gzipped response, for first sync and the phone's catch-up. A malformed hash is `invalid`; the response is capped at 8 MiB and a request that would exceed it returns what fits, with the rest in `missing`. Read-only. |
-| `GET /api/blobs/{hash}` | identity | Raw attachment bytes with `blobs.media_type`; immutable by hash (`Cache-Control: private, max-age=31536000, immutable`). |
+| `GET /api/blobs/{hash}` | identity | Raw attachment bytes with `blobs.media_type`; `Cache-Control: private, no-store` — the IndexedDB replica is the offline store, never the browser HTTP cache (D49). |
 | `GET /api/sync/since?seq=N&limit=` | identity | `{head_seq, ops:[{seq, ts, device, path, from_path?, kind, head_hash, deleted}], more}`; `410 resync_required` if `N` is below the retained floor. `limit` default 200, max 1000. |
 | `GET /api/sync/snapshot` | identity | `{head_seq, files:[{path, kind, head_hash, size, deleted, updated_at}]}` — full live state for bootstrap/resync. |
 | `POST /api/sync/push` | identity + Origin | A batch of outbox ops from one device (below). |
 | `PUT /api/blobs/{hash}` | identity + Origin | Raw attachment bytes, idempotent by hash; size and media type checked; hash mismatch → `invalid`. |
-| `POST /api/ingest` | service bearer token | `{path?, title, body, metadata?}` → writes/overwrites the service's canonical note (S12). |
+| `POST /api/ingest` | service bearer token | `{path?, title, body, metadata?}` → writes/overwrites the service's canonical note (S12). Allowlisted Host; no identity header; absent Origin accepted, mismatched refused (D49). |
 
 **Push** — `POST /api/sync/push`:
 
@@ -266,9 +273,10 @@ nicety and must not change the sync contract.
   pending|conflict`, conflict detail), `meta` (`deviceId`, `deviceName`, `lastMutationId`, `cursor`,
   `lastSyncedAt`). One module (`web/src/lib/store/`) owns the database name, version and migrations; the
   sync client talks to it through an interface so the spike's tests can use an in-memory implementation.
-- **Local write = one transaction**: put the note content (marked dirty with a local placeholder hash) and
-  append the outbox entry with its `mutation_id` (reading and bumping `meta.lastMutationId`) in the same
-  readwrite transaction. After a crash the two exist or neither does.
+- **Local write = one transaction**: put the note content with its real sha256 (no placeholder hash: the
+  content address is the next op's `base_hash`, G20) and append the outbox entry with its `mutation_id`
+  (reading and bumping `meta.lastMutationId`) in the same readwrite transaction. After a crash the two exist
+  or neither does.
 - **Sync loop**: push first, then pull; strict FIFO; delete an outbox entry only after the server's ok
   result; one flusher per origin via `navigator.locks.request('ink-sync', {ifAvailable: true})`; triggers
   as above; network failures back off 2 s → 60 s (capped, jittered) and never block editing. Background Sync
@@ -305,11 +313,15 @@ nicety and must not change the sync contract.
 | Server timeouts | `ReadHeaderTimeout` 5 s, `ReadTimeout` 30 s, `WriteTimeout` 60 s, `IdleTimeout` 120 s; handler context deadline 10 s (blob upload 60 s) |
 | Error body | ≤ 1 KiB, never contains note content |
 | Path validation | fuzzed; `..`, absolute paths, NUL, overlong — all refused with `invalid` |
+| Container memory | `mem_limit: 256m`, `memswap_limit: 384m` as starting caps; measured baseline after deploy recorded in `homelab/docs/ink.md` (house §2.17, D49) |
 
 ## 7. Gates and triggers — when a session stops and asks her
 
 - **Before building UI** (S4, S7's graph look, S8a's icons): mockups approved by her. She owns taste; ask with
   concrete frames and options (the Q&A tool / previews), never propose and assume.
+- **Before S4 finalises the renderers**: the G6 link-syntax audit of the real vault, the G13 sanitised
+  renderer/remote-image rule, and the D35 frontmatter ownership rule (which keys the app owns, unknown keys
+  preserved, and an automatic rewrite is a version she can undo) are settled.
 - **Before a new dependency**: a `STACK.md` row and a sentence on why stdlib is not enough; anything
   large or licence-awkward is her call.
 - **Before touching the box**: deploy, R2 bucket/token creation, the Meridian issue and tile, anything
@@ -319,7 +331,7 @@ nicety and must not change the sync contract.
 - **Before an outbound provider call**: boundary written in the service doc; for S11 she picks/approves the
   provider and model at the time (the AI slice was left open-ended on purpose).
 - **Before changing a shipped migration**: never edit `000N`; add a migration and an invariant note.
-- **Before reopening a settled decision (D1–D46)**: say so plainly and append a superseding entry.
+- **Before reopening a settled decision (D1–D49)**: say so plainly and append a superseding entry.
 - **When a slice would run past roughly twice its expected size**: stop, write
   `docs/handoffs/YYYY-MM-DD-<gate>.md`, hand off — do not quietly shrink an acceptance criterion.
 - **When a house-sheet rule is deliberately broken**: record the divergence in `docs/DECISIONS.md`.
@@ -334,23 +346,37 @@ land in. "Done when" is the gate — a slice is not done because the code exists
 ### S1 — A way in
 
 - **Lands**: `Dockerfile` (web stage + Go stage pinned to `$BUILDPLATFORM`, runtime
-  `gcr.io/distroless/static-debian12:nonroot` per-arch; pins by digest; version ldflag; `HEALTHCHECK`
+  `gcr.io/distroless/static-debian12:nonroot` per-arch; base images pinned by digest; version ldflag;
+  `-trimpath -buildvcs=false -ldflags "-s -w -X ...Version=$VERSION"`; OCI labels; `HEALTHCHECK`
   `/ink healthcheck` asking itself on loopback); `docker-compose.yml` (bridge network,
   `127.0.0.1:${INK_PORT}:8080`, `read_only`, `cap_drop: [ALL]`, `no-new-privileges`, tmpfs `/tmp`,
-  `user: 1000:1000`, `./data:/data`, `./update-signal:/update-signal`, `restart: unless-stopped`, no
-  `build:` key); `.env.example`; `deploy/install.sh` (idempotent: creates `~/ink`, `data/`,
-  `update-signal/`, writes `.env` only if missing, refuses a port owned by something else, pulls, starts,
-  waits for health); the guards in `internal/server` — Host allowlist, Origin, `Tailscale-User-Login`
-  equality on every route except `/healthz`, `/healthz` exempt from identity and Origin; the security headers
-  from G13 (`Content-Security-Policy` with `default-src 'self'`, no inline script, `img-src 'self' blob:
-  data:`, `connect-src 'self'`; `X-Content-Type-Options: nosniff`; `Referrer-Policy: no-referrer`);
-  `ink healthcheck` subcommand; `.github/workflows/ci.yml` (go + web jobs copied from Sepia, trimmed to
-  what exists; pi-review is already installed); docs: `docs/INSTALL.md` skeleton.
+  `user: 1000:1000`, `mem_limit: 256m`, `memswap_limit: 384m`, `./data:/data`,
+  `./update-signal:/update-signal`, `./.env:/run/ink/env:ro` for `doctor`, explicit environment
+  passthrough (`INK_ADDR`, `INK_OWNER_LOGIN`, `INK_ALLOWED_HOSTS`, `INK_ALLOWED_ORIGINS`), `restart:
+  unless-stopped`, no `build:` key); `.env.example` and the config-surface table (`INK_IMAGE`, `INK_UID`,
+  `INK_GID`, `INK_PORT`, `INK_ADDR`, `INK_DATA_DIR`, `INK_UPDATE_DIR`, `INK_OWNER_LOGIN`,
+  `INK_ALLOWED_HOSTS`, `INK_ALLOWED_ORIGINS`; G21, D49); `deploy/install.sh` (idempotent: creates
+  `~/ink`, `data/`, `update-signal/`, writes `.env` only if missing with mode `0600`, refuses a port owned by
+  something else, pulls, starts, waits for health); the guards in `internal/server` — Host allowlist, Origin,
+  `Tailscale-User-Login` equality on every route except `/healthz` (exempt from Host, Origin and identity)
+  and `/api/ingest` (service bearer token, allowlisted Host, absent Origin accepted, mismatched refused); the
+  security headers from G13 (`Content-Security-Policy` served by the Go server: `default-src 'self'`,
+  `script-src 'self'` plus the SvelteKit build hashes and no `'unsafe-inline'` script, `img-src 'self'
+  blob: data:`, `connect-src 'self'` in production with dev-only ws, `frame-ancestors 'none'`, `object-src
+  'none'`, `base-uri 'self'`, `form-action 'self'`; `X-Content-Type-Options: nosniff`;
+  `Referrer-Policy: no-referrer`; `style-src` settled by test at S4); shell cache headers (`no-cache` +
+  validator on the shell; `/_app/immutable/*` immutable); `ink healthcheck` and a minimal `ink snapshot`
+  (succeeds as a no-op while there is no database, becomes `VACUUM INTO` at S3); `.github/workflows/ci.yml`
+  (go + web + guard jobs copied from Sepia, trimmed to what exists, with ESLint/Prettier/Vitest tooling and
+  `STACK.md` rows; pi-review is already installed); `internal/archtest` initial invariant tests;
+  `scripts/guard.sh` expanded (embed placeholder, no committed build output, exit only under cmd, STACK/import
+  check, gitleaks); `make check-fast` for the pre-commit hook; docs: `docs/INSTALL.md` skeleton.
 - **Done when**: `docker compose up -d` on the laptop serves `/` and `/healthz` on loopback; requests to
   `/api/*` without the identity header → 403, with it + matching Host → passes guards, with a foreign Origin
-  → 403; `/healthz` answers with none of the headers; the shell response carries the CSP and no-inline-script
-  header; `make check` and CI green; guards have happy/bad/sad tests and a fuzz target for the header
-  validators.
+  → 403; `/healthz` answers with none of the identity/Origin headers and passes any Host; the shell response
+  carries the CSP, no-inline-script policy and cache headers; `make check` and CI green; guards have
+  happy/bad/sad tests and a fuzz target for the header validators; `ink healthcheck` hits loopback and `ink
+  snapshot` is a tested no-op; `docker compose config` shows both memory caps and no `build:` key.
 - **Gates**: none expected. (The container binding `0.0.0.0:8080` inside the bridge namespace is not the
   host-interface trap — the published port is loopback-only.)
 
@@ -360,22 +386,27 @@ land in. "Done when" is the gate — a slice is not done because the code exists
   version `r<commit count>.<short sha>` as the ldflag, the image label and the index annotation the watcher
   reads; multi-arch `linux/amd64,linux/arm64`; SBOM and provenance; Trivy on the arm64 image; `:latest` moved
   only after the scan passes); `deploy/watcher/update.sh` + `ink-update.path/.service`, `ink-tick.timer`
-  and `deploy/watcher/test.sh` copied from Warbler's shape (digest-only targets, flock, atomic signals,
-  `json_escape`, snapshot, pin, pull, recreate, health poll, rollback, result on every path); `docs/UPDATE.md`
-  and the fleshed-out `docs/INSTALL.md`; **file the Meridian planning issue** (owed); install on the potato
-  through `deploy/install.sh`; `deploy/meridian/*` from the snippets in `homelab/docs/ink.md` (everyday
-  section, build-stamp vital, control target, observed watcher unit); the homelab README service entry, Quick
-  Access row, port-map row (stop saying reserved) and backup row; `homelab/docs/ink.md` moved from
-  "planned" to live; `service-healthcheck.sh` (`check_docker_health ink` + `check_http`). The app's own
-  update screen (requested / check / result / heartbeat / "the updater is not installed") is **not here** —
-  the empty shell has no settings screen yet; it lands with the shell in S4. Also here: `.github/workflows/ci.yml`
+  + `ink-tick.service` and `deploy/watcher/test.sh` copied from Warbler's shape (digest-only targets, flock,
+  atomic signals, `json_escape`, bounded idle/quiesce check before snapshot, snapshot, pin, pull, recreate,
+  health poll, rollback, result on every path); the busy check is an internal/authenticated mechanism, not an
+  exempt route (D49); `docs/UPDATE.md` and the fleshed-out `docs/INSTALL.md`, including
+  `tailscale serve --https=8901 http://127.0.0.1:8901` (trap 7); **file the Meridian planning issue**; install
+  on the potato through `deploy/install.sh`; `deploy/meridian/*` from the snippets in `homelab/docs/ink.md`
+  (everyday section, build-stamp vital, control target, observed watcher unit); the homelab README service
+  entry, Quick Access row, port-map row (stop saying reserved), backup row and changelog entry;
+  `homelab/docs/ink.md` moved from "planned" to live with the measured memory baseline, `mem_limit`/`memswap_limit`
+  and known gaps; `service-healthcheck.sh` (`check_docker_health ink` + `check_http`). The app's own update
+  screen (requested / check / result / heartbeat / "the updater is not installed") is **not here** — the empty
+  shell has no settings screen yet; it lands with the shell in S4. Also here: `.github/workflows/ci.yml`
   brought up to the full house job set in `docs/CI.md`, adding each job as its target exists — `nocgo`,
-  `guard`, `coverage`, `deps` and `codeql` now, `drift` and `e2e` when there is generated code and a browser
-  suite to run (S4 onwards). The job table in `docs/CI.md` says which slice adds which.
+  `coverage` (with `tools/covercheck`), `deps` and `codeql` now, `fuzz-smoke` when the first fuzz target lands
+  (S3), `drift` and `e2e` when there is generated code and a browser suite to run (S4 onwards). The job table in
+  `docs/CI.md` says which slice adds which.
 - **Done when**: a real commit on `main` publishes an image; the watcher installs it; a deliberately broken
   image fails health and rolls back with the snapshot restored; `result` is valid JSON on every path; the tile
   is green with the build stamp, all four buttons work, the audit log has a receipt; the post-boot check
-  passes; opening the tailnet URL from the Mac and the phone shows the shell.
+  passes; the measured memory baseline and both caps are recorded in `homelab/docs/ink.md`; opening the
+  tailnet URL from the Mac and the phone shows the shell.
 - **Gates**: the Meridian planning issue, the R2 bucket and the tile are hers; touching the box is hers.
 
 ## Phase 2 — The engine
@@ -402,10 +433,11 @@ land in. "Done when" is the gate — a slice is not done because the code exists
   (`modernc.org/sqlite` `sqlite_fts5` build tag recorded in `STACK.md`, Makefile and CI), `internal/vault`
   (path validation, atomic write, markdown parse, fs watcher via `fsnotify` — its own `STACK.md` row),
   `internal/sync` promoted and wired to the real store, `internal/server` real push/pull/blob/notes routes,
-  CLI: `snapshot` (`VACUUM INTO`), `doctor` (binding, data dir writable, `.env` mode/owner, db mode,
-  backup heartbeat — exits non-zero with an actionable sentence naming each check), `reindex` (rebuild
-  index from the vault without minting versions), `healthcheck`. Version retention policy from G14
-  (coalescing consecutive same-device updates) decided here, before the schema freezes.
+  CLI: `snapshot` (real `VACUUM INTO`, replacing the S1 no-op), `doctor` (binding, data dir writable, `.env`
+  mode/owner via the read-only mount, db mode, backup heartbeat — exits non-zero with an actionable sentence
+  naming each check), `reindex` (rebuild index from the vault without minting versions). Version retention
+  policy from G14 (coalescing consecutive same-device updates) and the G16 path edge cases (NFC, case-fold
+  collisions, invalid UTF-8) are decided here, before the schema freezes.
 - **Done when**: a `.md` dropped into the vault is indexed and versioned `fs` within 1 s; the push/pull path
   persists versions + `sync_log` in one transaction; deleting `ink.db` and running `reindex` restores
   identical notes/links/tags/FTS and heads on a seeded vault; the app's own writes do not echo back as `fs`
@@ -417,20 +449,25 @@ land in. "Done when" is the gate — a slice is not done because the code exists
 
 ### S4 — Editor and shell
 
-- **Lands**: mockups produced first (the editor, reading, note list slide-over, backlinks strip, quick
-  capture, slip box, search, conflict, graph, settings frames become named Playwright states); tokens in
-  `web/src/app.css` (dark estate palette); `web/src/lib/editor` — CM6 live preview extensions for headings,
-  emphasis, inline code, links, images, task checkboxes (interactive), tables, frontmatter properties,
-  highlights, callouts, math (KaTeX), fenced code highlighting, Mermaid widget (lazy), wikilink/embed
-  display; Reading mode renderer (sanitised, G13); note open/save through the sync client (debounced
-  ~500 ms, local replica + outbox); writing-first shell (slim rail, slide-over note list, backlinks footer
-  strip); the settings screen shell, including the update screen (S9's contract: requested / check / result /
-  heartbeat) and the note title rule (G22).
-- **Done when**: editing round-trips byte-for-byte (property test on a markdown corpus); every extra renders
-  in Playwright; Reading mode toggles; phone and laptop layouts both reachable and axe-clean; 44 px targets,
-  focus rings, reduced motion; `make check` + web checks green; the update screen reads the watcher's files
-  and shows the last result on the deployed app.
-- **Gates**: mockups approved by her before UI code; her input on the rail icon set.
+- **Lands**: the existing `mockups/` are the UI spec: update them first if needed and make every frame a
+  named Playwright state (editor, reading, note list slide-over, backlinks strip, quick capture, slip box,
+  search, conflict, graph, settings); `web/src/lib/editor` — CM6 live preview extensions for headings,
+  emphasis, inline code, links, images (remote images blocked until clicked, G13), task checkboxes
+  (interactive), tables, frontmatter properties, highlights, callouts, math (KaTeX, `trust: false`), fenced
+  code highlighting, Mermaid widget (lazy, `securityLevel: 'strict'`), wikilink/embed display; Reading mode
+  renderer (sanitised, G13); tokens in `web/src/app.css` (dark estate palette); note open/save through the
+  sync client (debounced ~500 ms, local replica + outbox); writing-first shell (slim rail, slide-over note
+  list, backlinks footer strip); the settings screen shell, including the update screen (S9's contract:
+  requested / check / result / heartbeat) that names its own build; the note title rule (G22) and the D35
+  frontmatter rule (unknown keys preserved, automatic rewrites are versions); Testing Library, Playwright
+  and axe setup with STACK rows; visible-control walker test (D31) and responsive boundary checks.
+- **Done when**: editing round-trips byte-for-byte except explicit frontmatter edits or the settled D35
+  automatic action (property test on a markdown corpus); every extra renders in Playwright; Reading mode
+  toggles; phone and laptop layouts both reachable (walker test) and axe-clean; 44 px targets, focus rings,
+  reduced motion, breakpoint and one-pixel-under checks; `make check` + web checks green; the update screen
+  reads the watcher's files and shows the last result on the deployed app; the shell names its build.
+- **Gates**: mockups approved by her before UI code; her input on the rail icon set; the G6 vault link audit,
+  G13 remote-image/log rules and the D35 frontmatter rule settled before renderers finalise.
 
 ### S6a — Daily notes, capture and the slip box
 
@@ -456,10 +493,12 @@ land in. "Done when" is the gate — a slice is not done because the code exists
   after a write, every 30 s while visible), one flusher per origin via Web Locks; the conflict/merge UI
   (base / ours / theirs, keep mine / keep theirs / merge, deleted-on-device flow, one-tap merge when hunks do
   not overlap, G7, sync status chip); `manifest.webmanifest` + icon set rendered from one master SVG via
-  `homelab/scripts/make_icons.sh` (master art agreed with her; maskable inside the safe zone, opaque
-  `apple-touch-icon.png`); the service worker (precache build shell only, versioned with the build, **never**
-  `/api/*`, `/healthz` or note content); shell cache headers (`no-cache` + validator; `/_app/immutable/*`
-  immutable); the staleness/reload banner (G10: API version header, an old shell names its build).
+  `homelab/scripts/make_icons.sh` (master art agreed with her; square flat opaque master, maskable safe zone
+  and separate maskable manifest entries, opaque `apple-touch-icon.png` linked from `app.html`); the service
+  worker (precache build shell only, versioned with the build, **never** `/api/*`, `/healthz`, note content
+  or blobs); tests pinning the S1 shell cache headers (`no-cache` + validator; `/_app/immutable/*`
+  immutable) and the service worker's shell-only cache; the staleness/reload banner (G10: API version header,
+  an old shell names its build).
 - **Done when**: the PWA installs on the Mac and the installed app shows a new build after a merge to
   `main`; a note written offline survives reload and syncs on reconnect; two devices editing the same note
   get the three-way view and every resolution keeps both versions; the SW cache test pins both halves (shell
@@ -563,7 +602,8 @@ land in. "Done when" is the gate — a slice is not done because the code exists
   attachments path layout; images shown inline in notes from the replica on demand.
 - **Done when**: the dry run lists files over the limit by type; the pass imports what fits, sample images
   render inline, a second run is a no-op; the vault's blob total is recorded.
-- **Gates**: the size/type plan (what happens to the over-limit files) is hers before the real pass.
+- **Gates**: the size/type plan and attachment path layout (what happens to over-limit files, G15) are hers
+  before the real pass.
 
 ### R — Release `v1.0.0`
 
@@ -597,6 +637,8 @@ land in. "Done when" is the gate — a slice is not done because the code exists
 - **Done when**: happy/bad/sad tests (valid token → note appears on the sync cursor; wrong/absent token →
   401; unknown service → 403; oversize → 413; invalid path → 400); tokens absent from logs and errors; a
   real `curl` from the potato lands a note visible through sync.
+- **Gates**: token storage and rotation (env vs database) settled before code; the service doc boundary written
+  before the first ingest from another app.
 
 ### S12b — Capture door
 
@@ -608,7 +650,8 @@ land in. "Done when" is the gate — a slice is not done because the code exists
   hand-written fake behind an interface for tests; a `STACK.md` row if the Worker takes any dependency.
 - **Done when**: an item posted by the Shortcut lands in `Inbox/` and appears in the slip box; a bad or
   revoked token fails loudly in the Shortcut; no live Worker in tests or CI; the boundary is documented.
-- **Gates**: the Worker, its tokens and the separate-queue choice are hers before the first call.
+- **Gates**: the Worker, its tokens and the separate-queue choice are hers before the first call; token
+  storage (hash only, revocable) settled with S12.
 
 ### S13 — Desktop app (later, out of v1)
 

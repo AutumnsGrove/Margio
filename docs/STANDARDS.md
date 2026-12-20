@@ -17,11 +17,12 @@ disagree, this file wins here and the divergence belongs in `docs/DECISIONS.md`.
   contextcheck, exhaustive, revive, ineffassign, misspell, unconvert, unparam, unused), `govulncheck`; zero
   warnings.
 - Errors wrapped with `%w`; `errors.Is` / `errors.As` in tests; log **or** return, never both; log values,
-  never note content.
+  never note content or note paths (a path is a title; logs carry route templates, statuses and counts only).
 - Context first, deadlines on every network call, one owner and a shutdown path per goroutine.
 - Functional core, imperative shell: pure functions get the table tests and fuzz targets.
-- An invariants/architecture test enforces the project's own rules mechanically (imports, no SQL outside
-  `store`, no `os.Exit` outside `cmd/`, every fuzz target has seeds).
+- An invariants/architecture test (`internal/archtest`) enforces the project's own rules mechanically
+  (imports, no SQL outside `store`, no `os.Exit` outside `cmd/`, every fuzz target has seeds).
+- Critical packages have statement-coverage floors in `tools/covercheck`; floors only go up (S9).
 
 ## Data
 
@@ -34,7 +35,7 @@ disagree, this file wins here and the divergence belongs in `docs/DECISIONS.md`.
   across network I/O, and never open a second writer path.
 - Prefer the database enforcing a rule (constraints, triggers, unique indexes) over code remembering it.
 - Snapshot via `VACUUM INTO`, never by copying a live database file. A snapshot is taken before every update
-  by the app's own `snapshot` subcommand.
+  by the app's own `snapshot` subcommand; the S1 subcommand is a tested no-op until the database exists (D49).
 - The sync log is append-only and `seq` is the cursor. Tombstones, not hard deletes, for notes; version rows
   are immutable; restoring an old version writes a new version.
 - Content addressing is SHA-256 of the exact bytes stored. Any hash change is a decision in `DECISIONS.md`.
@@ -46,15 +47,19 @@ disagree, this file wins here and the divergence belongs in `docs/DECISIONS.md`.
 - Listen on `127.0.0.1:8901`. `tailscale serve` is the only way in. No Funnel, no `0.0.0.0`, no accounts.
 - Refuse a request whose `Host` is not allowlisted (defeats DNS rebinding); refuse a state-changing request
   or WebSocket upgrade whose `Origin` does not match (defeats CSRF and cross-site socket hijacking). `/healthz`
-  is exempt, and the loopback probe host is allowed so the container's own health check passes.
-- Identity lock: the plan is to enforce the `Tailscale-User-Login` header `tailscale serve` adds on every
-  route except `/healthz` (decided at stage 1; notes are the most personal data on the box).
+  is exempt from Host, Origin and identity, and the loopback probe host is allowed so the container's own
+  health check passes.
+- Identity lock: enforce the `Tailscale-User-Login` header `tailscale serve` adds on every route except
+  `/healthz` and `/api/ingest`. `/api/ingest` uses a per-service bearer token instead, still requires an
+  allowlisted Host, accepts an absent Origin for server-to-server calls, and refuses a mismatched one; tokens
+  are compared in constant time and never logged (D9, D49).
 - Secrets live in `~/ink/.env`, mode `0600`, never in config, logs, errors, responses or fixtures. `doctor`
   reports present/empty/missing, never values.
 - Container: non-root, `read_only: true`, `cap_drop: [ALL]`, `no-new-privileges`, tmpfs `/tmp`, no Docker
-  socket, `user: 1000:1000`. Every writable path is a mount or tmpfs.
-- Public repo means public logs: synthetic notes only. No real note content in a fixture, test, CI log or
-  screenshot.
+  socket, `user: 1000:1000`, `mem_limit`/`memswap_limit` declared (starting 256m/384m, baseline measured after
+  deploy and recorded in `homelab/docs/ink.md`), and every writable path is a mount or tmpfs (house §2.17, D49).
+- Public repo means public logs: synthetic notes only. No real note content or paths in a fixture, test, CI
+  log or screenshot.
 - `gitleaks` in CI on the diff, plus a `guard` job for the project's own invariants.
 - Sync endpoints never return another device's note content to a caller that is not the operator; the push
   endpoint validates path shape (no `..`, no absolute paths, no NUL) before touching the filesystem.
@@ -77,11 +82,16 @@ disagree, this file wins here and the divergence belongs in `docs/DECISIONS.md`.
   it.
 - No third-party font, icon or script at runtime. No em dashes and no emojis in UI copy. Second person,
   present tense, plain words.
+- CSP is a production header from the Go server: `default-src 'self'`; `script-src 'self'` plus the SvelteKit
+  build hashes with no `'unsafe-inline'` script; `img-src 'self' blob: data:`; `connect-src 'self'` in
+  production (dev-only ws); `frame-ancestors 'none'`; `object-src 'none'`; `base-uri 'self'`; `form-action
+  'self'`; `style-src` settled by test at S4 (D49).
 - Installable: manifest, master SVG → full icon set (`homelab/scripts/make_icons.sh`), opaque
   `apple-touch-icon.png` linked from `app.html`, maskable art in the safe zone as separate entries.
 - Service worker precaches the shell only, is versioned with the build, and **never** caches `/api/*`,
-  `/healthz`, a socket upgrade or note content. A test pins both halves. The shell is served `no-cache` with
-  a validator; `/_app/immutable/*` is `max-age=31536000, immutable`.
+  `/healthz`, a socket upgrade, note content or blobs. A test pins both halves. The shell is served `no-cache`
+  with a validator; `/_app/immutable/*` is `max-age=31536000, immutable`; API responses including blobs are
+  `Cache-Control: no-store` (D49).
 
 ## Git
 
