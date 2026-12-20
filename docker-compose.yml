@@ -26,6 +26,7 @@ services:
       INK_ALLOWED_HOSTS: ${INK_ALLOWED_HOSTS:?INK_ALLOWED_HOSTS is not set; see docs/INSTALL.md}
       INK_ALLOWED_ORIGINS: ${INK_ALLOWED_ORIGINS:?INK_ALLOWED_ORIGINS is not set; see docs/INSTALL.md}
     ports:
+      # 8902: 8901 is Glimmer's bearer-only bridge listener on the potato (D53).
       - "127.0.0.1:${INK_PORT:-8902}:8080"
     volumes:
       - ./data:/data
