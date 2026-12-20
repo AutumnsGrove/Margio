@@ -18,4 +18,5 @@ internal/webui/dist/*
 
 # local dev data
 /data/
+/update-signal/
 web/build/
