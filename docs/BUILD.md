@@ -56,8 +56,9 @@ Each one is written so a test or the architecture test can enforce it.
 
 ```
 cmd/ink/                  thin main; the only os.Exit in the tree, calling internal/cli
-internal/cli/             subcommands: serve, version, healthcheck, snapshot (no-op stub in S1);
+internal/cli/             subcommands: serve, healthcheck, snapshot (no-op stub in S1), version;
                           doctor, reindex, import, prune added later
+internal/config/          INK_* environment loading and validation
 internal/server/          HTTP: route table, guards (host, origin, identity, ingest token), handlers, shell
 internal/vault/           path validation, atomic file IO, markdown parse (wikilinks, embeds, tags,
                           frontmatter), fs watcher
@@ -370,7 +371,8 @@ land in. "Done when" is the gate — a slice is not done because the code exists
   (go + web + guard jobs copied from Sepia, trimmed to what exists, with ESLint/Prettier/Vitest tooling and
   `STACK.md` rows; pi-review is already installed); `internal/archtest` initial invariant tests;
   `scripts/guard.sh` expanded (embed placeholder, no committed build output, exit only under cmd, STACK/import
-  check, gitleaks); `make check-fast` for the pre-commit hook; docs: `docs/INSTALL.md` skeleton.
+  check, fuzz seeds, no live provider in tests, pinned actions) and the CI `guard` job runs gitleaks;
+  `make check-fast` for the pre-commit hook; docs: `docs/INSTALL.md` skeleton.
 - **Done when**: `docker compose up -d` on the laptop serves `/` and `/healthz` on loopback; requests to
   `/api/*` other than `/api/ingest` without the identity header → 403, with it + matching Host → passes
   guards, with a foreign Origin → 403; `/api/ingest` skips the identity header, passes with an allowlisted Host
@@ -401,9 +403,9 @@ land in. "Done when" is the gate — a slice is not done because the code exists
   screen (requested / check / result / heartbeat / "the updater is not installed") is **not here** — the empty
   shell has no settings screen yet; it lands with the shell in S4. Also here: `.github/workflows/ci.yml`
   brought up to the full house job set in `docs/CI.md`, adding each job as its target exists — `nocgo`,
-  `coverage` (with `tools/covercheck`), `deps` and `codeql` now, `fuzz-smoke` when the first fuzz target lands
-  (S3), `drift` and `e2e` when there is generated code and a browser suite to run (S4 onwards). The job table in
-  `docs/CI.md` says which slice adds which.
+  `coverage` (with `tools/covercheck`), `deps` and `codeql` now, `drift` and `e2e` when there is generated code
+  and a browser suite to run (S4 onwards). `fuzz-smoke` was already wired in S1 with the header validators. The
+  job table in `docs/CI.md` says which slice adds which.
 - **Done when**: a real commit on `main` publishes an image; the watcher installs it; a deliberately broken
   image fails health and rolls back with the snapshot restored; `result` is valid JSON on every path; the tile
   is green with the build stamp, all four buttons work, the audit log has a receipt; the post-boot check

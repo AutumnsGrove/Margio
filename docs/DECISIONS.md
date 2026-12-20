@@ -572,3 +572,26 @@ Settled 2026-12-20 in the planning alignment pass before Phase 1. Aligns the pla
 - **Docs moved with it.** `PLAN.md`, `docs/BUILD.md`, `README.md`, `STACK.md`, `docs/CI.md`,
   `docs/STANDARDS.md`, `docs/TESTING.md`, `SECURITY.md` and `CLAUDE.md` are updated in the same commit as this
   entry.
+
+## D50 — S1 implementation choices (settled)
+
+Settled 2026-12-20 while landing S1. None changes a settled call; these are the choices the spec left to
+the slice:
+
+- **Config lives in `internal/config`.** `Load` validates `INK_ADDR`, `INK_DATA_DIR`, `INK_UPDATE_DIR`,
+  `INK_OWNER_LOGIN`, `INK_ALLOWED_HOSTS` and `INK_ALLOWED_ORIGINS` with actionable errors and refuses the
+  placeholder owner login, so a half-filled `.env` fails at startup rather than serving with a weak lock.
+- **CSP hashing happens in the Go server.** The production header is built at startup from the embedded
+  `index.html`: the exact inline SvelteKit boot script bytes are SHA-256 hashed so `script-src` stays
+  `'self'` with no `'unsafe-inline'` script. The SvelteKit meta CSP was removed so one header owns the
+  policy. `style-src` keeps `'unsafe-inline'` until S4 tests whether the shell's inline style can go.
+- **`ink healthcheck` only probes loopback.** Wildcard binds (`0.0.0.0`, `::`, empty) become `127.0.0.1`;
+  `localhost` and `127.0.0.1` are accepted; any other host is refused so the flag cannot be pointed at
+  another machine.
+- **`ink snapshot` is a silent no-op in S1.** It prints that there is no database yet and creates nothing;
+  S3 replaces it with the real `VACUUM INTO`.
+- **Gitleaks stays one scanner in one place.** `scripts/guard.sh` covers the embed placeholder, build
+  output, `os.Exit`, fuzz seeds, STACK rows, no live provider in tests and pinned actions; the CI `guard`
+  job runs the gitleaks action, and `make gitleaks` runs the same scan locally (the Sepia shape).
+- **Dependabot config is checked in** for Go, npm (`/web`), GitHub Actions and Docker so the digest pins
+  have an update path.
