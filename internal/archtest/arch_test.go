@@ -138,6 +138,34 @@ func TestExitOnlyInCmd(t *testing.T) {
 	})
 }
 
+func TestWalkGoSkipsClaudeWorktrees(t *testing.T) {
+	root := t.TempDir()
+	for _, rel := range []string{
+		"cmd/ink/main.go",
+		"internal/thing/thing.go",
+		".claude/worktrees/feat-an-icon-for-ink/cmd/ink/main.go",
+	} {
+		path := filepath.Join(root, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatalf("mkdir: %v", err)
+		}
+		if err := os.WriteFile(path, []byte("package main\n"), 0o600); err != nil {
+			t.Fatalf("write: %v", err)
+		}
+	}
+	seen := map[string]bool{}
+	walkGo(t, root, func(path, _ string) {
+		rel, _ := filepath.Rel(root, path)
+		seen[filepath.ToSlash(rel)] = true
+	})
+	if !seen["cmd/ink/main.go"] || !seen["internal/thing/thing.go"] {
+		t.Errorf("walkGo did not see ordinary Go files: %v", seen)
+	}
+	if seen[".claude/worktrees/feat-an-icon-for-ink/cmd/ink/main.go"] {
+		t.Errorf("walkGo descended into a .claude worktree: %v", seen)
+	}
+}
+
 func TestRouteHandlingOnlyInServer(t *testing.T) {
 	root := repoRoot(t)
 	walkGo(t, root, func(path, body string) {

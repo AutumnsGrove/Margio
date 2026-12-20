@@ -52,7 +52,7 @@ check_exit() {
   # Nothing outside cmd/ may call os.Exit or syscall.Exit: logic lives in internal/ and returns errors.
   # git grep reads tracked files only, so a local worktree under .claude/ cannot trip the guard.
   local hits
-  hits="$(git grep -nE '(os|syscall)\.Exit\(' -- '*.go' ':(exclude)cmd/' || true)"
+  hits="$(git grep --untracked -nE '(os|syscall)\.Exit\(' -- '*.go' ':(exclude)cmd/' || true)"
   if [ -n "$hits" ]; then
     printf 'os.Exit outside cmd/:\n%s\n' "$hits" >&2
     fail "exit outside cmd"
@@ -67,7 +67,7 @@ check_seeds() {
   while IFS= read -r target; do
     [ -n "$target" ] || continue
     local file pkg dir
-    file="$(git grep -lE "^func ${target}\(" -- '*_test.go' | head -1)"
+    file="$(git grep --untracked -lE "^func ${target}\(" -- '*_test.go' | head -1)"
     [ -n "$file" ] || { echo "guard: cannot find ${target}" >&2; missing=1; continue; }
     pkg="$(dirname "$file")"
     dir="$pkg/testdata/fuzz/$target"
@@ -77,7 +77,7 @@ check_seeds() {
       echo "guard: no seed corpus for $target ($file)" >&2
       missing=1
     fi
-  done < <(git grep -hoE '^func (Fuzz[A-Za-z0-9_]+)' -- '*_test.go' | awk '{print $2}' | sort -u)
+  done < <(git grep --untracked -hoE '^func (Fuzz[A-Za-z0-9_]+)' -- '*_test.go' | awk '{print $2}' | sort -u)
   [ "$missing" -eq 0 ] || fail "fuzz seed corpora"
 }
 
@@ -120,7 +120,7 @@ check_live() {
   # Nothing in a test may reach a live provider: httptest and the fakes are the only allowed peer. This looks
   # for the shapes a real dial takes, not the words, so a fixture may still name a host.
   local hits
-  hits="$(git grep -nE \
+  hits="$(git grep --untracked -nE \
       -e '\bhttp\.(Get|Post|Head)\(' \
       -e 'http\.DefaultClient' \
       -e 'net\.Dial\(|net\.DialTimeout\(' \
