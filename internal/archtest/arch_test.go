@@ -68,11 +68,19 @@ func allImports(p pkg) []string {
 }
 
 func TestImportRules(t *testing.T) {
+	cmdAllowed := map[string]string{
+		module + "/cmd/ink":        module + "/internal/cli",
+		module + "/cmd/covercheck": module + "/internal/covercheck",
+	}
 	for _, p := range listPackages(t) {
-		for _, imp := range allImports(p) {
-			if p.ImportPath == module+"/cmd/ink" && strings.HasPrefix(imp, module+"/") && imp != module+"/internal/cli" {
-				t.Errorf("cmd/ink imports %s; a command imports only internal/cli", imp)
+		if allowed, isCmd := cmdAllowed[p.ImportPath]; isCmd {
+			for _, imp := range allImports(p) {
+				if strings.HasPrefix(imp, module+"/") && imp != allowed {
+					t.Errorf("%s imports %s; a command imports only %s", p.ImportPath, imp, allowed)
+				}
 			}
+		}
+		for _, imp := range allImports(p) {
 			if imp == module+"/internal/webui" && p.ImportPath != module+"/internal/cli" {
 				t.Errorf("%s imports internal/webui; only internal/cli may embed the UI", p.ImportPath)
 			}
@@ -267,7 +275,12 @@ func TestConfigSurfaceFiles(t *testing.T) {
 }
 
 func TestScriptsParse(t *testing.T) {
-	for _, name := range []string{"deploy/install.sh", "scripts/guard.sh"} {
+	for _, name := range []string{
+		"deploy/install.sh",
+		"deploy/watcher/update.sh",
+		"deploy/watcher/test.sh",
+		"scripts/guard.sh",
+	} {
 		cmd := exec.CommandContext(context.Background(), "bash", "-n", filepath.Join(repoRoot(t), name))
 		if out, err := cmd.CombinedOutput(); err != nil {
 			t.Errorf("bash -n %s: %v\n%s", name, err, out)
@@ -282,6 +295,55 @@ func TestScriptsParse(t *testing.T) {
 	}
 }
 
+func TestWatcherUnits(t *testing.T) {
+	for _, name := range []string{
+		"deploy/watcher/ink-update.path",
+		"deploy/watcher/ink-update.service",
+		"deploy/watcher/ink-tick.service",
+		"deploy/watcher/ink-tick.timer",
+	} {
+		body := repoFile(t, name)
+		if !strings.Contains(body, "Inky Letters") {
+			t.Errorf("%s is not an Inky Letters watcher unit template", name)
+		}
+		if name != "deploy/watcher/ink-tick.timer" && !strings.Contains(body, "@INSTALL_DIR@") {
+			t.Errorf("%s does not use the install dir placeholder", name)
+		}
+	}
+	update := repoFile(t, "deploy/watcher/ink-update.service")
+	for _, want := range []string{"StartLimitIntervalSec=0", "TimeoutStartSec=1200", "User=@USER@"} {
+		if !strings.Contains(update, want) {
+			t.Errorf("ink-update.service missing %q", want)
+		}
+	}
+	path := repoFile(t, "deploy/watcher/ink-update.path")
+	if !strings.Contains(path, "PathExists=@INSTALL_DIR@/update-signal/requested") {
+		t.Error("ink-update.path does not watch update-signal/requested")
+	}
+}
+
+func TestPublishWorkflowShape(t *testing.T) {
+	body := repoFile(t, ".github/workflows/docker-publish.yml")
+	for _, want := range []string{
+		"ghcr.io/autumnsgrove/ink:",
+		"ghcr.io/autumnsgrove/ink@${{",
+		"platforms: linux/amd64,linux/arm64",
+		"sbom: true",
+		"provenance: mode=max",
+		"aquasecurity/trivy-action@",
+		"TRIVY_PLATFORM: linux/arm64",
+		"Point latest at the scanned image",
+		"git rev-list --count HEAD",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("docker-publish.yml missing %q", want)
+		}
+	}
+	if strings.Contains(body, "ghcr.io/autumnsgrove/sepia") || strings.Contains(body, "ghcr.io/autumnsgrove/warbler") {
+		t.Error("docker-publish.yml publishes another service's image")
+	}
+}
+
 func TestCIWorkflowShape(t *testing.T) {
 	ci := repoFile(t, ".github/workflows/ci.yml")
 	for _, want := range []string{
@@ -292,8 +354,14 @@ func TestCIWorkflowShape(t *testing.T) {
 		"  go:",
 		"  web:",
 		"  guard:",
+		"  nocgo:",
+		"  coverage:",
+		"  deps:",
+		"  codeql:",
 		"gitleaks/gitleaks-action@",
 		"make fuzz-smoke",
+		"make test-watcher",
+		"go run ./cmd/covercheck",
 		"pnpm run lint",
 		"pnpm run format:check",
 		"bash scripts/guard.sh all",

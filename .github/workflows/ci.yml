@@ -62,6 +62,8 @@ jobs:
         run: CGO_ENABLED=1 go test -race -shuffle=on -count=1 ./...
       - name: Fuzz smoke
         run: make fuzz-smoke FUZZTIME=10s
+      - name: Watcher tests
+        run: make test-watcher
       - name: govulncheck
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...
       - name: Compile for the potato
@@ -118,3 +120,78 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
       - name: The guard script
         run: bash scripts/guard.sh all
+
+  nocgo:
+    name: nocgo
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: ${{ env.GO_VERSION_FILE }}
+          cache: true
+      - name: Build with cgo off
+        run: CGO_ENABLED=0 go build ./...
+      - name: No dependency may need cgo
+        env:
+          CGO_ENABLED: '0'
+        run: |
+          if go list -deps -f '{{if .CgoFiles}}{{.ImportPath}}{{end}}' ./... | grep -v '^$'; then
+            echo "::error::a dependency needs cgo; Inky Letters is pure Go"
+            exit 1
+          fi
+          echo "nocgo: nothing of ours needs cgo"
+
+  coverage:
+    name: coverage
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: ${{ env.GO_VERSION_FILE }}
+          cache: true
+      - name: Critical packages must stay covered
+        run: |
+          set -euo pipefail
+          # Output is not hidden: a failing test must be readable in the log, not just an exit code.
+          go test -count=1 -coverprofile=/tmp/cover.out ./...
+          go tool cover -func=/tmp/cover.out | tail -1
+          # The floors are statement coverage per package; they live in internal/covercheck with tests of their
+          # own. Generated packages are excluded inside the tool, and a package with no statements is an error.
+          go run ./cmd/covercheck -profile=/tmp/cover.out
+
+  deps:
+    name: deps
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: moderate
+
+  codeql:
+    name: codeql
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: ${{ env.GO_VERSION_FILE }}
+          cache: true
+      - uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        with:
+          languages: go, javascript-typescript
+      - uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6

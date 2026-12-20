@@ -17,7 +17,7 @@ One `ci.yml` on push to `main` and every PR, path-filtered, `concurrency` cancel
 | `web` | frozen install, `svelte-check`, ESLint, Prettier, Vitest, build with size budgets |
 | `e2e` | Playwright (WebKit + Chromium) against the real binary and the fake world, axe everywhere |
 | `guard` | gitleaks, embed placeholder, no committed build output, no live provider reachable, every fuzz target has seeds, every import in `STACK.md` |
-| `coverage` | per-package statement floors |
+| `coverage` | per-package statement floors (`cmd/covercheck` / `internal/covercheck`) |
 | `deps` | `dependency-review-action` (advisory unless PRs are required) |
 | `codeql` | Go and TypeScript, weekly too |
 
@@ -25,8 +25,8 @@ S1 adds the `go`, `web` and `guard` jobs, trimmed to what exists (the frontend g
 tooling and `STACK.md` rows in the same slice; the `guard` job runs the gitleaks action and the script covers
 embed placeholder, no committed build output, exit only under `cmd/`, STACK/import checks, fuzz seeds, no live
 provider in tests and action pinning). S9 brings the rest of the table as each job has a target (`nocgo`,
-`coverage` with `tools/covercheck`, `deps`, `codeql`); `drift` and `e2e` arrive with generated code and the
-Playwright suite (S4 onwards).
+`coverage` with `cmd/covercheck`/`internal/covercheck`, `deps`, `codeql`) and adds the watcher shell tests to
+the `go` job; `drift` and `e2e` arrive with generated code and the Playwright suite (S4 onwards).
 
 `.github/pi-review.json` is written by `/pi-review install` with the current schema defaults (the same
 shape `pixelsort-go` started from; `paths.exclude` is the only per-repo knob today), and the workflow is
