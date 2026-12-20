@@ -1,4 +1,4 @@
-/* Margio mockups: view layer. Plain script, no dependencies. Everything here is synthetic. */
+/* Inky Letters mockups: view layer. Plain script, no dependencies. Everything here is synthetic. */
 'use strict';
 
 /* ------------------------------------------------------------ helpers */
@@ -88,7 +88,7 @@ const S = {
   linked: {},
   tweaks: { accent: '#d9a066', prose: 'serif', col: 680, fs: 17, lh: 1.7 },
 };
-try { Object.assign(S.tweaks, JSON.parse(localStorage.getItem('margio-tweaks') || '{}')); } catch (e) { /* storage may be blocked */ }
+try { Object.assign(S.tweaks, JSON.parse(localStorage.getItem('ink-tweaks') || '{}')); } catch (e) { /* storage may be blocked */ }
 
 /* ------------------------------------------------------------ inline markdown */
 function inline(src) {
@@ -292,7 +292,7 @@ function rail() {
   const cur = (ids) => (ids.includes(S.screen) && !S.sheet ? 'true' : 'false');
   const n = inboxList().length;
   return `<nav class="rail" aria-label="Main">
-    ${abtn('go', 'editor', 'M', 'logo', 'Margio, back to the note', 'style="width:44px;height:36px"')}
+    ${abtn('go', 'editor', 'I', 'logo', 'Inky Letters, back to the note', 'style="width:44px;height:36px"')}
     <button class="rbtn" data-act="go" data-arg="notes" aria-label="Notes" aria-current="${cur(['notes'])}">${ic('notes')}</button>
     <button class="rbtn" data-act="go" data-arg="search" aria-label="Search" aria-current="${cur(['search'])}">${ic('search')}</button>
     <button class="rbtn" data-act="go" data-arg="daily" aria-label="Today" aria-current="${cur(['daily'])}">${ic('daily')}</button>
@@ -938,25 +938,25 @@ function prefsView(p) {
       <div class="codeblk"><div class="lang">markdown</div><pre>${esc('```widget tasks\nscope: Projects\n```')}</pre></div>
       <div class="kv"><span>tasks</span><b>Open tasks across the vault</b><span>recent</span><b>Recently edited notes</b><span>inbox</span><b>The slip box</b><span>bookmarks</span><b>Your bookmarks</b></div>${widgetHTML('```widget recent\n```')}</div>`;
   } else if (sec === 'bookmarks') {
-    c = `<div class="card"><h3>Bookmarks ${flag('R5')}</h3><p class="note">Stored as a plain file, ${code('_margio/bookmarks.md')}, so they sync like everything else.</p>${S.bookmarks.map((b, i) => `<div class="row2">${ic(b.kind === 'url' ? 'ext' : 'bookmark', 'sm')}<b style="font-weight:500">${esc(b.title)}</b><span class="note">${b.kind}</span><span class="grow" style="flex:1"></span>${abtn('bmdel', i, ic('x', 'sm'), 'ibtn sm', 'Remove ' + b.title)}</div>`).join('')}</div>`;
+    c = `<div class="card"><h3>Bookmarks ${flag('R5')}</h3><p class="note">Stored as a plain file, ${code('_ink/bookmarks.md')}, so they sync like everything else.</p>${S.bookmarks.map((b, i) => `<div class="row2">${ic(b.kind === 'url' ? 'ext' : 'bookmark', 'sm')}<b style="font-weight:500">${esc(b.title)}</b><span class="note">${b.kind}</span><span class="grow" style="flex:1"></span>${abtn('bmdel', i, ic('x', 'sm'), 'ibtn sm', 'Remove ' + b.title)}</div>`).join('')}</div>`;
   } else if (sec === 'daily') {
     const zoneName = { 'America/New_York': 'Eastern (Atlanta)', 'America/Chicago': 'Central', 'America/Denver': 'Mountain', 'America/Los_Angeles': 'Pacific', UTC: 'UTC' }[S.opt.tz];
     c = `<div class="card"><h3>Daily notes</h3><div class="kv"><span>Folder</span><b>Journal/YYYY</b><span>File name</span><b>YYYY-MM-DD.md</b><span>Template</span><b>Blank, templates come later</b></div></div>
     <div class="card"><h3>Which day is today</h3>${pick('dayStart', 'New day starts at', [['0', 'Midnight'], ['3', '3 am'], ['4', '4 am']], 'Before this hour, Today opens the previous day.')}
     ${pick('tz', 'Home time zone', [['America/New_York', 'Eastern'], ['America/Chicago', 'Central'], ['America/Denver', 'Mountain'], ['America/Los_Angeles', 'Pacific'], ['UTC', 'UTC']], 'One zone for every device, so a day is the same note everywhere. Change it here if you move; daylight saving is followed automatically.')}
-    <p class="note">Now: ${esc(zoneName)}. Saved in ${code('_margio/settings.md')} in your vault, so it syncs and survives a restore.</p></div>`;
+    <p class="note">Now: ${esc(zoneName)}. Saved in ${code('_ink/settings.md')} in your vault, so it syncs and survives a restore.</p></div>`;
   } else if (sec === 'look') {
     c = `<div class="card"><h3>Appearance</h3><div class="kv"><span>Theme</span><b>Estate, dark</b><span>Accent</span><b>Amber (try others under Tweaks)</b><span>Icons</span><b>Lucide, bundled</b></div></div>`;
   } else if (sec === 'local') {
     c = `<div class="card"><h3>Local copy on this Mac ${flag('D15', 'A later item, not a build slice')}</h3><div class="srow">${abtn('toast', 'Later, with the desktop app (mockup)', '', 'switch', 'Keep a copy of the vault on this Mac', 'aria-pressed="false"')}<span class="sl"><b>Keep a copy of the vault on this Mac</b><span>A desktop app would keep real files on the MacBooks and the Mac mini, so reads are instant. Still one writer: the server.</span></span></div><p class="note">Not built yet. Shown so the settings have room for it.</p></div>`;
   } else {
-    c = `<div class="card"><h3>Your data</h3><div class="row2">${abtn('toast', 'Zip made from this device (mockup)', ic('download', 'sm') + ' Export all notes', 'btn')}${flag('G8', 'Works even if the server is down')}${abtn('go', 'trash', ic('trash', 'sm') + ` Trash (${S.trash.length})`, 'btn')}${abtn('go', 'firstsync', 'See first sync', 'btn')}</div><p class="note">The vault is plain markdown on the server. This export is a second copy from what is on this device.</p></div><p class="note">Margio v0.1.0 · build 46c7171 · API v1</p>`;
+    c = `<div class="card"><h3>Your data</h3><div class="row2">${abtn('toast', 'Zip made from this device (mockup)', ic('download', 'sm') + ' Export all notes', 'btn')}${flag('G8', 'Works even if the server is down')}${abtn('go', 'trash', ic('trash', 'sm') + ` Trash (${S.trash.length})`, 'btn')}${abtn('go', 'firstsync', 'See first sync', 'btn')}</div><p class="note">The vault is plain markdown on the server. This export is a second copy from what is on this device.</p></div><p class="note">Inky Letters v0.1.0 · build 46c7171 · API v1</p>`;
   }
   if (!sec) {
     const sum = { sync: st.t, device: "Autumn's iPhone, storage kept", capture: S.opt.defDest === 'note' ? 'Starts a new note' : S.opt.defDest === 'fleeting' ? 'Starts a fleeting note' : 'Starts a journal line', editor: 'Format bar ' + (S.opt.editorBar ? 'on' : 'off'), vines: S.opt.vines ? 'On' : 'Off', suggest: S.opt.suggest ? 'On' : 'Off', contacts: PEOPLE.length + ' people', widgets: S.opt.widgets ? 'On' : 'Off', bookmarks: S.bookmarks.length + ' saved', daily: 'Journal/YYYY, day starts ' + (S.opt.dayStart === '0' ? 'at midnight' : 'at ' + S.opt.dayStart + ' am'), look: 'Estate, dark, amber', local: 'Not built yet', data: 'Export, trash, first sync' };
     const G = [['Sync', ['sync', 'device']], ['Writing', ['capture', 'editor', 'vines']], ['Smart help', ['suggest', 'contacts', 'widgets', 'bookmarks']], ['Reading', ['reading']], ['Notes', ['daily']], ['App', ['look', 'local', 'data']]];
     const row = (id) => { const [, l, ico] = SECS.find((x) => x[0] === id); return abtn('setsec', id, `<span class="si">${ic(ico, 'sm')}</span><span class="sl"><b>${l}</b><span>${esc(sum[id])}</span></span>${ic('chevR', 'sm')}`, 'srowl'); };
-    return { top: pageTop('Settings', p), body: `<div class="page setpage">${G.map(([g, ids]) => `<div><div class="sect" style="padding-left:4px">${g}</div><div class="slist">${ids.map(row).join('')}</div></div>`).join('')}<p class="note">Margio v0.1.0 · build 46c7171 · API v1</p></div>` };
+    return { top: pageTop('Settings', p), body: `<div class="page setpage">${G.map(([g, ids]) => `<div><div class="sect" style="padding-left:4px">${g}</div><div class="slist">${ids.map(row).join('')}</div></div>`).join('')}<p class="note">Inky Letters v0.1.0 · build 46c7171 · API v1</p></div>` };
   }
   const title = SECS.find((x) => x[0] === sec)[1];
   return { top: `${abtn('setback', '', ic('chevL') + '<span class="bk">Settings</span>', 'backbtn', 'Back to settings')}<div class="ttl">${esc(title)}</div><span class="grow"></span>${chip(p)}`, body: `<div class="page setpage">${c}</div>` };
@@ -1074,7 +1074,7 @@ function chrome() {
   $('#kbbtn').setAttribute('aria-pressed', String(S.kb));
   $('#kbbtn').hidden = S.device === 'desktop';
   document.body.classList.toggle('flags', S.flags);
-  document.title = 'Margio mockups: ' + sc.label;
+  document.title = 'Inky Letters mockups: ' + sc.label;
 }
 
 function fit() {
@@ -1098,7 +1098,7 @@ function applyTweaks() {
   r.setProperty('--fs', t.fs + 'px');
   r.setProperty('--lh', t.lh);
   r.setProperty('--font-prose', { serif: 'var(--font-serif)', sans: 'var(--font-ui)', mono: 'var(--font-mono)' }[t.prose]);
-  try { localStorage.setItem('margio-tweaks', JSON.stringify(t)); } catch (e) { /* ignore */ }
+  try { localStorage.setItem('ink-tweaks', JSON.stringify(t)); } catch (e) { /* ignore */ }
   $$('.swatch').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.arg === t.accent)));
   $$('[data-prose]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.prose === t.prose)));
   $('#tw-col').value = t.col; $('#tw-fs').value = t.fs; $('#tw-lh').value = t.lh;

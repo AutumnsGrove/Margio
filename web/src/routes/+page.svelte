@@ -1,9 +1,9 @@
 <svelte:head>
-  <title>Margio</title>
+  <title>Inky Letters</title>
 </svelte:head>
 
 <main>
-  <h1>Margio</h1>
+  <h1>Inky Letters</h1>
   <p>A markdown notebook with only the good parts.</p>
   <p class="hint">The shell is up. The vault, the sync engine and the editor are next.</p>
 </main>

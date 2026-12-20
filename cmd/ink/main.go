@@ -1,4 +1,4 @@
-// Command margio is the notebook server and its command line.
+// Command ink is the notebook server and its command line.
 package main
 
 import (
@@ -7,7 +7,7 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/AutumnsGrove/margio/internal/cli"
+	"github.com/AutumnsGrove/ink/internal/cli"
 )
 
 func main() {

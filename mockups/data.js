@@ -1,4 +1,4 @@
-/* Margio mockups: synthetic vault. No real note content lives here (CLAUDE.md: public repo = public logs). */
+/* Inky Letters mockups: synthetic vault. No real note content lives here (CLAUDE.md: public repo = public logs). */
 'use strict';
 
 /* [title, folder, tags, links out, blurb, age, words] */

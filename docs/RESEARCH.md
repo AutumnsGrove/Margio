@@ -1,4 +1,4 @@
-# Margio — landscape and sync research
+# Inky Letters — landscape and sync research
 
 Surveyed 2026-12-18 before any code, to answer one question: *what should a personal note-taking app with
 "only the good parts of Obsidian" actually be, and how should it sync without becoming AmberSync's
@@ -27,10 +27,10 @@ sources and the reasoning so a later session can reopen a call deliberately.
 
 1. **The beloved part is always the same**: fast capture + plain files you own + linking your own thoughts
    (backlinks, daily notes). Every app with a "because I can configure it" story gets the same complaint —
-   *I spent more time configuring it than thinking in it.* That is the "extra bits" Margio leaves out.
+   *I spent more time configuring it than thinking in it.* That is the "extra bits" Inky Letters leaves out.
 2. **The other universal complaint is sync.** Every app with a sync bug is remembered for it (Anytype's
    untitled files, Logseq's "wait 10 seconds before you type"). Sync is where trust is won or lost, and it
-   is why Margio's build order proves sync before editor polish.
+   is why the build order for Inky Letters proves sync before editor polish.
 3. **Markdown on disk is the durable choice.** Obsidian and Logseq both anchor their appeal in it: the vault
    stays readable with any text editor, syncable by any tool, and alive after the app is gone.
 
@@ -82,7 +82,7 @@ sources and the reasoning so a later session can reopen a call deliberately.
 - Google archived `diff-match-patch` on 2024-08-05 (read-only); the best-effort patch behaviour is why a
   doubled paragraph can appear ("the rewrite goes in next to the rewrite").
 
-**Lesson for Margio:** even Obsidian's own sync is a version reconciler working on end states. When the base
+**Lesson for Inky Letters:** even Obsidian's own sync is a version reconciler working on end states. When the base
 version is trustworthy, a real three-way merge is possible and good; "best-effort fuzzy patch" is what you
 need when it isn't. Keep the base version authoritative and make merging an explicit, reviewable act.
 
@@ -106,7 +106,7 @@ be stable and unique per device; undo is not a CRDT primitive; wire updates are 
 (store periodic snapshots); schema migration is yours; test adversarial concurrent edits, not just one
 client.
 
-The point that decided it for Margio: **"conflict-free" is not "intent-preserving."** A CRDT merges two
+The point that decided it for Inky Letters: **"conflict-free" is not "intent-preserving."** A CRDT merges two
 offline edits to the same value without raising a conflict and picks one deterministically — fine for text
 two people are co-writing, not the same as keeping both versions and letting one person choose. And for a
 single user on two devices, the main CRDT benefit (real-time uncoordinated merge) is small next to owning
@@ -131,7 +131,7 @@ README, mechcrate.dev corpus.
 - And the hard-won one: **don't use device wall-clock time to decide "last."** Use server receive order or a
   hybrid logical clock.
 
-These are the ideas Margio's D2 takes (push before pull, outbox same-transaction, client+mutation IDs,
+These are the ideas D2 takes (push before pull, outbox same-transaction, client+mutation IDs,
 cursor, server authority, conflict rejection as data). They are engine-agnostic and cost nothing to own.
 
 ### 3.4 Offline PWA mechanics
@@ -181,9 +181,9 @@ Polaris's `web/src/lib/constellationLayout.ts` is the in-house reference: `d3-fo
   ties; nodes placed by index in a sorted array give a reproducible layout. Sort by id before building nodes.
 - **Not all edges are equal.** Same-category links were strength 0.6 / distance 70 while cross-category
   links were 0.15 / distance 170 — one strength and distance collapsed the whole map into a blob because
-  ~45% of real edges crossed categories. Margio's cross-folder / cross-tag links should do the same.
+  ~45% of real edges crossed categories. The cross-folder / cross-tag links here should do the same.
 
-## 6. What this meant for Margio
+## 6. What this meant for Inky Letters
 
 1. **The product is the good parts only** — capture, live-preview markdown, links, backlinks, search, tags,
    daily notes, graph. No plugins, themes, databases or canvases (D5, non-goals).

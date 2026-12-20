@@ -1,8 +1,10 @@
-# Margio
+# Inky Letters
 
 A personal markdown notebook with only the good parts: live-preview writing, wikilinks and backlinks, tags,
 full-text search, daily notes, and a force-directed graph — offline-first, with its own sync engine, as one
 Go binary with an embedded SvelteKit PWA.
+
+The display name is **Inky Letters**; the repo, module, binary and service names are `ink` (D47).
 
 - **What and why:** [`PLAN.md`](PLAN.md) (source of truth)
 - **Settled calls:** [`docs/DECISIONS.md`](docs/DECISIONS.md)
@@ -27,7 +29,7 @@ make check        # fmt, vet, lint, tests, guard — the only command to remembe
 ## Layout
 
 ```
-cmd/margio/          thin entry point (serve, version)
+cmd/ink/             thin entry point (serve, version)
 internal/            all logic: server, (later) vault, store, sync, cli
 web/                 SvelteKit PWA, built into internal/webui/dist and embedded
 docs/                build brief, research, decisions, qa log, standards, testing, CI

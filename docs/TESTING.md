@@ -1,6 +1,6 @@
 # Testing
 
-The house rules are in `../homelab/docs/project-start.md` §2.10. This is the short form for Margio, with the
+The house rules are in `../homelab/docs/project-start.md` §2.10. This is the short form for Inky Letters, with the
 boundaries that matter here called out.
 
 ## Routes
@@ -12,7 +12,7 @@ Every boundary gets **happy, bad and sad** routes in the same red-green step, na
 - **sad** — an outside dependency fails (disk full, database locked, network gone, clock skew) and the code
   degrades without losing data or lying about what happened.
 
-For Margio the boundaries are: the HTTP API (host/origin/identity guards, auth-less tailnet rules, path
+For Inky Letters the boundaries are: the HTTP API (host/origin/identity guards, auth-less tailnet rules, path
 validation), the markdown parser (wikilinks, tags, front matter, code fences — wikilinks inside code fences
 are not links), the vault writer (atomic write, rename, delete, watcher events), the SQLite store
 (migrations, constraints, FTS index), the sync engine (push/pull/cursor/idempotency/conflict/tombstone), and

@@ -1,13 +1,13 @@
 SHELL := /bin/bash
 
-# Margio: the real binary, the embedded PWA and every check CI runs.
+# Inky Letters: the real binary, the embedded PWA and every check CI runs.
 #
 # Pure Go, no cgo in any build. `go test -race` is the only place cgo is allowed to appear, because the race
 # runtime needs it; the `nocgo` target proves nothing of ours does.
 
 GO         ?= go
 PNPM       ?= pnpm
-BIN        ?= bin/margio
+BIN        ?= bin/ink
 WEB_DIR    := web
 EMBED_DIR  := internal/webui/dist
 FUZZTIME   ?= 10s
@@ -56,7 +56,7 @@ fuzz-smoke: ## A short run of every fuzz target; guards the parsers that take un
 
 nocgo: ## Prove the whole module builds with cgo off, and compiles for the potato
 	CGO_ENABLED=0 $(GO) build ./...
-	CGO_ENABLED=0 GOOS=linux GOARCH=arm64 $(GO) build -o /dev/null ./cmd/margio
+	CGO_ENABLED=0 GOOS=linux GOARCH=arm64 $(GO) build -o /dev/null ./cmd/ink
 
 guard: verify-embed ## The project's own invariants (scripts/guard.sh all)
 	@bash scripts/guard.sh all
@@ -90,7 +90,7 @@ web-check: ## svelte-check, lint, format and Vitest for the frontend (skipped un
 ## --- build ---------------------------------------------------------------------------------------------
 
 build: ## Build the binary
-	$(GO) build -o $(BIN) ./cmd/margio
+	$(GO) build -o $(BIN) ./cmd/ink
 
 tidy:
 	$(GO) mod tidy

@@ -1,7 +1,7 @@
 # CI
 
 The house CI is in `../homelab/docs/project-start.md` §2.11–2.12 and Sepia's `.github/workflows/ci.yml` is
-the reference to copy when the repo gets a remote. This file records what Margio's CI will run and the
+the reference to copy when the repo gets a remote. This file records what the CI for Inky Letters will run and the
 public-repo rules that apply from the first push.
 
 ## Jobs (to be copied from Sepia, renamed)

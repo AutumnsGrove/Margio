@@ -1,23 +1,24 @@
-# Margio
+# Inky Letters
 
 **A note-taking editor with only the good parts.** Plain markdown files you own, a writing surface that
 renders formatting in place, links that know who links back, instant search, tags, daily notes, and a
 force-directed graph of how notes connect. Everything else — the plugin marketplace, the theme SDK, the
 configuration project — is deliberately left out.
 
-The name is a blend of **Folio** (a leaf of a book) and **Margins** (where the notes go), settled 2026-12-18.
+The display name is **Inky Letters** — the notes are a bunch of letters, written in ink — settled 2026-12-20
+(D47). The internal name is **ink**: the repo, module, command, service and paths.
 
-**Status:** planning complete through Q&A round 6, the build brief and the buildout phases (2026-12-19);
+**Status:** planning complete through Q&A round 7, the build brief and the buildout phases (2026-12-19);
 stage-0 skeleton landed. No feature code yet. **The next thing to build is Phase 1** (below). This file is the
 source of truth for **what** and **why**; if another doc disagrees, this one wins and the other doc is wrong.
-Settled calls are numbered in `docs/DECISIONS.md` (D1–D46), her own words are in `docs/qa-log.md`, and the
+Settled calls are numbered in `docs/DECISIONS.md` (D1–D47), her own words are in `docs/qa-log.md`, and the
 build brief — invariants, concrete data model, HTTP API, limits, gates and per-slice acceptance criteria — is
 `docs/BUILD.md`.
 
 ## What it is for
 
 One person: Autumn. Devices: a MacBook Air, an iPhone (installed to the Home Screen via `tailscale serve`),
-and later a Mac mini. The vault lives on Le Potato (`~/Margio/data/vault`, a directory of `.md` files plus
+and later a Mac mini. The vault lives on Le Potato (`~/ink/data/vault`, a directory of `.md` files plus
 `attachments/`) and is served on the tailnet; every device keeps an offline replica so writing works with
 no connection. How much each device keeps is a per-device option (D39, D44): the Mac keeps every note body by
 default, the phone keeps a medium set and fetches the rest on open.
@@ -75,17 +76,17 @@ publishing platform.
 ## Architecture, in one page
 
 ```
-SvelteKit PWA (static, embedded)         Go binary on Le Potato            ~/Margio/data/
+SvelteKit PWA (static, embedded)         Go binary on Le Potato            ~/ink/data/
   CodeMirror 6 live preview  ◄──►  net/http API (pull, not sockets)  ◄──►  vault/*.md  (the truth)
   local replica: IndexedDB             sync engine                  vault/attachments/  (blobs)
-  outbox queue                         vault index, FTS5            margio.db  (SQLite: index,
+  outbox queue                         vault index, FTS5            ink.db  (SQLite: index,
   service worker shell                 fs watcher                               versions, sync log)
                                                                              backups/)
 ```
 
 - **One Go binary**, SvelteKit built with `adapter-static` and embedded (`go:embed`). No Node at runtime.
   `CGO_ENABLED=0`, SQLite via `modernc.org/sqlite`. The same house shape as every other service on the box.
-- **The vault is the truth.** A directory of `.md` files in `~/Margio/data/vault` (folders allowed, D10).
+- **The vault is the truth.** A directory of `.md` files in `~/ink/data/vault` (folders allowed, D10).
   The SQLite database is a rebuildable index plus the sync history; deleting it and reindexing the directory
   must lose nothing but history. Files written by other tools (or by hand) are picked up by a filesystem
   watcher and become a version attributed to `fs`.
@@ -186,15 +187,15 @@ canvases; plugins include dataview, Raindrop highlights, quickadd and daily note
 ## Exposure, identity and data
 
 - **Port 8901** reserved 2026-12-18 (verified free on the potato). Loopback only; `tailscale serve` is the
-  only way in. Compose project `~/Margio`, image `ghcr.io/autumnsgrove/margio` pinned by digest.
+  only way in. Compose project `~/ink`, image `ghcr.io/autumnsgrove/ink` pinned by digest.
 - **Identity lock (D9)**: **enforce `Tailscale-User-Login` on every route except `/healthz`** — the header
   `tailscale serve` injects for her tailnet identity; a request without it (or from anyone else) is refused.
   Host + Origin guards stay as the floor beneath it. The loopback health probe is the one exemption.
-- **Irreplaceable data**: `~/Margio/data/vault/` (the `.md` files and `attachments/`) and, for history,
-  `margio.db`. Backups: nightly snapshot (`VACUUM INTO` for the DB plus a tar of the vault) → its own R2
+- **Irreplaceable data**: `~/ink/data/vault/` (the `.md` files and `attachments/`) and, for history,
+  `ink.db`. Backups: nightly snapshot (`VACUUM INTO` for the DB plus a tar of the vault) → its own R2
   bucket, encrypted, pruned, restore drilled. The bucket does not exist yet (named by her, not an agent).
 - **Secrets**: none required for the core app; ingest tokens (per service) and, if AI lands, `OPENROUTER_KEY`
-  live in `~/Margio/.env` (mode 0600), names only in docs. Public repo means synthetic notes only in
+  live in `~/ink/.env` (mode 0600), names only in docs. Public repo means synthetic notes only in
   fixtures, tests and CI logs.
 - **Outbound calls**: none for the core. Two deliberate exceptions, each with its boundary written in a service doc: the AI slice (OpenRouter, via Nova) and the capture door's poll of its own small Cloudflare Worker queue (D45).
 
@@ -202,23 +203,23 @@ canvases; plugins include dataview, Raindrop highlights, quickadd and daily note
 
 | Line | Answer |
 |---|---|
-| Name | Margio |
+| Name | Inky Letters (internal name `ink`; D47) |
 | One sentence | A personal markdown notebook with only the good parts — writing-first live-preview editor, wikilinks and backlinks, search, tags, daily notes with quick capture and a force graph, offline-first with its own sync engine. For Autumn. |
-| Homelab doc | `homelab/docs/margio.md` (merged: homelab PR #21) |
+| Homelab doc | `homelab/docs/ink.md` (rename pending: homelab still has `margio.md`, merged in PR #21) |
 | Port | **8901** — verified free, reserved 2026-12-18; next free is 8902 |
 | Backend | Go (house default; this is not the Rust project) |
 | Frontend | SvelteKit (Svelte 5 runes, adapter-static, TS strict, pnpm); installable PWA; writing-first layout; dark only |
-| Data | `vault/*.md` + `vault/attachments/` = the truth; `margio.db` = index + versions + sync log (rebuildable except history); folders allowed |
-| Backup | Own R2 bucket `margio-backups`, nightly, 30 days; restore drill before it counts. **Bucket does not exist yet** |
+| Data | `vault/*.md` + `vault/attachments/` = the truth; `ink.db` = index + versions + sync log (rebuildable except history); folders allowed |
+| Backup | Own R2 bucket `ink-backups`, nightly, 30 days; restore drill before it counts. **Bucket does not exist yet** |
 | Exposure | loopback + `tailscale serve`; no exception, no Funnel, no accounts |
 | Identity lock | Enforce `Tailscale-User-Login` on every route except `/healthz`; Host+Origin beneath it (D9) |
 | Outbound calls | none in the core; two named exceptions: the AI slice (OpenRouter) and the capture door poll (D45), each with its boundary in a service doc |
-| Secrets | none core; per-service ingest tokens and `OPENROUTER_KEY` names only if those slices land, in `~/Margio/.env` 0600 |
+| Secrets | none core; per-service ingest tokens and `OPENROUTER_KEY` names only if those slices land, in `~/ink/.env` 0600 |
 | Models/providers | AI slice: OpenRouter (nova decide) for answers + local Ollama `nomic-embed-text` embeddings; ask-your-notes first (D13) |
 | Irreversible actions in UI | Deleting a note or a version, restore-from-version. Deletes are tombstones (restorable from version history); destructive UI confirms |
 | Limits | request body cap (1 MB notes, 8 MB attachments), batch cap on sync push, deadlines on every network call, cursor page size. Exact table lands with the data layer |
 | Mockups | interactive, in `mockups/` (PR #4), reviewed in Q&A rounds 4 and 5; layout/theme direction settled (D17), later features proposed in D22 to D26 |
-| Meridian | everyday section, build stamp vital; actions restart/stop/start/update; snippets in `homelab/docs/margio.md` (PR #21); planning-time issue still to file |
+| Meridian | everyday section, build stamp vital; actions restart/stop/start/update; snippets in `homelab/docs/ink.md` (rename pending: PR #21); planning-time issue still to file |
 | Installable app | manifest + icon set + service worker **yes** (offline requires the worker). Icon master: to draw |
 | Post-boot check | `check_docker_health` + `check_http http://localhost:8901/healthz` |
 | Cloudflare Worker | the core: no. The optional capture door (D38, D40) has its own separate Worker and queue, see D45 |
@@ -226,7 +227,7 @@ canvases; plugins include dataview, Raindrop highlights, quickadd and daily note
 
 ## Buildout phases
 
-This is the plan for **using Margio for real as soon as it can safely hold real words** (Q&A round 6, D46).
+This is the plan for **using Inky Letters for real as soon as it can safely hold real words** (Q&A round 6, D46).
 The house rule still holds — prove the blocking capability (sync) first — but two things move ahead of
 feature polish, because they are what makes it *hers* and what she asked for first:
 
@@ -243,10 +244,10 @@ The slices are named (S1, X1, S3 …) and each one's lands / done-when / gates i
 | Phase | Name | Slices | Ends when — what she can actually do |
 |---|---|---|---|
 | **1** | **A way in: the release cycle live** | S1, S9 | The shell answers at its tailnet URL (`/healthz` with the build stamp); a merge to `main` publishes an image and the potato's watcher installs, health-checks and rolls back on its own; the Meridian tile is green with the build vital and all four buttons work; the homelab service page is live |
-| **2** | **The engine** | X1, S3 | The sync contract is proved end to end (offline edits, conflict, lost response, crash mid-sync, delete vs edit, resync); `margio` serves the real API over a vault directory with SQLite behind it; dropping a `.md` in the vault indexes and versions it; `doctor`, `reindex` and `snapshot` work |
+| **2** | **The engine** | X1, S3 | The sync contract is proved end to end (offline edits, conflict, lost response, crash mid-sync, delete vs edit, resync); `ink` serves the real API over a vault directory with SQLite behind it; dropping a `.md` in the vault indexes and versions it; `doctor`, `reindex` and `snapshot` work |
 | **3** | **A place to write** | S4, S6a, S8a | The PWA installed on the Mac: live-preview editor and Reading mode, note list, open/save offline through the replica and outbox; the capture sheet lands text in today's note or `Inbox/`; the slip box files notes into folders; the conflict view shows base / ours / theirs; every merge reaches the installed app |
 | **4** | **On the phone** | S8b | Installed to the iPhone Home Screen: cold start straight to the shell, capture sheet first, medium cache (D44) with bodies fetched on open, writes with no signal, syncs when back; history, trash and export work; the offline Playwright suite is green in WebKit and Chromium |
-| **5** | **Your vault, and keeping it safe — `v0.1.0`** | S10, S3b | First the nightly backup and a **passing restore drill**; then the test folder, then AutumnsGarden markdown-only imported byte-identically; the cutover runbook (freeze Obsidian, final import, point devices) written and run; she is writing in Margio daily on the real vault; `v0.1.0` tagged and released |
+| **5** | **Your vault, and keeping it safe — `v0.1.0`** | S10, S3b | First the nightly backup and a **passing restore drill**; then the test folder, then AutumnsGarden markdown-only imported byte-identically; the cutover runbook (freeze Obsidian, final import, point devices) written and run; she is writing in Inky Letters daily on the real vault; `v0.1.0` tagged and released |
 | **6** | **The good parts — `v1.0.0`** | S5, S6b, S7, attachments pass | Wikilinks, backlinks and tags; search with the quick switcher and command palette, offline too; the force graph; images imported; the `R` release drills re-run; `v1.0.0` |
 | **7** | **Later** | S11, S12, S12b, S13 | Ask your notes (AI); the ingest API wired to the other apps; the capture door's Cloudflare Worker and iOS Shortcut; the desktop sync agent (and a SwiftUI app after it) |
 
@@ -264,7 +265,7 @@ Why the phases are in this order:
    offline suite exists to prove.
 4. **Phase 5 is the cutover**, and its order is the safety rule (G17): backups and a restore drill *before*
    the real vault is imported, and the real vault imported *before* the good parts are built, so features
-   land on a vault she is actually writing in. Until the drill passes, Margio is never the only copy.
+   land on a vault she is actually writing in. Until the drill passes, Inky Letters is never the only copy.
 5. **Phase 6 adds the rest of the day-one feature list** (D5, D17) on the live vault; attachments come with
    it because that pass needs the blob sync the phone already proved.
 6. **Phase 7 is everything that is deliberately later**: outbound calls, other apps' ingest, and the desktop
@@ -275,7 +276,7 @@ Why the phases are in this order:
 | Slice | Phase | What it is | Status |
 |---|---|---|---|
 | S0 | — | Skeleton and rules: repo, docs, Go module, `/healthz`, Makefile, SvelteKit placeholder | **done 2026-12-18** — `make check` green, `/healthz` two fields, `/` serves the embedded shell |
-| S1 | 1 | A way in: Dockerfile, compose, install, Host/Origin + `Tailscale-User-Login` identity lock (D9), security headers (G13), `margio healthcheck`, `ci.yml` | next |
+| S1 | 1 | A way in: Dockerfile, compose, install, Host/Origin + `Tailscale-User-Login` identity lock (D9), security headers (G13), `ink healthcheck`, `ci.yml` | next |
 | S9 | 1 | Release cycle: `docker-publish.yml` (`r<count>.<sha>`, multi-arch, SBOM, Trivy, `:latest` after the scan), watcher + systemd units, Meridian planning issue/tile/control target, homelab page, `INSTALL.md` + `UPDATE.md`, `ci.yml` up to the full house job set | next |
 | X1 | 2 | **Sync spike** (timeboxed): server version log + two fake clients, offline edits, conflict, lost response, crash mid-sync | not started |
 | S3 | 2 | Data layer: vault dir (folders), `attachments/` blobs, SQLite schema + migrations, FTS5 check, fs watcher, `snapshot`, `doctor`, `reindex` | not started |
@@ -318,7 +319,6 @@ Nothing blocks Phase 1; these are the ones left open on purpose and settled when
    question.
 6. **Suggestions need the embedding index** (BUILD S11): decide whether that part ships before "ask your
    notes", and approve the embedding model, before any slice relies on it.
-7. **The name** (D21): provisional, still open.
 
 ## Non-goals for v1
 
