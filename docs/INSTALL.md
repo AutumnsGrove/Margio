@@ -98,7 +98,7 @@ To uninstall without touching data:
 
 ```bash
 sudo systemctl disable --now ink-update.path ink-tick.timer
-sudo rm -f /etc/systemd/system/ink-{update.path,update.service,tick.service,tick.timer}
+sudo rm -f /etc/systemd/system/ink-{update.path,update.service,update-signal.service,tick.service,tick.timer}
 sudo systemctl daemon-reload
 cd ~/ink && docker compose down
 ```

@@ -2,12 +2,13 @@
 Description=Start the Inky Letters update watcher when the app asks for a check or an update
 
 [Path]
-# PathChanged is edge-based: a file left in place while another run holds the
-# lock does not make systemd restart the oneshot in a loop. The active run and
-# the tick timer still pick up the signal.
+# PathChanged is edge-based, so a file left in place while another run holds the
+# lock does not restart the oneshot in a loop. It also fires on deletion; the
+# signal unit runs update.sh --signals, which is a no-op when no signal file is
+# present, so a deletion cannot trigger an unintended update.
 PathChanged=@INSTALL_DIR@/update-signal/check
 PathChanged=@INSTALL_DIR@/update-signal/requested
-Unit=ink-update.service
+Unit=ink-update-signal.service
 
 [Install]
 WantedBy=multi-user.target

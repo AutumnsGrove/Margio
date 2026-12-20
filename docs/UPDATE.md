@@ -44,21 +44,30 @@ If the watcher is not installed, the app's update screen (S4) shows "the updater
 
 - `deploy/watcher/update.sh` — the watcher script; `deploy/watcher/test.sh` runs it against fake `docker`,
   `curl`, `timeout` and `sleep` binaries (`make test-watcher`).
-- `deploy/watcher/ink-update.path`, `ink-update.service`, `ink-tick.service`, `ink-tick.timer` — unit
-  templates installed by `deploy/install.sh`.
+- `deploy/watcher/ink-update.path`, `ink-update.service`, `ink-update-signal.service`, `ink-tick.service`,
+  `ink-tick.timer` — unit templates installed by `deploy/install.sh`. The path unit triggers the signal service
+  (`--signals`, a no-op without a signal file); bare `systemctl start ink-update.service` means update to newest.
 - `deploy/meridian/*` — tile, target and observed-unit snippets for Meridian.
-- `.github/workflows/docker-publish.yml` — triggered by `workflow_run` after the `ci` workflow succeeds on
-  `main`, so a failing commit cannot publish; publishes `linux/amd64,linux/arm64` images, version
-  `r<commit count>.<short sha>`, SBOM + provenance, Trivy scan, and moves `:latest` only after the scan passes.
+- `.github/workflows/docker-publish.yml` — triggered by `workflow_run` after the `ci` workflow succeeds for a
+  same-repository push to `main`, and only while the tested `head_sha` is still `origin/main`'s tip; publishes
+  `linux/amd64,linux/arm64` images, version `r<commit count>.<short sha>`, SBOM + provenance, Trivy scan, and
+  moves `:latest` only after the scan passes.
 
 ## Safety details
 
-- **Path unit is edge-based.** `ink-update.path` uses `PathChanged=` for the check and requested files. When
-  another run holds the lock and exits leaving a signal in place, systemd does not restart the oneshot in a
-  loop; the tick timer and the active run still handle the signal.
+- **Path unit is edge-based and signal-run nerfed.** `ink-update.path` uses `PathChanged=` and triggers
+  `ink-update-signal.service`, which runs `update.sh --signals`. That mode is a no-op when no signal file is
+  present, including the deletion event `PathChanged=` also fires, so only an explicit bare
+  `systemctl start ink-update.service` means "update to newest". When another run holds the lock and exits
+  leaving a signal in place, systemd does not restart the oneshot in a loop; the tick timer and active run
+  still handle the signal.
 - **Rollback refuses to touch a live database.** `rollback_container` only copies the snapshot and removes
   `ink.db-wal`/`ink.db-shm` after `docker compose stop` succeeds; if the stop fails, it reports the rollback
   as failed and leaves the database files untouched.
+- **Publish is gated to a same-repo push on the current tip.** `docker-publish.yml` runs via `workflow_run`
+  only when `ci` succeeded, the triggering run was a `push`, the head repository is this repository, the
+  branch is `main`, and the tested `head_sha` is still `origin/main`'s tip before anything is built or
+  `:latest` moves.
 
 ## Manual recovery
 

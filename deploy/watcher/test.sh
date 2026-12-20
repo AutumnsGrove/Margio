@@ -335,6 +335,22 @@ run_watcher --tick
 check "answers the check" contains "$INST/update-signal/available.json" '"latest_digest"'
 teardown
 
+echo "signals mode without a file is a no-op"
+setup
+run_watcher --signals
+check "exits 0" test "$RC" -eq 0
+check "no result written" test ! -e "$INST/update-signal/result"
+check "no docker or curl calls" test ! -s "$SB/calls.log"
+teardown
+
+echo "signals mode processes a request file"
+setup
+printf 'latest' >"$INST/update-signal/requested"
+run_watcher --signals
+check "result is ok" test "$(result_status)" = "ok"
+check "request file removed" test ! -e "$INST/update-signal/requested"
+teardown
+
 echo "second run while one is in progress"
 if [ "$HAVE_REAL_FLOCK" -eq 1 ]; then
 	setup
