@@ -299,6 +299,7 @@ func TestWatcherUnits(t *testing.T) {
 	for _, name := range []string{
 		"deploy/watcher/ink-update.path",
 		"deploy/watcher/ink-update.service",
+		"deploy/watcher/ink-update-signal.service",
 		"deploy/watcher/ink-tick.service",
 		"deploy/watcher/ink-tick.timer",
 	} {
@@ -320,8 +321,22 @@ func TestWatcherUnits(t *testing.T) {
 	if !strings.Contains(path, "PathChanged=@INSTALL_DIR@/update-signal/requested") {
 		t.Error("ink-update.path does not watch update-signal/requested with PathChanged")
 	}
+	if !strings.Contains(path, "Unit=ink-update-signal.service") {
+		t.Error("ink-update.path must trigger ink-update-signal.service, not the bare update service")
+	}
 	if strings.Contains(path, "PathExists=") {
 		t.Error("ink-update.path uses PathExists=; a held lock and a left-behind signal would loop systemd")
+	}
+	signalUnit := repoFile(t, "deploy/watcher/ink-update-signal.service")
+	if !strings.Contains(signalUnit, "ExecStart=@INSTALL_DIR@/deploy/watcher/update.sh --signals") {
+		t.Error("ink-update-signal.service must run update.sh --signals")
+	}
+	updateScript := repoFile(t, "deploy/watcher/update.sh")
+	if !strings.Contains(updateScript, `if { [ "$MODE" = "tick" ] || [ "$MODE" = "signal" ]; }`) {
+		t.Error("update.sh must treat --signals as a no-op when no signal file is present")
+	}
+	if !strings.Contains(updateScript, "--signals) MODE=\"signal\"") {
+		t.Error("update.sh does not parse --signals")
 	}
 }
 
@@ -339,7 +354,11 @@ func TestPublishWorkflowShape(t *testing.T) {
 		"git rev-list --count HEAD",
 		"workflow_run:",
 		"github.event.workflow_run.conclusion == 'success'",
+		"github.event.workflow_run.event == 'push'",
+		"github.event.workflow_run.head_repository.full_name == github.repository",
 		"ref: ${{ github.event.workflow_run.head_sha }}",
+		"Check the tested commit is still main's tip",
+		"steps.tip.outputs.current == 'true'",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("docker-publish.yml missing %q", want)

@@ -619,3 +619,20 @@ Settled 2026-12-20 while landing S9. None reverses an earlier call; it records t
 - **Box work stays hers.** The Meridian planning issue, tile/target/observe entries, homelab README/service
   page and the actual install on the potato are gates (docs/BUILD S9); the repository carries the snippets in
   `deploy/meridian/` and the commands in `docs/INSTALL.md`.
+
+## D52 — S9 hardening from review (settled)
+
+Settled 2026-12-20. Supersedes the path-unit and publish-gating details of D51 as the review found them:
+
+- **Path triggers go through a signal-only unit.** `ink-update.path` uses `PathChanged=` and targets
+  `ink-update-signal.service`, which runs `update.sh --signals`. That mode is a no-op when no signal file is
+  present, so the deletion event `PathChanged=` also emits cannot become a bare update start; only
+  `systemctl start ink-update.service` (Meridian's Update button or a hand-typed command) means "update to
+  newest". The extra unit lives in `deploy/watcher/` and is installed by `deploy/install.sh`.
+- **Publish is gated to a same-repo push on main's tip.** `docker-publish.yml` only runs when the triggering
+  `workflow_run` is a `push`, from this repository, on `main`, concluded successfully, and its `head_sha` is
+  still `origin/main`'s tip at run time. The tip check is a job step that skips the build/scan/latest steps
+  with a notice rather than publishing an old image.
+- **Rollback refuses to touch a live database.** `rollback_container` restores the snapshot and removes the
+  WAL/SHM files only when `docker compose stop` succeeded; otherwise it reports rollback failure and leaves
+  the files untouched. The watcher suite now covers that path (`78` checks).

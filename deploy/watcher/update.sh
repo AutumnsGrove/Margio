@@ -3,13 +3,16 @@
 # Inky Letters update watcher. Runs on the potato itself (never inside a container),
 # as the deploy user, as a systemd oneshot. Design: docs/update.md.
 #
-# It is started in three ways, and all three end up here:
-#   1. ink-update.path, the moment the app writes update-signal/check or
-#      update-signal/requested (the Settings buttons);
+# It is started in four ways, and all four end up here:
+#   1. ink-update-signal.service from ink-update.path, when the app writes
+#      update-signal/check or update-signal/requested (runs with --signals; a
+#      no-op if no signal is present, including a deletion trigger);
 #   2. Meridian, or you, running `systemctl start ink-update.service` with
 #      no signal file at all. That means "update to the newest image";
-#   3. ink-tick.timer, which runs `update.sh --tick`: refresh the
-#      heartbeat, and act only if a signal file is waiting.
+#   3. ink-update.service from the same path unit? no: the path unit targets
+#      the signal service above;
+#   4. ink-tick.timer, which runs `update.sh --tick`: refresh the heartbeat,
+#      and act only if a signal file is waiting.
 #
 # Safety rules, all enforced below:
 #   - The app cannot name an image. The only repository this script will ever
@@ -46,8 +49,16 @@ SNAPSHOT_FILE="$DATA_DIR/backups/pre-update.db"
 BUSY_WAIT_MAX=60
 HEALTH_POLLS=40   # x 3 seconds = 120 seconds
 
-MODE="signals"
-[ "${1:-}" = "--tick" ] && MODE="tick"
+MODE="update"
+case "${1:-}" in
+"") ;;
+--tick) MODE="tick" ;;
+--signals) MODE="signal" ;;
+*)
+	echo "usage: update.sh [--tick|--signals]" >&2
+	exit 2
+	;;
+esac
 
 mkdir -p "$SIGNAL_DIR"
 cd "$INSTALL_DIR"
@@ -232,8 +243,10 @@ HAS_CHECK="no"; HAS_REQUESTED="no"
 [ -f "$CHECK_FILE" ] && HAS_CHECK="yes"
 [ -f "$REQUESTED_FILE" ] && HAS_REQUESTED="yes"
 
-# The timer's tick does nothing unless a signal is waiting.
-if [ "$MODE" = "tick" ] && [ "$HAS_CHECK" = "no" ] && [ "$HAS_REQUESTED" = "no" ]; then
+# A tick only acts when a signal file is waiting. A path-unit activation (--signals) is also a no-op
+# when no signal is present: PathChanged fires on deletion too, and a bare activation must remain the
+# only thing that means "update to newest" (the Meridian button and systemctl start).
+if { [ "$MODE" = "tick" ] || [ "$MODE" = "signal" ]; } && [ "$HAS_CHECK" = "no" ] && [ "$HAS_REQUESTED" = "no" ]; then
 	exit 0
 fi
 

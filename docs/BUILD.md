@@ -395,8 +395,10 @@ land in. "Done when" is the gate — a slice is not done because the code exists
   only after the scan passes); `deploy/watcher/update.sh` + `ink-update.path/.service`, `ink-tick.timer`
   + `ink-tick.service` and `deploy/watcher/test.sh` copied from Warbler's shape (digest-only targets, flock,
   atomic signals, `json_escape`, bounded idle check through the authenticated `GET /api/busy`, snapshot, pin,
-  pull, recreate, health poll, rollback, result on every path); the busy check is behind the identity lock and
-  the watcher sends `Tailscale-User-Login` from `.env`, so it is not an exempt route (D49, D51); `docs/UPDATE.md`
+  pull, recreate, health poll, rollback, result on every path); the path unit triggers `ink-update-signal.service`
+  (`--signals`, a no-op without a signal file) so a deletion event never becomes a bare update start; the busy
+  check is behind the identity lock and the watcher sends `Tailscale-User-Login` from `.env`, so it is not an
+  exempt route (D49, D51, D52); `docs/UPDATE.md`
   and the fleshed-out `docs/INSTALL.md`, including
   `tailscale serve --https=8901 http://127.0.0.1:8901` (trap 7); **file the Meridian planning issue**; install
   on the potato through `deploy/install.sh`; `deploy/meridian/*` from the snippets in `homelab/docs/ink.md`

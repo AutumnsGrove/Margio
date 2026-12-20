@@ -102,7 +102,7 @@ fi
 
 # ── 4. systemd units ───────────────────────────────────────────────────────
 
-units=(ink-update.path ink-update.service ink-tick.service ink-tick.timer)
+units=(ink-update.path ink-update.service ink-update-signal.service ink-tick.service ink-tick.timer)
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 for unit in "${units[@]}"; do
