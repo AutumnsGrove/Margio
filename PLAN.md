@@ -8,12 +8,12 @@ configuration project — is deliberately left out.
 The display name is **Inky Letters** — the notes are a bunch of letters, written in ink — settled 2026-12-20
 (D47). The internal name is **ink**: the repo, module, command, service and paths.
 
-**Status:** planning complete through Q&A round 7, the build brief and the buildout phases (2026-12-19);
-stage-0 skeleton landed. No feature code yet. **The next thing to build is Phase 1** (below). This file is the
-source of truth for **what** and **why**; if another doc disagrees, this one wins and the other doc is wrong.
-Settled calls are numbered in `docs/DECISIONS.md` (D1–D47), her own words are in `docs/qa-log.md`, and the
-build brief — invariants, concrete data model, HTTP API, limits, gates and per-slice acceptance criteria — is
-`docs/BUILD.md`.
+**Status:** planning complete through Q&A round 7, the build brief and the buildout phases (2026-12-19),
+with the house-sheet alignment pass (2026-12-20); stage-0 skeleton landed. No feature code yet. **The next
+thing to build is Phase 1** (below). This file is the source of truth for **what** and **why**; if another
+doc disagrees, this one wins and the other doc is wrong. Settled calls are numbered in `docs/DECISIONS.md`
+(D1–D49), her own words are in `docs/qa-log.md`, and the build brief — invariants, concrete data model, HTTP
+API, limits, gates and per-slice acceptance criteria — is `docs/BUILD.md`.
 
 ## What it is for
 
@@ -97,21 +97,24 @@ SvelteKit PWA (static, embedded)         Go binary on Le Potato            ~/ink
 
 ### Sync engine (D2) — the shape
 
-Tables (sketch; the final schema lands with the data layer slice):
+Tables (the final columns land with the data layer slice; see `docs/BUILD.md` §3):
 
 | Table | What it holds |
 |---|---|
-| `notes` | one row per note: id, path (folder-aware), head hash, created/updated, deleted flag |
-| `versions` | append-only: id, note id, content hash, bytes (or blob ref), ts, device, parent hash |
-| `blobs` | content-addressed attachments: hash, size, media type, refcount; bytes live in `vault/attachments/` |
+| `files` | one row per vault file (note or attachment): path, kind, head hash, size, timestamps, deleted flag |
+| `note_contents` | note bytes by sha256, deduplicated: every accepted version |
+| `versions` | append-only history per file: id, file id, hash, ts, device, parent hash, kind |
+| `blobs` | content-addressed attachments: hash, size, media type, canonical path; bytes live in `vault/attachments/` |
+| `links`, `tags`, `notes_fts` | rebuildable markdown index (never the truth) |
 | `sync_log` | `seq INTEGER PRIMARY KEY AUTOINCREMENT` — one row per accepted change, a monotonic cursor |
 | `devices` | device id, name, last seen, highest applied mutation id |
 | `mutations` | idempotency: (device id, mutation id) → result, so a lost response is a harmless replay |
 
 The rest of the contract:
 
-- **Push**: `POST /api/sync/push` with a batch of outbox entries `{device, mutation_id, note path, base_hash,
-  content, kind: create|update|delete|rename|move}`.
+- **Push**: `POST /api/sync/push` with a batch of outbox entries. See `docs/BUILD.md` §4 for the frozen
+  shapes (`note.create`, `note.update`, `note.delete`, `note.move`, `note.append`, `blob.put`); G5, G11 and
+  G12 are settled at the start of X1 before the contract freezes.
   - If the note's `head_hash` equals `base_hash` → accept: store a new version, append to `sync_log`, return
     the new seq + head hash.
   - If it does not match → `409` conflict; nothing is overwritten. Return the server's current version so the
@@ -129,7 +132,8 @@ The rest of the contract:
 - **Offline client**: one IndexedDB transaction writes the note content + the outbox entry. FIFO outbox; one
   flusher per origin via Web Locks; flush on startup, `online`, and visibility change (Background Sync is
   Chromium-only, so it is an optimisation, not the path). The service worker precaches only the shell —
-  never note content into the HTTP cache.
+  never `/api/*`, `/healthz`, note content or blobs. API responses are `Cache-Control: no-store`; the device
+  replica in IndexedDB is the offline store (D49).
 - **Deleted/renamed/moved notes** are entries in the log too (tombstone + move), so the same cursor covers
   them. Moves are real sync events because folders are allowed (D10); filename collisions resolve by a rule
   written with the schema.
@@ -188,9 +192,11 @@ canvases; plugins include dataview, Raindrop highlights, quickadd and daily note
 
 - **Port 8901** reserved 2026-12-18 (verified free on the potato). Loopback only; `tailscale serve` is the
   only way in. Compose project `~/ink`, image `ghcr.io/autumnsgrove/ink` pinned by digest.
-- **Identity lock (D9)**: **enforce `Tailscale-User-Login` on every route except `/healthz`** — the header
-  `tailscale serve` injects for her tailnet identity; a request without it (or from anyone else) is refused.
-  Host + Origin guards stay as the floor beneath it. The loopback health probe is the one exemption.
+- **Identity lock (D9, D49)**: **enforce `Tailscale-User-Login` on every route except `/healthz` and
+  `/api/ingest`** — the header `tailscale serve` injects for her tailnet identity; a request without it (or
+  from anyone else) is refused. Host + Origin guards stay as the floor beneath it. `/healthz` is exempt from
+  Host, Origin and identity so probes work; `/api/ingest` uses a per-service bearer token instead, still
+  requires an allowlisted Host, accepts an absent Origin (server-to-server), and refuses a mismatched one.
 - **Irreplaceable data**: `~/ink/data/vault/` (the `.md` files and `attachments/`) and, for history,
   `ink.db`. Backups: nightly snapshot (`VACUUM INTO` for the DB plus a tar of the vault) → its own R2
   bucket, encrypted, pruned, restore drilled. The bucket does not exist yet (named by her, not an agent).
@@ -205,22 +211,23 @@ canvases; plugins include dataview, Raindrop highlights, quickadd and daily note
 |---|---|
 | Name | Inky Letters (internal name `ink`; D47) |
 | One sentence | A personal markdown notebook with only the good parts — writing-first live-preview editor, wikilinks and backlinks, search, tags, daily notes with quick capture and a force graph, offline-first with its own sync engine. For Autumn. |
-| Homelab doc | `homelab/docs/ink.md` (rename pending: homelab still has `margio.md`, merged in PR #21) |
+| Homelab doc | `homelab/docs/ink.md` (renamed 2026-12-20 in PR #26) |
 | Port | **8901** — verified free, reserved 2026-12-18; next free is 8902 |
 | Backend | Go (house default; this is not the Rust project) |
 | Frontend | SvelteKit (Svelte 5 runes, adapter-static, TS strict, pnpm); installable PWA; writing-first layout; dark only |
 | Data | `vault/*.md` + `vault/attachments/` = the truth; `ink.db` = index + versions + sync log (rebuildable except history); folders allowed |
 | Backup | Own R2 bucket `ink-backups`, nightly, 30 days; restore drill before it counts. **Bucket does not exist yet** |
 | Exposure | loopback + `tailscale serve`; no exception, no Funnel, no accounts |
-| Identity lock | Enforce `Tailscale-User-Login` on every route except `/healthz`; Host+Origin beneath it (D9) |
+| Identity lock | `Tailscale-User-Login` on every route except `/healthz` (also exempt from Host and Origin) and `/api/ingest` (service bearer token, allowlisted Host; absent Origin accepted, mismatched refused) (D9, D49) |
 | Outbound calls | none in the core; two named exceptions: the AI slice (OpenRouter) and the capture door poll (D45), each with its boundary in a service doc |
 | Secrets | none core; per-service ingest tokens and `OPENROUTER_KEY` names only if those slices land, in `~/ink/.env` 0600 |
+| Config surface | `INK_IMAGE`, `INK_UID`, `INK_GID`, `INK_PORT`, `INK_ADDR`, `INK_DATA_DIR`, `INK_UPDATE_DIR`, `INK_OWNER_LOGIN`, `INK_ALLOWED_HOSTS`, `INK_ALLOWED_ORIGINS`; later token names only (D49) |
 | Models/providers | AI slice: OpenRouter (nova decide) for answers + local Ollama `nomic-embed-text` embeddings; ask-your-notes first (D13) |
 | Irreversible actions in UI | Deleting a note or a version, restore-from-version. Deletes are tombstones (restorable from version history); destructive UI confirms |
-| Limits | request body cap (1 MB notes, 8 MB attachments), batch cap on sync push, deadlines on every network call, cursor page size. Exact table lands with the data layer |
-| Mockups | interactive, in `mockups/` (PR #4), reviewed in Q&A rounds 4 and 5; layout/theme direction settled (D17), later features proposed in D22 to D26 |
-| Meridian | everyday section, build stamp vital; actions restart/stop/start/update; snippets in `homelab/docs/ink.md` (rename pending: PR #21); planning-time issue still to file |
-| Installable app | manifest + icon set + service worker **yes** (offline requires the worker). Icon master: to draw |
+| Limits | request body cap (1 MB notes, 8 MB attachments), batch cap on sync push, deadlines on every network call, cursor page size; container `mem_limit: 256m` and `memswap_limit: 384m` as starting caps, measured baseline recorded in `homelab/docs/ink.md` after deploy (house §2.17, D49). Exact request table lands with the data layer |
+| Mockups | interactive, in `mockups/` (PR #4), reviewed in Q&A rounds 4 and 5; layout/theme direction settled (D17), later features proposed in D22 to D41; the visible-control walker test is still to write (D31) |
+| Meridian | everyday section, build stamp vital; actions restart/stop/start/update; snippets in `homelab/docs/ink.md`; planning-time issue owed before S9 |
+| Installable app | manifest + icon set + service worker **yes** (offline requires the worker). Master SVG to draw, rendered through `homelab/scripts/make_icons.sh`; maskable entries separate, opaque `apple-touch-icon.png` linked from `app.html` |
 | Post-boot check | `check_docker_health` + `check_http http://localhost:8901/healthz` |
 | Cloudflare Worker | the core: no. The optional capture door (D38, D40) has its own separate Worker and queue, see D45 |
 | Licence | MIT |
@@ -276,8 +283,8 @@ Why the phases are in this order:
 | Slice | Phase | What it is | Status |
 |---|---|---|---|
 | S0 | — | Skeleton and rules: repo, docs, Go module, `/healthz`, Makefile, SvelteKit placeholder | **done 2026-12-18** — `make check` green, `/healthz` two fields, `/` serves the embedded shell |
-| S1 | 1 | A way in: Dockerfile, compose, install, Host/Origin + `Tailscale-User-Login` identity lock (D9), security headers (G13), `ink healthcheck`, `ci.yml` | next |
-| S9 | 1 | Release cycle: `docker-publish.yml` (`r<count>.<sha>`, multi-arch, SBOM, Trivy, `:latest` after the scan), watcher + systemd units, Meridian planning issue/tile/control target, homelab page, `INSTALL.md` + `UPDATE.md`, `ci.yml` up to the full house job set | next |
+| S1 | 1 | A way in: Dockerfile, compose (caps + config surface), install, Host/Origin + `Tailscale-User-Login` identity lock (D9, D49), security + shell cache headers (G13), `ink healthcheck`, `snapshot` stub, `ci.yml` | next |
+| S9 | 1 | Release cycle: `docker-publish.yml` (`r<count>.<sha>`, multi-arch, SBOM, Trivy, `:latest` after the scan), watcher + systemd units, Meridian planning issue/tile/control target, homelab page + changelog + measured baseline, `INSTALL.md` + `UPDATE.md`, `ci.yml` up to the full house job set | next |
 | X1 | 2 | **Sync spike** (timeboxed): server version log + two fake clients, offline edits, conflict, lost response, crash mid-sync | not started |
 | S3 | 2 | Data layer: vault dir (folders), `attachments/` blobs, SQLite schema + migrations, FTS5 check, fs watcher, `snapshot`, `doctor`, `reindex` | not started |
 | S4 | 3 | Editor: CM6 live preview + Reading mode, extras (tasks, frontmatter, highlights/callouts, embeds, math, Mermaid), note open/save, writing-first shell, dark estate palette, settings shell with the update screen | not started |
@@ -301,7 +308,9 @@ Each slice lands as a branch and a PR with docs in the same commit. Keep commits
 
 ## Remaining questions (deliberately open)
 
-Nothing blocks Phase 1; these are the ones left open on purpose and settled when their slice is scheduled:
+Nothing blocks Phase 1; these are the ones left open on purpose and settled when their slice is scheduled.
+G5, G11 and G12 are settled at the start of X1; G14 and G16 before the S3 schema freezes; the G6 link audit,
+G13 renderer/log rules, G22 title rule and D35 frontmatter rule before S4; G15 before S3c; G1 at S8b. The rest:
 
 1. **Capture gesture**: the composer sheet and slip box are in the first usable cut (S6a); share-target from
    other apps (an iOS Shortcut through the capture door, S12b) and voice-first capture are candidates for a

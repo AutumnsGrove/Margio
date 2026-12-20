@@ -523,3 +523,51 @@ Home Screen name, mockups, and every live doc. Still external and hers to do: re
 rename the local checkout directory, and rename the homelab page and service entries from `margio` to `ink`
 (`homelab/docs/ink.md`, port map, Meridian snippets). Until those happen the remote URL and homelab still say
 `margio`.
+
+## D48 — The rename is complete everywhere (settled)
+
+Settled 2026-12-20. Supersedes the "still external and hers to do" paragraph of D47. The GitHub repo is
+`github.com/AutumnsGrove/ink`, the local checkout is `Projects/ink`, and the homelab rename has landed
+(`homelab/docs/ink.md`, the README port map and Future Services entry, and the Meridian snippets); the
+homelab changelog entry for 2026-12-20 records it. No box, unit or data changes were needed because nothing is
+deployed yet. Live docs now name `ink` / Inky Letters; D1, D21 and D47 remain in this log as history.
+
+## D49 — House-sheet alignment and Phase 1 clarifications (settled)
+
+Settled 2026-12-20 in the planning alignment pass before Phase 1. Aligns the plans with `homelab/docs/project-start.md`
+(including §2.17) and resolves the contract contradictions found in review:
+
+- **Identity exemptions.** D9's "every route except `/healthz`" is superseded by the concrete two-exemption
+  rule: `/healthz` is exempt from Host, Origin and identity so probes work; `/api/ingest` is the only other
+  route without the identity header, using a per-service bearer token, an allowlisted Host, accepting an
+  absent Origin for server-to-server calls and refusing a mismatched one. Tokens are compared in constant time
+  and never logged.
+- **Logs treat paths as titles.** No note content in a log line, error body, fixture, test, CI output,
+  screenshot or service-worker cache; note paths are not logged either, and logs carry route templates,
+  statuses and counts only.
+- **Container memory cap.** The compose file declares `mem_limit: 256m` and `memswap_limit: 384m` as starting
+  caps; after deploy the measured baseline is recorded in `homelab/docs/ink.md` and the caps adjusted if the
+  measurement says so (house §2.17).
+- **Config surface.** `.env` carries `INK_IMAGE`, `INK_UID`, `INK_GID`, `INK_PORT`, `INK_ADDR`,
+  `INK_DATA_DIR`, `INK_UPDATE_DIR`, `INK_OWNER_LOGIN`, `INK_ALLOWED_HOSTS` and `INK_ALLOWED_ORIGINS`; the
+  container gets an explicit passthrough of only the runtime keys, `.env` is mode `0600` and mounted read-only
+  for `doctor`, and `.env.example` documents each name. Later token names live in docs only.
+- **Snapshot before the watcher.** S1 ships `ink snapshot` as a tested no-op while no database exists; S3
+  replaces it with the real `VACUUM INTO`. The S9 watcher waits for a bounded idle/quiesce check through an
+  internal or authenticated mechanism (not an exempt route), snapshots, then pins and pulls; rollback restores
+  the snapshot.
+- **Caching.** The shell is served `no-cache` with a validator and `/_app/immutable/*` immutable from S1
+  (trap 23), not S8a. API responses, including blobs, are `Cache-Control: no-store`; the IndexedDB replica is
+  the offline store. This supersedes the blob `max-age=31536000, immutable` sketch in BUILD §4 and the service
+  worker cache wording it contradicted.
+- **CSP.** The production CSP is an HTTP header from the Go server: `default-src 'self'`, `script-src 'self'`
+  plus the SvelteKit build's generated hashes with no `'unsafe-inline'` script, `img-src 'self' blob: data:`,
+  `connect-src 'self'` (dev-only ws), `frame-ancestors 'none'`, `object-src 'none'`, `base-uri 'self'`,
+  `form-action 'self'`; `style-src` is settled by test at S4. The SvelteKit meta CSP is aligned with or removed
+  in favour of the header.
+- **House tooling in the slices.** S1 adds ESLint/Prettier/Vitest tooling with `STACK.md` rows, the initial
+  `internal/archtest` invariant tests, an expanded `guard` with gitleaks, and `make check-fast` for the
+  pre-commit hook. S9 adds `tools/covercheck` and the remaining CI jobs; `fuzz-smoke` joins `go` with the first
+  fuzz target at S3. The missing Testing Library, Playwright and axe rows are in `STACK.md` for S4.
+- **Docs moved with it.** `PLAN.md`, `docs/BUILD.md`, `README.md`, `STACK.md`, `docs/CI.md`,
+  `docs/STANDARDS.md`, `docs/TESTING.md` and `SECURITY.md` are updated in the same commit as this entry.
