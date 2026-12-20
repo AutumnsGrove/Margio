@@ -1,0 +1,4 @@
+{
+  "_comment": "Add the path unit to /etc/meridian/observe.json so Meridian reports whether Inky Letters' update watcher is installed. Match the exact shape of the entries already in that file.",
+  "units": ["ink-update.path"]
+}

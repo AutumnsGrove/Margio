@@ -1,0 +1,20 @@
+# Add this under `services:` in ~/Meridian/config.yaml. It follows the Polaris/Warbler
+# entries: a health probe on /healthz, the build version as a vital, and the control
+# actions allowed by /etc/meridian/targets.json.
+  - id: ink
+    name: Inky Letters
+    section: everyday
+    icon: notebook-pen
+    description: markdown notebook
+    url: https://lepotato.taild95077.ts.net:8901
+    probes:
+      health:
+        kind: http_json
+        url: http://localhost:8901/healthz
+        path: status
+        equals: ok
+      vitals:
+        - {kind: json_field, label: build, url: "http://localhost:8901/healthz", path: version}
+    control:
+      target: ink
+      actions: [restart, stop, start, update]

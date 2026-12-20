@@ -1,0 +1,11 @@
+{
+  "_comment": "Add this entry inside \"targets\" in /etc/meridian/targets.json (root-owned). Meridian then shows Start, Stop, Restart and Update for Inky Letters.",
+  "ink": {
+    "kind": "compose",
+    "dir": "/home/autumn/ink",
+    "service": "ink",
+    "actions": ["start", "stop", "restart", "update"],
+    "criticality": "low",
+    "update": { "kind": "unit", "unit": "ink-update.service" }
+  }
+}
