@@ -24,6 +24,7 @@ func testStatic() fstest.MapFS {
 		"index.html":            {Data: []byte("<!doctype html><title>Inky Letters</title><script>boot()</script><div id=svelte>Inky Letters shell</div>")},
 		"_app/immutable/app.js": {Data: []byte("console.log('ink')")},
 		"favicon.svg":           {Data: []byte("<svg xmlns='http://www.w3.org/2000/svg'></svg>")},
+		"manifest.webmanifest":  {Data: []byte(`{"name":"Inky Letters"}`)},
 		".gitkeep-test":         {Data: []byte("")},
 	}
 }
@@ -143,6 +144,43 @@ func TestStaticAssetHappy(t *testing.T) {
 	}
 	if cc := rec.Header().Get("Cache-Control"); cc != "public, max-age=31536000, immutable" {
 		t.Errorf("Cache-Control = %q, want immutable", cc)
+	}
+}
+
+// TestManifestTypeHappy: Go has no built-in type for .webmanifest, so without a mapping the manifest goes out
+// as text/plain and a browser that validates the type refuses to install the app.
+func TestManifestTypeHappy(t *testing.T) {
+	h := newTestHandler("dev", testStatic())
+	rec := request(t, h, http.MethodGet, "/manifest.webmanifest", "example.test", authed())
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d", rec.Code, http.StatusOK)
+	}
+	if ct := rec.Header().Get("Content-Type"); ct != "application/manifest+json" {
+		t.Errorf("Content-Type = %q, want application/manifest+json", ct)
+	}
+	if !strings.Contains(rec.Body.String(), "Inky Letters") {
+		t.Errorf("body = %q, want the manifest", rec.Body.String())
+	}
+}
+
+// TestManifestTypeBadScope: the manifest type is for the manifest only; another file keeps its own type.
+func TestManifestTypeBadScope(t *testing.T) {
+	h := newTestHandler("dev", testStatic())
+	rec := request(t, h, http.MethodGet, "/favicon.svg", "example.test", authed())
+
+	if ct := rec.Header().Get("Content-Type"); strings.Contains(ct, "manifest") {
+		t.Errorf("Content-Type = %q, the manifest type leaked onto another file", ct)
+	}
+}
+
+// TestManifestTypeSadNeedsIdentity: the manifest is behind the identity lock like every static file.
+func TestManifestTypeSadNeedsIdentity(t *testing.T) {
+	h := newTestHandler("dev", testStatic())
+	rec := request(t, h, http.MethodGet, "/manifest.webmanifest", "example.test", nil)
+
+	if rec.Code != http.StatusForbidden {
+		t.Errorf("status = %d, want %d", rec.Code, http.StatusForbidden)
 	}
 }
 

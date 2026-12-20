@@ -682,3 +682,8 @@ page tone, and there is no share target because nothing in the plan asks for one
 pins it (every icon exists at the size it claims, no file is both `any` and `maskable`, and the manifest, the
 head and the master agree on the colour). The service worker stays with S8a. Divergence from the house sheet:
 none.
+
+Found in review: Go's type table has no entry for `.webmanifest`, so `http.FileServerFS` sent the manifest as
+`text/plain`, and a source-file test cannot see that. The static handler now sets `application/manifest+json`
+for that one extension, and `internal/server` tests pin the type, that it does not leak onto other files, and
+that the manifest sits behind the identity lock like every other static file.

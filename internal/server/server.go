@@ -198,6 +198,11 @@ func (s *Server) staticHandler() http.Handler {
 				} else {
 					w.Header().Set("Cache-Control", "no-cache")
 				}
+				// Go's type table has no entry for .webmanifest, so it would go out as text/plain and a browser
+				// that checks the type would refuse to install the app. FileServer keeps a type set before it.
+				if path.Ext(name) == ".webmanifest" {
+					w.Header().Set("Content-Type", "application/manifest+json")
+				}
 				files.ServeHTTP(w, r)
 				return
 			}
