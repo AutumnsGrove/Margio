@@ -1,0 +1,14 @@
+.git
+.github
+.env
+.env.*
+!.env.example
+bin
+data
+update-signal
+mockups
+docs
+web/node_modules
+web/build
+web/.svelte-kit
+internal/webui/dist

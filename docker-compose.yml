@@ -1,0 +1,34 @@
+# Inky Letters on the potato. The container is the product; the host supplies data, a signal directory, an
+# image digest and the runtime environment. No build key: the potato never builds (house §2.7).
+name: ink
+
+services:
+  ink:
+    image: ${INK_IMAGE:?INK_IMAGE is not set; see docs/INSTALL.md}
+    container_name: ink
+    restart: unless-stopped
+    user: "${INK_UID:-1000}:${INK_GID:-1000}"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16m,mode=1777
+    # House §2.17: a memory cap is the blast radius on a 2 GB board. Measure the baseline after deploy and
+    # record it in homelab/docs/ink.md; adjust deliberately.
+    mem_limit: 256m
+    memswap_limit: 384m
+    environment:
+      INK_ADDR: 0.0.0.0:8080
+      INK_DATA_DIR: /data
+      INK_UPDATE_DIR: /update-signal
+      INK_OWNER_LOGIN: ${INK_OWNER_LOGIN:?INK_OWNER_LOGIN is not set; see docs/INSTALL.md}
+      INK_ALLOWED_HOSTS: ${INK_ALLOWED_HOSTS:?INK_ALLOWED_HOSTS is not set; see docs/INSTALL.md}
+      INK_ALLOWED_ORIGINS: ${INK_ALLOWED_ORIGINS:?INK_ALLOWED_ORIGINS is not set; see docs/INSTALL.md}
+    ports:
+      - "127.0.0.1:${INK_PORT:-8901}:8080"
+    volumes:
+      - ./data:/data
+      - ./update-signal:/update-signal
+      # Read-only for doctor's mode/owner check; the app never loads .env as configuration.
+      - ./.env:/run/ink/env:ro
