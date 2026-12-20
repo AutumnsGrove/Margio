@@ -2,7 +2,7 @@
 
 The standing brief for the build: the invariants, the concrete data model, the HTTP API, the limits, the
 gates that stop a session, and what "done" means for each slice. `PLAN.md` says **what** and **why**;
-`docs/DECISIONS.md` holds the settled calls (D1–D49); this file says **how the build runs** and is updated as
+`docs/DECISIONS.md` holds the settled calls (D1–D51); this file says **how the build runs** and is updated as
 slices land. If this file and `PLAN.md` disagree, stop and fix the wrong one.
 
 Written 2026-12-18, after Q&A rounds 1–3, before S1; §8 regrouped under the buildout phases on 2026-12-19
@@ -56,6 +56,7 @@ Each one is written so a test or the architecture test can enforce it.
 
 ```
 cmd/ink/                  thin main; the only os.Exit in the tree, calling internal/cli
+cmd/covercheck/           thin main for the coverage floors (S9), calling internal/covercheck
 internal/cli/             subcommands: serve, healthcheck, snapshot (no-op stub in S1), version;
                           doctor, reindex, import, prune added later
 internal/config/          INK_* environment loading and validation
@@ -67,8 +68,8 @@ internal/sync/            version-log core: push/pull/conflict/cursor/idempotenc
 internal/importer/        markdown-folder importer (S3b)
 internal/world/           in-process fakes for filesystem, clock, IDs and outside services (tests)
 internal/archtest/        architecture and invariant tests
+internal/covercheck/      per-package statement coverage floors (S9)
 internal/webui/           embedded SvelteKit build (imported only by internal/cli)
-tools/covercheck/         per-package coverage floors (S9)
 web/src/lib/sync/         DOM-free TS sync client: outbox, replica, three-way merge, transport interface
 web/src/lib/api/          typed fetch client, used by the sync transport and read endpoints
 web/src/lib/store/        IndexedDB replica behind one small module (raw API or a 1 KB helper)
@@ -77,10 +78,11 @@ web/src/lib/graph/        d3-force layout shared by the full and local graph
 web/src/routes/           SvelteKit routes: capture, note, search, graph, conflict, settings
 ```
 
-Import rules the architecture test enforces: `cmd/**` imports only `internal/cli`; nothing outside
-`internal/cli` imports `internal/webui`; no `os.Exit` outside `cmd/`; no `database/sql` outside
-`internal/store`; no `net/http` route handling outside `internal/server`; `internal/sync` imports only the
-standard library and `internal/store` types it is given; `web/src/lib/sync` imports no Svelte/DOM module.
+Import rules the architecture test enforces: each `cmd/<name>` imports only its matching internal package
+(`cmd/ink` → `internal/cli`, `cmd/covercheck` → `internal/covercheck`); nothing outside `internal/cli` imports
+`internal/webui`; no `os.Exit` outside `cmd/`; no `database/sql` outside `internal/store`; no `net/http` route
+handling outside `internal/server`; `internal/sync` imports only the standard library and `internal/store`
+types it is given; `web/src/lib/sync` imports no Svelte/DOM module.
 
 ## 3. Data model (sketch — final columns at S3, rules stay)
 
@@ -214,6 +216,7 @@ vault-relative with `/` separators, each segment URL-escaped.
 | Route | Auth | What it does |
 |---|---|---|
 | `GET /healthz` | none (exempt) | `{"status":"ok","version":"…"}` exactly; no state. |
+| `GET /api/busy` | identity | `{"busy":bool}` — whether a state-changing request is in flight; for the host update watcher before snapshot (S9). |
 | `GET /api/status` | identity | `{version, notes, attachments, head_seq, schema_version}` — for the tile and debugging; counts and stamps only. |
 | `GET /api/notes?folder=&tag=&limit=&cursor=` | identity | List live notes: `{notes:[{path, hash, size, updated_at, title, tags}], next_cursor?}`; `limit` default 200, max 1000. |
 | `GET /api/notes/{path}` | identity | Head note: `{path, hash, size, updated_at, content}`; 404 if missing or deleted. |
@@ -332,7 +335,7 @@ nicety and must not change the sync contract.
 - **Before an outbound provider call**: boundary written in the service doc; for S11 she picks/approves the
   provider and model at the time (the AI slice was left open-ended on purpose).
 - **Before changing a shipped migration**: never edit `000N`; add a migration and an invariant note.
-- **Before reopening a settled decision (D1–D49)**: say so plainly and append a superseding entry.
+- **Before reopening a settled decision (D1–D51)**: say so plainly and append a superseding entry.
 - **When a slice would run past roughly twice its expected size**: stop, write
   `docs/handoffs/YYYY-MM-DD-<gate>.md`, hand off — do not quietly shrink an acceptance criterion.
 - **When a house-sheet rule is deliberately broken**: record the divergence in `docs/DECISIONS.md`.
@@ -391,9 +394,10 @@ land in. "Done when" is the gate — a slice is not done because the code exists
   reads; multi-arch `linux/amd64,linux/arm64`; SBOM and provenance; Trivy on the arm64 image; `:latest` moved
   only after the scan passes); `deploy/watcher/update.sh` + `ink-update.path/.service`, `ink-tick.timer`
   + `ink-tick.service` and `deploy/watcher/test.sh` copied from Warbler's shape (digest-only targets, flock,
-  atomic signals, `json_escape`, bounded idle/quiesce check before snapshot, snapshot, pin, pull, recreate,
-  health poll, rollback, result on every path); the busy check is an internal/authenticated mechanism, not an
-  exempt route (D49); `docs/UPDATE.md` and the fleshed-out `docs/INSTALL.md`, including
+  atomic signals, `json_escape`, bounded idle check through the authenticated `GET /api/busy`, snapshot, pin,
+  pull, recreate, health poll, rollback, result on every path); the busy check is behind the identity lock and
+  the watcher sends `Tailscale-User-Login` from `.env`, so it is not an exempt route (D49, D51); `docs/UPDATE.md`
+  and the fleshed-out `docs/INSTALL.md`, including
   `tailscale serve --https=8901 http://127.0.0.1:8901` (trap 7); **file the Meridian planning issue**; install
   on the potato through `deploy/install.sh`; `deploy/meridian/*` from the snippets in `homelab/docs/ink.md`
   (everyday section, build-stamp vital, control target, observed watcher unit); the homelab README service
@@ -403,9 +407,10 @@ land in. "Done when" is the gate — a slice is not done because the code exists
   screen (requested / check / result / heartbeat / "the updater is not installed") is **not here** — the empty
   shell has no settings screen yet; it lands with the shell in S4. Also here: `.github/workflows/ci.yml`
   brought up to the full house job set in `docs/CI.md`, adding each job as its target exists — `nocgo`,
-  `coverage` (with `tools/covercheck`), `deps` and `codeql` now, `drift` and `e2e` when there is generated code
-  and a browser suite to run (S4 onwards). `fuzz-smoke` was already wired in S1 with the header validators. The
-  job table in `docs/CI.md` says which slice adds which.
+  `coverage` (with `cmd/covercheck` and `internal/covercheck`), `deps` and `codeql` now, `drift` and `e2e` when
+  there is generated code and a browser suite to run (S4 onwards), plus the watcher shell tests in `go`.
+  `fuzz-smoke` was already wired in S1 with the header validators. The job table in `docs/CI.md` says which
+  slice adds which.
 - **Done when**: a real commit on `main` publishes an image; the watcher installs it; a deliberately broken
   image fails health and rolls back with the snapshot restored; `result` is valid JSON on every path; the tile
   is green with the build stamp, all four buttons work, the audit log has a receipt; the post-boot check

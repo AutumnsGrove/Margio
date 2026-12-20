@@ -595,3 +595,27 @@ the slice:
   job runs the gitleaks action, and `make gitleaks` runs the same scan locally (the Sepia shape).
 - **Dependabot config is checked in** for Go, npm (`/web`), GitHub Actions and Docker so the digest pins
   have an update path.
+
+## D51 — S9 implementation choices (settled)
+
+Settled 2026-12-20 while landing S9. None reverses an earlier call; it records the choices S9 made:
+
+- **The busy check is an authenticated route.** `GET /api/busy` sits behind the identity lock and returns
+  `{"busy":bool}`; the server counts in-flight state-changing requests. The watcher reads
+  `INK_OWNER_LOGIN` and `INK_PORT` from `.env` and sends `Tailscale-User-Login` on the loopback call, so it
+  is the D49 mechanism and not an exempt route.
+- **The coverage tool lives in `cmd/covercheck` + `internal/covercheck`.** D49 sketched it under
+  `tools/covercheck`, but the house rule allows `os.Exit` only under `cmd/`, so the thin main lives there and
+  the tested logic is internal. S9 floors: `internal/config` 90%, `internal/cli` 80%, `internal/server` 80%;
+  later slices add floors as their packages land.
+- **Snapshot and rollback paths.** The watcher asks the running container for `ink snapshot` and expects
+  `data/backups/pre-update.db`; rollback restores `data/ink.db` and removes `ink.db-wal`/`ink.db-shm`. In S9
+  `ink snapshot` is still the tested no-op until S3.
+- **Installer installs the watcher units.** `deploy/install.sh` runs with `sudo` from the deploy user
+  (`SUDO_USER`), fills `@INSTALL_DIR@`/`@USER@` in the four unit templates, installs them under
+  `/etc/systemd/system`, enables `ink-update.path` and `ink-tick.timer`, and needs `systemctl` and `flock`.
+- **CI completes the house job set.** S9 adds `nocgo`, `coverage`, `deps` and `codeql`, and the `go` job
+  runs `make test-watcher`; `drift` and `e2e` wait for generated code and the browser suite.
+- **Box work stays hers.** The Meridian planning issue, tile/target/observe entries, homelab README/service
+  page and the actual install on the potato are gates (docs/BUILD S9); the repository carries the snippets in
+  `deploy/meridian/` and the commands in `docs/INSTALL.md`.
