@@ -56,7 +56,7 @@ func usage(w io.Writer) {
 	fmt.Fprint(w, `ink - a markdown notebook with only the good parts
 
 Usage:
-  ink serve [-addr 127.0.0.1:8901]   run the server
+  ink serve [-addr 127.0.0.1:8902]   run the server
   ink healthcheck [-addr host:port]  ask the local /healthz whether it is up
   ink snapshot                       snapshot the database (no-op until the data layer)
   ink version                        print the build string

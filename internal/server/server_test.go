@@ -30,10 +30,10 @@ func testStatic() fstest.MapFS {
 
 func testConfig() config.Config {
 	return config.Config{
-		Addr:           "127.0.0.1:8901",
+		Addr:           "127.0.0.1:8902",
 		OwnerLogin:     testOwner,
-		AllowedHosts:   []string{"example.test", "localhost:8901"},
-		AllowedOrigins: []string{"https://example.test", "http://localhost:8901"},
+		AllowedHosts:   []string{"example.test", "localhost:8902"},
+		AllowedOrigins: []string{"https://example.test", "http://localhost:8902"},
 		DataDir:        "./data",
 		UpdateDir:      "./update-signal",
 	}

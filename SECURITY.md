@@ -18,7 +18,7 @@ There is no bounty. This is one person's notebook, and a clear report is thanks 
 ## The model, in one paragraph
 
 There are no user accounts or passwords. The boundary is the tailnet: the service listens on
-`127.0.0.1:8901` and `tailscale serve` is the only way in. Because that boundary is a network rather than a
+`127.0.0.1:8902` and `tailscale serve` is the only way in. Because that boundary is a network rather than a
 login, the code refuses requests whose `Host` header is not the tailnet name or loopback, refuses
 state-changing requests and WebSocket upgrades whose `Origin` does not match, and enforces the
 `Tailscale-User-Login` header that `tailscale serve` adds (D9, D49). `/healthz` is exempt from the Host,

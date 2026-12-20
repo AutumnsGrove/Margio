@@ -6,15 +6,15 @@
     section: everyday
     icon: notebook-pen
     description: markdown notebook
-    url: https://lepotato.taild95077.ts.net:8901
+    url: https://lepotato.taild95077.ts.net:8902
     probes:
       health:
         kind: http_json
-        url: http://localhost:8901/healthz
+        url: http://localhost:8902/healthz
         path: status
         equals: ok
       vitals:
-        - {kind: json_field, label: build, url: "http://localhost:8901/healthz", path: version}
+        - {kind: json_field, label: build, url: "http://localhost:8902/healthz", path: version}
     control:
       target: ink
       actions: [restart, stop, start, update]

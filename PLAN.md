@@ -191,7 +191,7 @@ canvases; plugins include dataview, Raindrop highlights, quickadd and daily note
 
 ## Exposure, identity and data
 
-- **Port 8901** reserved 2026-12-18 (verified free on the potato). Loopback only; `tailscale serve` is the
+- **Port 8902** (D53; 8901 was taken by Glimmer's bridge listener on 2026-12-20). Loopback only; `tailscale serve` is the
   only way in. Compose project `~/ink`, image `ghcr.io/autumnsgrove/ink` pinned by digest.
 - **Identity lock (D9, D49)**: **enforce `Tailscale-User-Login` on every route except `/healthz` and
   `/api/ingest`** — the header `tailscale serve` injects for her tailnet identity; a request without it (or
@@ -213,7 +213,7 @@ canvases; plugins include dataview, Raindrop highlights, quickadd and daily note
 | Name | Inky Letters (internal name `ink`; D47) |
 | One sentence | A personal markdown notebook with only the good parts — writing-first live-preview editor, wikilinks and backlinks, search, tags, daily notes with quick capture and a force graph, offline-first with its own sync engine. For Autumn. |
 | Homelab doc | `homelab/docs/ink.md` (renamed 2026-12-20 in PR #26) |
-| Port | **8901** — verified free, reserved 2026-12-18; next free is 8902 |
+| Port | **8902** — verified free, reserved 2026-12-18, moved from 8901 on 2026-12-20 (Glimmer's bridge listener took 8901; D53); next free is 8903 |
 | Backend | Go (house default; this is not the Rust project) |
 | Frontend | SvelteKit (Svelte 5 runes, adapter-static, TS strict, pnpm); installable PWA; writing-first layout; dark only |
 | Data | `vault/*.md` + `vault/attachments/` = the truth; `ink.db` = index + versions + sync log (rebuildable except history); folders allowed |
@@ -229,7 +229,7 @@ canvases; plugins include dataview, Raindrop highlights, quickadd and daily note
 | Mockups | interactive, in `mockups/` (PR #4), reviewed in Q&A rounds 4 and 5; layout/theme direction settled (D17), later features proposed in D22 to D41; the visible-control walker test is still to write (D31) |
 | Meridian | everyday section, build stamp vital; actions restart/stop/start/update; snippets in `homelab/docs/ink.md`; planning-time issue owed before S9 |
 | Installable app | manifest + icon set + service worker **yes** (offline requires the worker). Master SVG to draw, rendered through `homelab/scripts/make_icons.sh`; maskable entries separate, opaque `apple-touch-icon.png` linked from `app.html` |
-| Post-boot check | `check_docker_health` + `check_http http://localhost:8901/healthz` |
+| Post-boot check | `check_docker_health` + `check_http http://localhost:8902/healthz` |
 | Cloudflare Worker | the core: no. The optional capture door (D38, D40) has its own separate Worker and queue, see D45 |
 | Licence | MIT |
 

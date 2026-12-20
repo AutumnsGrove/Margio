@@ -194,7 +194,7 @@ func TestComposeIsHardened(t *testing.T) {
 		"no-new-privileges:true",
 		"mem_limit: 256m",
 		"memswap_limit: 384m",
-		"127.0.0.1:${INK_PORT:-8901}:8080",
+		"127.0.0.1:${INK_PORT:-8902}:8080",
 		"./data:/data",
 		"./update-signal:/update-signal",
 		"./.env:/run/ink/env:ro",

@@ -16,7 +16,7 @@ The display name is **Inky Letters**; the repo, module, binary and service names
   [`docs/CI.md`](docs/CI.md)
 - **Dependencies:** [`STACK.md`](STACK.md)
 
-Status: planning complete through Q&A round 7, the build brief, the buildout phases and the house-sheet alignment pass (2026-12-20); stage-0 skeleton landed 2026-12-18 and S1 (a way in) landed 2026-12-20. S9 repo side is in progress; the box install, Meridian issue/tile and homelab edits are her gates. Port **8901** is reserved in the homelab (`homelab/docs/ink.md`); pi-review is installed on the repo.
+Status: planning complete through Q&A round 7, the build brief, the buildout phases and the house-sheet alignment pass (2026-12-20); stage-0 skeleton landed 2026-12-18 and S1 (a way in) landed 2026-12-20. S9 repo side is in progress; the box install, Meridian issue/tile and homelab edits are her gates. Port **8902** is reserved in the homelab (`homelab/docs/ink.md`); pi-review is installed on the repo.
 
 ## How to run it
 

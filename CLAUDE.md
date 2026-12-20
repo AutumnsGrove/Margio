@@ -34,7 +34,7 @@ doc that is wrong — never quietly pick one. Workflow and read order live in `A
   em dashes and no emojis in UI copy. Built output is not committed (`web/build/.gitkeep` stays).
 - **Service worker**: precaches the shell only; **never** caches `/api/*`, `/healthz`, a socket upgrade, note
   content or blobs. API responses including blobs are `Cache-Control: no-store`. A test pins both halves.
-- **Exposure**: listen on `127.0.0.1:8901`; `tailscale serve` is the only way in. No Funnel, no `0.0.0.0`,
+- **Exposure**: listen on `127.0.0.1:8902`; `tailscale serve` is the only way in. No Funnel, no `0.0.0.0`,
   no accounts. Refuse requests whose `Host` is not allowlisted; refuse state-changing requests and socket
   upgrades whose `Origin` does not match. `/healthz` is exempt from Host, Origin and identity, and the loopback
   probe host must be allowed. Enforce `Tailscale-User-Login` on every other route except `/api/ingest`, which

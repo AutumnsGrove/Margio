@@ -44,7 +44,7 @@ disagree, this file wins here and the divergence belongs in `docs/DECISIONS.md`.
 
 ## Exposure and security
 
-- Listen on `127.0.0.1:8901`. `tailscale serve` is the only way in. No Funnel, no `0.0.0.0`, no accounts.
+- Listen on `127.0.0.1:8902`. `tailscale serve` is the only way in. No Funnel, no `0.0.0.0`, no accounts.
 - Refuse a request whose `Host` is not allowlisted (defeats DNS rebinding); refuse a state-changing request
   or WebSocket upgrade whose `Origin` does not match (defeats CSRF and cross-site socket hijacking). `/healthz`
   is exempt from Host, Origin and identity, and the loopback probe host is allowed so the container's own

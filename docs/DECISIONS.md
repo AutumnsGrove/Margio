@@ -636,3 +636,13 @@ Settled 2026-12-20. Supersedes the path-unit and publish-gating details of D51 a
 - **Rollback refuses to touch a live database.** `rollback_container` restores the snapshot and removes the
   WAL/SHM files only when `docker compose stop` succeeded; otherwise it reports rollback failure and leaves
   the files untouched. The watcher suite now covers that path (`78` checks).
+
+## D53 — Inky Letters moves to port 8902 (settled)
+
+Settled 2026-12-20. Supersedes the port in D7. Port **8901** was verified free and reserved for Inky
+Letters on 2026-12-18, but Glimmer's Harbor bridge (merged 2026-12-20) added a bearer-only consumer listener
+on `127.0.0.1:8901` on the potato. Two services cannot bind the same loopback port, so Inky Letters moves to
+**8902** (verified free on the potato 2026-12-20) with a dated note in the homelab port map. Next free port
+is 8903. The change touches the default address, compose mapping, `.env.example`, install/watch defaults,
+Meridian snippet, scripts and live docs; the host and tile probing use `http://localhost:8902/healthz` and
+`https://lepotato.taild95077.ts.net:8902`.

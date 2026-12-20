@@ -188,7 +188,7 @@ write_available() { # <current digest> <latest digest>
 # operator's Tailscale-User-Login from .env; it is not an exempt route (D49).
 wait_for_idle() {
 	local port waited=0 reply login
-	port="$(env_get INK_PORT 8901)"
+	port="$(env_get INK_PORT 8902)"
 	login="$(env_get INK_OWNER_LOGIN "")"
 	while true; do
 		reply="$(curl -s --max-time 5 -H "Tailscale-User-Login: ${login}" "http://127.0.0.1:${port}/api/busy" 2>/dev/null || true)"

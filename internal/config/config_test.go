@@ -12,10 +12,10 @@ func lookup(values map[string]string) func(string) string {
 
 func validEnv() map[string]string {
 	return map[string]string{
-		"INK_ADDR":            "127.0.0.1:8901",
+		"INK_ADDR":            "127.0.0.1:8902",
 		"INK_OWNER_LOGIN":     "owner@example.test",
-		"INK_ALLOWED_HOSTS":   "localhost:8901, 127.0.0.1:8901,lepotato.taild95077.ts.net:8901",
-		"INK_ALLOWED_ORIGINS": "https://lepotato.taild95077.ts.net:8901, http://localhost:8901",
+		"INK_ALLOWED_HOSTS":   "localhost:8902, 127.0.0.1:8902,lepotato.taild95077.ts.net:8902",
+		"INK_ALLOWED_ORIGINS": "https://lepotato.taild95077.ts.net:8902, http://localhost:8902",
 		"INK_DATA_DIR":        "/data",
 		"INK_UPDATE_DIR":      "/update-signal",
 	}
@@ -26,17 +26,17 @@ func TestLoadHappy(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
-	if cfg.Addr != "127.0.0.1:8901" {
+	if cfg.Addr != "127.0.0.1:8902" {
 		t.Errorf("Addr = %q", cfg.Addr)
 	}
 	if cfg.OwnerLogin != "owner@example.test" {
 		t.Errorf("OwnerLogin = %q", cfg.OwnerLogin)
 	}
-	wantHosts := []string{"localhost:8901", "127.0.0.1:8901", "lepotato.taild95077.ts.net:8901"}
+	wantHosts := []string{"localhost:8902", "127.0.0.1:8902", "lepotato.taild95077.ts.net:8902"}
 	if !reflect.DeepEqual(cfg.AllowedHosts, wantHosts) {
 		t.Errorf("AllowedHosts = %v, want %v", cfg.AllowedHosts, wantHosts)
 	}
-	wantOrigins := []string{"https://lepotato.taild95077.ts.net:8901", "http://localhost:8901"}
+	wantOrigins := []string{"https://lepotato.taild95077.ts.net:8902", "http://localhost:8902"}
 	if !reflect.DeepEqual(cfg.AllowedOrigins, wantOrigins) {
 		t.Errorf("AllowedOrigins = %v, want %v", cfg.AllowedOrigins, wantOrigins)
 	}
@@ -48,8 +48,8 @@ func TestLoadHappy(t *testing.T) {
 func TestLoadDefaultsHappy(t *testing.T) {
 	cfg, err := Load(lookup(map[string]string{
 		"INK_OWNER_LOGIN":     "owner@example.test",
-		"INK_ALLOWED_HOSTS":   "localhost:8901",
-		"INK_ALLOWED_ORIGINS": "http://localhost:8901",
+		"INK_ALLOWED_HOSTS":   "localhost:8902",
+		"INK_ALLOWED_ORIGINS": "http://localhost:8902",
 	}))
 	if err != nil {
 		t.Fatalf("Load: %v", err)
@@ -72,11 +72,11 @@ func TestLoadBad(t *testing.T) {
 		{"placeholder owner", "INK_OWNER_LOGIN", "you@example.com"},
 		{"whitespace owner", "INK_OWNER_LOGIN", "owner @example.test"},
 		{"empty hosts", "INK_ALLOWED_HOSTS", "  ,  "},
-		{"host with scheme", "INK_ALLOWED_HOSTS", "http://localhost:8901"},
-		{"host with path", "INK_ALLOWED_HOSTS", "localhost:8901/x"},
+		{"host with scheme", "INK_ALLOWED_HOSTS", "http://localhost:8902"},
+		{"host with path", "INK_ALLOWED_HOSTS", "localhost:8902/x"},
 		{"empty origins", "INK_ALLOWED_ORIGINS", " , "},
-		{"origin without scheme", "INK_ALLOWED_ORIGINS", "localhost:8901"},
-		{"origin ftp", "INK_ALLOWED_ORIGINS", "ftp://localhost:8901"},
+		{"origin without scheme", "INK_ALLOWED_ORIGINS", "localhost:8902"},
+		{"origin ftp", "INK_ALLOWED_ORIGINS", "ftp://localhost:8902"},
 		{"origin without host", "INK_ALLOWED_ORIGINS", "https://"},
 		{"origin with path", "INK_ALLOWED_ORIGINS", "https://example.test/path"},
 		{"bad addr", "INK_ADDR", "127.0.0.1"},
