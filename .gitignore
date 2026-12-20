@@ -20,3 +20,6 @@ internal/webui/dist/*
 /data/
 /update-signal/
 web/build/
+
+# local agent worktrees
+.claude/

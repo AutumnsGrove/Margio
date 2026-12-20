@@ -105,7 +105,7 @@ func walkGo(t *testing.T, root string, fn func(path string, body string)) {
 		}
 		if d.IsDir() {
 			switch d.Name() {
-			case ".git", "node_modules", "bin", ".svelte-kit", "build", "dist":
+			case ".git", ".claude", "node_modules", "bin", ".svelte-kit", "build", "dist":
 				return filepath.SkipDir
 			}
 			return nil
