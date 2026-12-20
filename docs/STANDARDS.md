@@ -9,8 +9,8 @@ disagree, this file wins here and the divergence belongs in `docs/DECISIONS.md`.
 - Go, current stable pinned in `go.mod`. Pure Go; `CGO_ENABLED=0` for every build (`go test -race` is the
   only place cgo appears, because the race runtime needs it).
 - `cmd/ink/main.go` is thin: parse flags, call `internal/cli`, exit with its code. Nothing outside `cmd/`
-  calls `os.Exit`. Logic lives in `internal/`, in packages named for what they do (`server`, `vault`, `store`,
-  `sync`, `cli`).
+  calls `os.Exit`. Logic lives in `internal/`, in packages named for what they do (`config`, `server`,
+  `vault`, `store`, `sync`, `cli`).
 - Standard library first: `net/http` pattern mux, `log/slog`, `database/sql`, `embed`. A dependency earns a
   `STACK.md` row and a sentence saying why the standard library was not enough.
 - `gofumpt`, `go vet`, `staticcheck`, `golangci-lint` (errcheck, gosec, errorlint, bodyclose, noctx,
