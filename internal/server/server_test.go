@@ -280,6 +280,26 @@ func TestAPIGuards(t *testing.T) {
 	}
 }
 
+func TestBusyHappy(t *testing.T) {
+	s := New("dev", slog.New(slog.NewTextHandler(io.Discard, nil)), testStatic(), testConfig())
+	h := s.Handler()
+	rec := request(t, h, http.MethodGet, "/api/busy", "example.test", authed())
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", rec.Code)
+	}
+	if got := strings.TrimSpace(rec.Body.String()); got != `{"busy":false}` {
+		t.Errorf("body = %q, want {\"busy\":false}", got)
+	}
+	s.inFlight.Add(1)
+	rec = request(t, h, http.MethodGet, "/api/busy", "example.test", authed())
+	if got := strings.TrimSpace(rec.Body.String()); got != `{"busy":true}` {
+		t.Errorf("body while busy = %q, want {\"busy\":true}", got)
+	}
+	if rec := request(t, h, http.MethodGet, "/api/busy", "example.test", nil); rec.Code != http.StatusForbidden {
+		t.Errorf("busy without identity = %d, want 403", rec.Code)
+	}
+}
+
 func TestIngestGuards(t *testing.T) {
 	h := newTestHandler("dev", testStatic())
 	tests := []struct {

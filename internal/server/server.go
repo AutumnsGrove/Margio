@@ -16,6 +16,7 @@ import (
 	"path"
 	"regexp"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/AutumnsGrove/ink/internal/config"
@@ -31,6 +32,7 @@ type Server struct {
 	hosts      map[string]struct{}
 	origins    map[string]struct{}
 	ownerLogin string
+	inFlight   atomic.Int64
 	index      []byte
 	shellETag  string
 	csp        string
@@ -72,6 +74,7 @@ func New(version string, log *slog.Logger, static fs.FS, cfg config.Config) *Ser
 	s.csp = buildCSP(s.index)
 
 	s.mux.HandleFunc("GET /healthz", s.handleHealthz)
+	s.mux.HandleFunc("GET /api/busy", s.handleBusy)
 	s.mux.Handle("GET /", s.staticHandler())
 	return s
 }
@@ -97,6 +100,18 @@ func (s *Server) handleHealthz(w http.ResponseWriter, _ *http.Request) {
 		return
 	}
 	_, _ = w.Write(append(body, '\n'))
+}
+
+// handleBusy reports whether a state-changing request is in flight. The host update watcher uses it (with
+// the operator's identity header) to wait briefly before taking its pre-update snapshot (docs/UPDATE.md).
+func (s *Server) handleBusy(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	body := []byte(`{"busy":false}` + "\n")
+	if s.inFlight.Load() > 0 {
+		body = []byte(`{"busy":true}` + "\n")
+	}
+	_, _ = w.Write(body)
 }
 
 // serveHTTP applies the security/cache headers, then the route guards, then the mux.
@@ -140,6 +155,10 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	if !isIngest && !loginAllowed(r.Header.Get("Tailscale-User-Login"), s.ownerLogin) {
 		http.Error(w, "forbidden", http.StatusForbidden)
 		return
+	}
+	if stateChanging(r) {
+		s.inFlight.Add(1)
+		defer s.inFlight.Add(-1)
 	}
 	s.mux.ServeHTTP(w, r)
 }
