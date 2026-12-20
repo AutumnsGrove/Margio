@@ -1,41 +1,83 @@
-// Package server holds the HTTP surface of Inky Letters: the health endpoint and the embedded shell now, the
-// vault API and the sync engine later. A health response never touches a note, a database or a clock
+// Package server holds the HTTP surface of Inky Letters: the health endpoint, the guards and headers around
+// every route, and the embedded shell. A health response never touches a note, a database or a clock
 // (docs/STANDARDS.md).
 package server
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io/fs"
 	"log/slog"
 	"net/http"
 	"path"
+	"regexp"
 	"strings"
 	"time"
+
+	"github.com/AutumnsGrove/ink/internal/config"
 )
 
-// Server is the HTTP service: the route table, the build string it reports on /healthz, and the embedded
-// frontend it serves at /.
+// Server is the HTTP service: the route table, guards, cache and security headers, the build string it
+// reports on /healthz, and the embedded frontend it serves at /.
 type Server struct {
-	version string
-	log     *slog.Logger
-	static  fs.FS
-	mux     *http.ServeMux
+	version    string
+	log        *slog.Logger
+	static     fs.FS
+	mux        *http.ServeMux
+	hosts      map[string]struct{}
+	origins    map[string]struct{}
+	ownerLogin string
+	index      []byte
+	shellETag  string
+	csp        string
 }
 
-// New builds the route table for a given build version. log must be non-nil. static is the built frontend
-// (webui.Dist in the real binary); nil or an FS with no index.html means the shell was never built, and /
-// answers 404 until `make web` fills it.
-func New(version string, log *slog.Logger, static fs.FS) *Server {
-	s := &Server{version: version, log: log, static: static, mux: http.NewServeMux()}
+// New builds the route table for a given build version and validated configuration. log must be non-nil.
+// static is the built frontend (webui.Dist in the real binary); nil or an FS with no index.html means the
+// shell was never built, and / answers 404 until `make web` fills it.
+func New(version string, log *slog.Logger, static fs.FS, cfg config.Config) *Server {
+	if log == nil {
+		log = slog.Default()
+	}
+	s := &Server{
+		version:    version,
+		log:        log,
+		static:     static,
+		mux:        http.NewServeMux(),
+		hosts:      make(map[string]struct{}, len(cfg.AllowedHosts)),
+		origins:    make(map[string]struct{}, len(cfg.AllowedOrigins)),
+		ownerLogin: cfg.OwnerLogin,
+	}
+	for _, h := range cfg.AllowedHosts {
+		if h = strings.ToLower(strings.TrimSpace(h)); h != "" {
+			s.hosts[h] = struct{}{}
+		}
+	}
+	for _, o := range cfg.AllowedOrigins {
+		if canonical, ok := canonicalOrigin(o); ok {
+			s.origins[canonical] = struct{}{}
+		}
+	}
+	if static != nil {
+		if b, err := fs.ReadFile(static, "index.html"); err == nil {
+			s.index = b
+			sum := sha256.Sum256(b)
+			s.shellETag = `"` + hex.EncodeToString(sum[:]) + `"`
+		}
+	}
+	s.csp = buildCSP(s.index)
+
 	s.mux.HandleFunc("GET /healthz", s.handleHealthz)
 	s.mux.Handle("GET /", s.staticHandler())
 	return s
 }
 
 // Handler returns the root HTTP handler, for tests and for Run.
-func (s *Server) Handler() http.Handler { return s.mux }
+func (s *Server) Handler() http.Handler { return http.HandlerFunc(s.serveHTTP) }
 
 // healthz is the exact two-field body docs/STANDARDS.md promises. Adding a field here is a contract change.
 type healthz struct {
@@ -57,6 +99,65 @@ func (s *Server) handleHealthz(w http.ResponseWriter, _ *http.Request) {
 	_, _ = w.Write(append(body, '\n'))
 }
 
+// serveHTTP applies the security/cache headers, then the route guards, then the mux.
+//
+//   - /healthz is exempt from Host, Origin and identity so probes and Meridian work.
+//   - /api/ingest skips the identity header (it uses a service bearer token in S12), still checks Host, accepts
+//     an absent Origin for server-to-server calls and refuses a mismatched one.
+//   - everything else requires an allowlisted Host and the operator's Tailscale-User-Login; state-changing
+//     requests and WebSocket upgrades also require an Origin in the allowlist.
+func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
+	h := w.Header()
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Referrer-Policy", "no-referrer")
+	h.Set("Content-Security-Policy", s.csp)
+	if r.URL.Path == "/api" || strings.HasPrefix(r.URL.Path, "/api/") {
+		h.Set("Cache-Control", "no-store")
+	}
+
+	if r.URL.Path == "/healthz" {
+		s.mux.ServeHTTP(w, r)
+		return
+	}
+
+	if !hostAllowed(r.Host, s.hosts) {
+		http.Error(w, "misdirected request", http.StatusMisdirectedRequest)
+		return
+	}
+
+	isIngest := r.URL.Path == "/api/ingest"
+	if stateChanging(r) || isUpgrade(r) {
+		origin := r.Header.Get("Origin")
+		switch {
+		case isIngest && origin == "":
+			// Server-to-server ingest has no browser Origin; a present one is still checked.
+		case originAllowed(origin, s.origins):
+		default:
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
+	}
+	if !isIngest && !loginAllowed(r.Header.Get("Tailscale-User-Login"), s.ownerLogin) {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
+	s.mux.ServeHTTP(w, r)
+}
+
+func stateChanging(r *http.Request) bool {
+	switch r.Method {
+	case http.MethodGet, http.MethodHead, http.MethodOptions:
+		return false
+	default:
+		return true
+	}
+}
+
+func isUpgrade(r *http.Request) bool {
+	return strings.Contains(strings.ToLower(r.Header.Get("Connection")), "upgrade") ||
+		strings.EqualFold(strings.TrimSpace(r.Header.Get("Upgrade")), "websocket")
+}
+
 // staticHandler serves the embedded frontend. A path that is not a file is a client-side route, so it gets
 // the shell (index.html); a checkout before the first web build has no shell and answers 404.
 func (s *Server) staticHandler() http.Handler {
@@ -65,19 +166,91 @@ func (s *Server) staticHandler() http.Handler {
 	}
 	files := http.FileServerFS(s.static)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Unknown API paths are API 404s, never the app shell.
+		if r.URL.Path == "/api" || strings.HasPrefix(r.URL.Path, "/api/") {
+			http.NotFound(w, r)
+			return
+		}
 		name := strings.TrimPrefix(path.Clean(r.URL.Path), "/")
-		if name != "" {
+		if name != "" && name != "index.html" {
 			if info, err := fs.Stat(s.static, name); err == nil && !info.IsDir() {
+				if strings.HasPrefix(name, "_app/immutable/") {
+					w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+				} else {
+					w.Header().Set("Cache-Control", "no-cache")
+				}
 				files.ServeHTTP(w, r)
 				return
 			}
 		}
-		if _, err := fs.Stat(s.static, "index.html"); err != nil {
+		if len(s.index) == 0 {
 			http.NotFound(w, r)
 			return
 		}
-		http.ServeFileFS(w, r, s.static, "index.html")
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-cache")
+		w.Header().Set("ETag", s.shellETag)
+		if etagMatches(r.Header.Get("If-None-Match"), s.shellETag) {
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(s.index)
 	})
+}
+
+func etagMatches(header, etag string) bool {
+	if header == "" || etag == "" {
+		return false
+	}
+	for _, part := range strings.Split(header, ",") {
+		token := strings.TrimSpace(part)
+		token = strings.TrimPrefix(token, "W/")
+		if token == "*" || token == etag {
+			return true
+		}
+	}
+	return false
+}
+
+var scriptRE = regexp.MustCompile(`(?is)<script\b([^>]*)>(.*?)</script>`)
+
+// buildCSP builds the production Content-Security-Policy header. SvelteKit's static build emits one inline
+// boot script; its exact bytes are hashed so script-src stays 'self' without 'unsafe-inline'. style-src is
+// settled by test at S4 (D49).
+func buildCSP(index []byte) string {
+	hashes := make([]string, 0, 1)
+	seen := make(map[string]struct{}, 1)
+	for _, m := range scriptRE.FindAllSubmatch(index, -1) {
+		attrs := strings.ToLower(string(m[1]))
+		if strings.Contains(attrs, "src=") || len(m[2]) == 0 {
+			continue
+		}
+		sum := sha256.Sum256(m[2])
+		hash := "'sha256-" + base64.StdEncoding.EncodeToString(sum[:]) + "'"
+		if _, ok := seen[hash]; ok {
+			continue
+		}
+		seen[hash] = struct{}{}
+		hashes = append(hashes, hash)
+	}
+	scriptSrc := "script-src 'self'"
+	if len(hashes) > 0 {
+		scriptSrc += " " + strings.Join(hashes, " ")
+	}
+	directives := []string{
+		"default-src 'self'",
+		scriptSrc,
+		"style-src 'self' 'unsafe-inline'",
+		"img-src 'self' blob: data:",
+		"font-src 'self'",
+		"connect-src 'self'",
+		"frame-ancestors 'none'",
+		"object-src 'none'",
+		"base-uri 'self'",
+		"form-action 'self'",
+	}
+	return strings.Join(directives, "; ")
 }
 
 // Run serves on addr until ctx is cancelled, then shuts down gracefully. It returns nil after a clean
@@ -85,7 +258,7 @@ func (s *Server) staticHandler() http.Handler {
 func (s *Server) Run(ctx context.Context, addr string) error {
 	srv := &http.Server{
 		Addr:              addr,
-		Handler:           s.mux,
+		Handler:           s.Handler(),
 		ReadHeaderTimeout: 5 * time.Second,
 		IdleTimeout:       120 * time.Second,
 	}
