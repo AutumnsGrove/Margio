@@ -4,8 +4,7 @@ Every dependency Inky Letters takes, with its licence, the reason it is here and
 an entry here is a build failure once the `guard` target exists. Standard library first: if a sentence here
 cannot explain why the standard library was not enough, the dependency does not belong.
 
-A row is added before the first `go get` or `pnpm add`; the S0 frontend rows below are already in
-`web/package.json`, and everything else is still planned.
+The S0 and S1 frontend rows below are already in `web/package.json`; everything else is still planned.
 
 ## Go — standard library (no rows needed)
 
@@ -26,7 +25,7 @@ A row is added before the first `go get` or `pnpm add`; the S0 frontend rows bel
 | Package | Slice | Licence | Why | Cost |
 |---|---|---|---|---|
 | `svelte`, `@sveltejs/kit`, `@sveltejs/adapter-static`, `@sveltejs/vite-plugin-svelte`, `vite`, `typescript`, `svelte-check`, `vitest`, `@types/node` | S0 | MIT | The app shell, statically built and embedded. Svelte 5 runes | Build-time only; the output is a handful of small files |
-| `eslint`, `eslint-plugin-svelte`, `prettier`, `prettier-plugin-svelte` | S1 | MIT | The house web checks: lint and format the SvelteKit source in CI and locally | Build-time only; no runtime code |
+| `eslint`, `eslint-plugin-svelte`, `prettier`, `prettier-plugin-svelte`, `typescript-eslint`, `globals` | S1 | MIT | The house web checks: lint and format the SvelteKit source in CI and locally | Build-time only; no runtime code |
 | `@testing-library/svelte` | S4 | MIT | Behaviour tests for components without reaching into implementation details | Build-time only |
 | `@playwright/test` | S4 | Apache-2.0 | Browser states against the real binary, WebKit + Chromium; the offline suite (S8b) and axe runs | Browser binaries in CI only; not in the image |
 | `@axe-core/playwright` | S4 | MPL-2.0 | Accessibility checks on every state | Build-time only |
