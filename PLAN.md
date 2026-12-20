@@ -228,7 +228,7 @@ canvases; plugins include dataview, Raindrop highlights, quickadd and daily note
 | Limits | request body cap (1 MB notes, 8 MB attachments), batch cap on sync push, deadlines on every network call, cursor page size; container `mem_limit: 256m` and `memswap_limit: 384m` as starting caps, measured baseline recorded in `homelab/docs/ink.md` after deploy (house §2.17, D49). Exact request table lands with the data layer |
 | Mockups | interactive, in `mockups/` (PR #4), reviewed in Q&A rounds 4 and 5; layout/theme direction settled (D17), later features proposed in D22 to D41; the visible-control walker test is still to write (D31) |
 | Meridian | everyday section, build stamp vital; actions restart/stop/start/update; snippets in `homelab/docs/ink.md`; planning-time issue owed before S9 |
-| Installable app | manifest + icon set + service worker **yes** (offline requires the worker). Master SVG to draw, rendered through `homelab/scripts/make_icons.sh`; maskable entries separate, opaque `apple-touch-icon.png` linked from `app.html` |
+| Installable app | manifest + icon set + service worker **yes** (offline requires the worker). Master SVG drawn (`web/static/app-icon.svg`, D54) and rendered through `homelab/scripts/make_icons.sh`; maskable entries separate, opaque `apple-touch-icon.png` linked from `app.html` |
 | Post-boot check | `check_docker_health` + `check_http http://localhost:8902/healthz` |
 | Cloudflare Worker | the core: no. The optional capture door (D38, D40) has its own separate Worker and queue, see D45 |
 | Licence | MIT |

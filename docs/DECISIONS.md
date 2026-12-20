@@ -646,3 +646,23 @@ on `127.0.0.1:8901` on the potato. Two services cannot bind the same loopback po
 is 8903. The change touches the default address, compose mapping, `.env.example`, install/watch defaults,
 Meridian snippet, scripts and live docs; the host and tile probing use `http://localhost:8902/healthz` and
 `https://lepotato.taild95077.ts.net:8902`.
+
+## D54 — The icon is the lamplit page (settled)
+
+Settled 2026-12-20, from six mockups in `mockups/icon/` and a combination of three of them. She picked the
+night version on sight ("that's our design"). The mark is a dark page lit by one point of amber: the dot of a
+lowercase i is the candle flame, the drop of ink and the graph node at once; the rings around it are the
+lamplight, the ripple and the reach of the links; two small linked nodes and an amber bookmark finish it. It
+joined the graph i (C), the desk at night (E) and the ripple on the page (F). A first pass used ring-shaped
+nodes on thin lines and read as a pair of scissors, so the nodes are solid.
+
+The master is `web/static/app-icon.svg` and the rest of the set is generated from it by
+`homelab/scripts/make_icons.sh` and committed (house sheet §2.16). The field is `#15120f`, the page tone and
+the `theme-color` in `app.html`; the colours are the app's own tokens. The whole composition is scaled to 95
+percent so the page's shadow, its farthest part, sits at 203.7 from the centre inside the 204.8 radius of the
+maskable safe zone, which lets one master serve both `any` and `maskable`. The other directions stay in
+`mockups/icon/` so the reasons are not re-litigated: the nib (A), the i and its drop (B, which read as a candle
+flame until the drop was tipped), the letter and seal (D), and the cream page (G1).
+
+Only the favicon and the touch icon are linked from `app.html` today. The manifest, its separate maskable
+entries and the service worker stay with S8a. Divergence from the house sheet: none.

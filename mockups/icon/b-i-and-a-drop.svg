@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="Inky Letters">
+  <title>Inky Letters, direction B: the i and its drop</title>
+  <!--
+    A slab serif lowercase i, in cream, whose dot is a drop of amber ink. The letter is the "letters" and the
+    drop is the "inky". The top slab runs left only, like a real i, and the foot runs both ways.
+
+    The first version had a plain upright teardrop and read as a candle flame on a taper. The drop here is
+    tipped, and a small second drop has been thrown off it, which is what ink does and a flame does not.
+  -->
+  <rect width="512" height="512" fill="#15120f"/>
+  <g transform="translate(0 17)">
+    <g transform="rotate(16 256 150)">
+      <path fill="#d9a066" d="M256 82C256 82 212 130 212 158A44 44 0 0 0 300 158C300 130 256 82 256 82Z"/>
+    </g>
+    <circle cx="334" cy="108" r="14" fill="#d9a066"/>
+    <g fill="#ece5da">
+      <rect x="228" y="232" width="56" height="168" rx="6"/>
+      <rect x="190" y="218" width="94" height="28" rx="8"/>
+      <rect x="188" y="376" width="136" height="28" rx="8"/>
+    </g>
+  </g>
+</svg>

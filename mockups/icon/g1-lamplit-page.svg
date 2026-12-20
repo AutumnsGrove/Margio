@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="Inky Letters">
+  <title>Inky Letters, direction G1: the lamplit page, cream</title>
+  <!--
+    The combination of C, E and F. One cream page with an amber bookmark, lit from its own centre. The dot of
+    the i is the amber node: it is the flame, the drop of ink and the graph node at once, and the rings around
+    it are the lamplight on the dark, the ripple on the page and the reach of the links. The stem is deep
+    brown, not black, so the page stays warm. Two small ring nodes are linked in from the side.
+
+    Flat fills only. The glow is stacked translucent discs behind the page, the ripples are clipped to the
+    page, and the depth is one darker copy of the page offset down and to the right.
+  -->
+  <defs>
+    <clipPath id="page"><rect x="152" y="96" width="208" height="320" rx="26"/></clipPath>
+  </defs>
+  <rect width="512" height="512" fill="#15120f"/>
+  <g fill="#ece5da">
+    <circle cx="70" cy="110" r="3" opacity=".5"/>
+    <circle cx="448" cy="86" r="2.5" opacity=".4"/>
+    <circle cx="430" cy="400" r="2" opacity=".3"/>
+    <circle cx="62" cy="372" r="2" opacity=".3"/>
+  </g>
+  <g transform="translate(0 8) rotate(-5 256 256)">
+    <g fill="#d9a066">
+      <circle cx="256" cy="192" r="236" opacity=".04"/>
+      <circle cx="256" cy="192" r="176" opacity=".06"/>
+      <circle cx="256" cy="192" r="122" opacity=".09"/>
+    </g>
+    <rect x="162" y="110" width="208" height="320" rx="26" fill="#0b0907" opacity=".55"/>
+    <rect x="152" y="96" width="208" height="320" rx="26" fill="#efe4d0"/>
+    <g clip-path="url(#page)" fill="none" stroke="#d9a066">
+      <circle cx="256" cy="192" r="118" stroke-width="6" opacity=".16"/>
+      <circle cx="256" cy="192" r="86" stroke-width="7" opacity=".26"/>
+      <circle cx="256" cy="192" r="58" stroke-width="8" opacity=".4"/>
+    </g>
+    <path d="M300 96H334V172L317 156L300 172Z" fill="#d9a066"/>
+    <g fill="none" stroke="#8a7762" stroke-width="9" stroke-linecap="round" opacity=".85">
+      <path d="M256 214L196 296"/>
+      <path d="M256 322L316 346"/>
+    </g>
+    <rect x="241" y="244" width="30" height="132" rx="15" fill="#3a2f26"/>
+    <circle cx="196" cy="296" r="14" fill="#8a7762"/>
+    <circle cx="316" cy="346" r="14" fill="#8a7762"/>
+    <circle cx="256" cy="192" r="34" fill="#cf8a45"/>
+  </g>
+</svg>
