@@ -17,7 +17,12 @@ die() {
 }
 warn() { printf 'install: warning: %s\n' "$*" >&2; }
 
-for tool in docker curl sed install; do
+[ "$(id -u)" -eq 0 ] || die "run with sudo: sudo $0"
+DEPLOY_USER="${SUDO_USER:-}"
+if [ -z "$DEPLOY_USER" ] || [ "$DEPLOY_USER" = "root" ]; then
+	die "run with sudo from your normal user (SUDO_USER is not set)"
+fi
+for tool in docker curl sed install systemctl flock; do
 	command -v "$tool" >/dev/null 2>&1 || die "$tool is required"
 done
 
@@ -71,15 +76,11 @@ gid="${gid:-1000}"
 # ── 2. directories ──────────────────────────────────────────────────────────
 
 install -d -m 755 "$ROOT/data" "$ROOT/update-signal"
-if [ "$(id -u)" -eq 0 ]; then
-	chown -R "$uid:$gid" "$ROOT/data"
-	chown "$uid:$gid" "$ROOT/update-signal"
-	chown "$uid:$gid" "$ENV_FILE"
-	chmod 600 "$ENV_FILE"
-	log "data, update-signal and .env are owned by $uid:$gid"
-elif [ "$uid" != "$(id -u)" ]; then
-	warn "not running as root; $ROOT/data stays owned by $(id -un), container expects uid $uid"
-fi
+chown -R "$uid:$gid" "$ROOT/data"
+chown "$uid:$gid" "$ROOT/update-signal"
+chown "$uid:$gid" "$ENV_FILE"
+chmod 600 "$ENV_FILE"
+log "data, update-signal and .env are owned by $uid:$gid"
 
 # ── 3. the port is free ─────────────────────────────────────────────────────
 
@@ -99,7 +100,23 @@ if [ "$in_use" -eq 1 ]; then
 	esac
 fi
 
-# ── 4. first run ────────────────────────────────────────────────────────────
+# ── 4. systemd units ───────────────────────────────────────────────────────
+
+units=(ink-update.path ink-update.service ink-tick.service ink-tick.timer)
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+for unit in "${units[@]}"; do
+	sed -e "s|@INSTALL_DIR@|$ROOT|g" -e "s|@USER@|$DEPLOY_USER|g" \
+		"$ROOT/deploy/watcher/$unit" >"$tmp/$unit"
+	install -m 644 "$tmp/$unit" "/etc/systemd/system/$unit"
+	log "installed /etc/systemd/system/$unit"
+done
+chmod +x "$ROOT/deploy/watcher/update.sh"
+systemctl daemon-reload
+systemctl enable --now ink-update.path ink-tick.timer >/dev/null
+log "enabled ink-update.path and ink-tick.timer"
+
+# ── 5. first run ────────────────────────────────────────────────────────────
 
 log "pulling $image"
 docker compose --project-directory "$ROOT" --env-file "$ENV_FILE" pull
@@ -129,5 +146,7 @@ Inky Letters is running on 127.0.0.1:$port. Expose it on the tailnet, once:
 
   sudo tailscale serve --bg --https=$port http://127.0.0.1:$port
 
-The watcher and Meridian tile arrive in S9; docs/INSTALL.md is the page to read.
+Updates: sudo systemctl start ink-update.service (or Meridian's Update button).
+Add the Meridian tile, target and observed unit from deploy/meridian/ and homelab/docs/ink.md.
+The watcher and docs/UPDATE.md explain signals, result and manual recovery.
 EOF

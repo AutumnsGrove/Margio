@@ -1,10 +1,8 @@
 # Install
 
-How to run Inky Letters. It is a static Go binary with the SvelteKit PWA embedded, served on loopback behind
-`tailscale serve`. The potato never builds; the image comes from `ghcr.io/autumnsgrove/ink`.
-
-This page is the S1 skeleton: the container, the config surface and the local/production commands. The update
-watcher, systemd units, backups and the cutover runbook land in S9, S10 and S3b.
+How to install Inky Letters on the potato (or a laptop for a check). It is a static Go binary with the
+SvelteKit PWA embedded, served on loopback behind `tailscale serve`. The potato never builds; CI publishes a
+digest-pinned multi-arch image to `ghcr.io/autumnsgrove/ink`.
 
 ## Configuration
 
@@ -13,14 +11,15 @@ values; the container receives only the runtime subset.
 
 | Key | Used by | Meaning |
 |---|---|---|
-| `INK_IMAGE` | compose / watcher | Image reference (`ghcr.io/autumnsgrove/ink`, pinned by digest from S9; a local build can use `ink:dev`) |
+| `INK_IMAGE` | compose / watcher | Image reference (`ghcr.io/autumnsgrove/ink`, pinned by digest; a local build can use `ink:dev`) |
 | `INK_UID`, `INK_GID` | compose | Host uid/gid for `data/`, `update-signal/` and `.env` (default `1000`) |
 | `INK_PORT` | compose / probes | Host loopback port (default `8901`) |
 | `INK_ADDR` | container | Listen address inside the container; compose sets `0.0.0.0:8080`, published only on `127.0.0.1:${INK_PORT}` |
 | `INK_DATA_DIR`, `INK_UPDATE_DIR` | container | Data and watcher signal paths (compose sets `/data`, `/update-signal`) |
-| `INK_OWNER_LOGIN` | container | The exact `Tailscale-User-Login` header `tailscale serve` injects for the operator |
-| `INK_ALLOWED_HOSTS` | container | Comma-separated `Host` allowlist; include the tailnet host:port and the loopback probe host |
+| `INK_OWNER_LOGIN` | container / watcher | The exact `Tailscale-User-Login` header `tailscale serve` injects for the operator; the watcher also uses it for the authenticated `/api/busy` check |
+| `INK_ALLOWED_HOSTS` | container | Comma-separated `Host` allowlist; include the tailnet host:port and the loopback probe host (`127.0.0.1:${INK_PORT}`) |
 | `INK_ALLOWED_ORIGINS` | container | Comma-separated origins allowed on state-changing requests and socket upgrades |
+| `INK_UPDATE_TAG` | watcher | Optional tag for the watcher to follow; default `latest` (only the host `.env` decides this; the app cannot) |
 
 Secrets (ingest tokens, and `OPENROUTER_KEY` if the AI slice lands) live in `.env` too, mode `0600`, names only
 in docs. The core app needs none.
@@ -43,26 +42,63 @@ docker compose down
 `/healthz` answers with two fields and is exempt from Host, Origin and identity. Everything else needs an
 allowlisted `Host` and `Tailscale-User-Login`; `/api/ingest` is the service-token route (built in S12).
 
-## On the potato
+## First install on the potato
 
-Once the image is published in S9:
+The host needs Docker with Compose, systemd, `flock` (util-linux), `curl` and `sudo`.
 
 ```bash
 cd ~/ink
+# Fill in .env: INK_OWNER_LOGIN, INK_ALLOWED_HOSTS, INK_ALLOWED_ORIGINS, and a published INK_IMAGE digest.
 sudo deploy/install.sh
 sudo tailscale serve --bg --https=8901 http://127.0.0.1:8901
 ```
 
+The installer is idempotent: it creates `data/` and `update-signal/`, writes `.env` from `.env.example` with
+mode `0600` only when missing (then stops so you can fill it in), refuses a port owned by something else,
+installs and enables `ink-update.path` and `ink-tick.timer`, pulls the image, starts the container, and waits
+for `/healthz`.
+
 `--https=8901` is deliberate: bare `tailscale serve --bg 8901` serves 443, not 8901 (house trap 7). The
-installer is idempotent: it creates `data/` and `update-signal/`, writes `.env` with mode `0600` only when
-missing, refuses a port owned by something else, pulls, starts, and waits for `/healthz`.
+tailnet URL is `https://lepotato.taild95077.ts.net:8901`; only `tailscale serve` reaches loopback.
 
 The container is non-root, read-only, drops all capabilities, has no Docker socket and declares
-`mem_limit: 256m` / `memswap_limit: 384m`. Measure the baseline after deploy with
-`docker stats --no-stream ink` and record it in `homelab/docs/ink.md` (house §2.17).
+`mem_limit: 256m` / `memswap_limit: 384m`.
 
-## Not in this slice yet
+## Checks and baseline
 
-- The update watcher and its systemd units (`ink-update.path/.service`, `ink-tick.timer`) arrive in S9.
-- Backups and the restore drill arrive in S10, before the real vault is imported.
-- The app's own settings/update screen arrives with the editor shell in S4.
+```bash
+curl -s http://127.0.0.1:8901/healthz
+systemctl is-active ink-update.path ink-tick.timer
+docker inspect --format '{{.State.Health.Status}}' ink
+docker stats --no-stream ink
+```
+
+Record the measured memory baseline and the two caps in `homelab/docs/ink.md` (house §2.17).
+
+## Meridian and the homelab
+
+Add the snippets in `deploy/meridian/` to `~/Meridian/config.yaml`, `/etc/meridian/targets.json` and
+`/etc/meridian/observe.json` (the tile probes `http://localhost:8901/healthz`, the vital is the build stamp,
+and the update action calls `ink-update.service`). The service page is `homelab/docs/ink.md`; the post-boot
+check adds `check_docker_health ink` and `check_http "Inky Letters" "http://localhost:8901/healthz"` to
+`maintenance-setup/service-healthcheck.sh`.
+
+## Updating
+
+See [`docs/UPDATE.md`](UPDATE.md). The short version: `sudo systemctl start ink-update.service` (or Meridian's
+Update button) asks the watcher to resolve `:latest`, pin the digest, recreate, health poll and roll back on
+failure; the app's own update screen arrives with the editor shell in S4.
+
+## Restore and uninstall
+
+Backups, the restore drill and the runbook land in S10, before the real vault is imported. Until then do not
+treat Inky Letters as the only copy and never delete `data/` to fix an update.
+
+To uninstall without touching data:
+
+```bash
+sudo systemctl disable --now ink-update.path ink-tick.timer
+sudo rm -f /etc/systemd/system/ink-{update.path,update.service,tick.service,tick.timer}
+sudo systemctl daemon-reload
+cd ~/ink && docker compose down
+```
