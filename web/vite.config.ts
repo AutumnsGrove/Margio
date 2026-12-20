@@ -12,23 +12,8 @@ export default defineConfig(async () => ({
         assets: 'build',
         fallback: 'index.html',
       }),
-      csp: {
-        // Hash mode: SvelteKit adds a hash for every inline script it emits, so the app runs no inline
-        // script and loads nothing from a third-party origin.
-        mode: 'hash',
-        directives: {
-          'default-src': ['self'],
-          'script-src': ['self'],
-          'style-src': ['self', 'unsafe-inline'],
-          'img-src': ['self', 'data:', 'blob:'],
-          'font-src': ['self'],
-          'connect-src': ['self', 'ws:', 'wss:'],
-          'base-uri': ['self'],
-          'form-action': ['self'],
-          'frame-ancestors': ['none'],
-          'object-src': ['none'],
-        },
-      },
+      // The production Content-Security-Policy is an HTTP header from the Go server; it hashes the exact
+      // inline boot script the build emits. No SvelteKit meta CSP: one owner, one header (D49).
     }),
   ],
   test: {
