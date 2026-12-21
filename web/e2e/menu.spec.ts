@@ -66,7 +66,7 @@ test.describe('the note menu', () => {
     await renameOpenNote(page, 'Gamma note');
     // Backlinks reload after the move is pushed, not from a server that has not seen it yet.
     await expect(page.getByRole('button', { name: /1 backlink/ })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Beta note' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Beta note', exact: true })).toBeVisible();
 
     await expect
       .poll(async () => {
