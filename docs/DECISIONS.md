@@ -957,3 +957,41 @@ Settled 2026-12-21 from Q&A round 9, before any S4 UI code. Each unblocks a gate
 - **S4 ships as one PR**, not split.
 - **G6 audit ran read-only over AutumnsGarden** (2,107 notes) on 2026-12-21; the counts and the link rules
   they settle are in `docs/BUILD.md` §3.
+
+## D66 — The S4 implementation calls
+
+Settled 2026-12-21 while landing S4, each a small call the spec left open; all are reversible in a later slice.
+
+- **Reading mode uses markdown-it (`html: false`) + DOMPurify + KaTeX and `classHighlighter` spans** for
+  fenced code; icons are `@lucide/svelte`; the content hash is synchronous `@noble/hashes` SHA-256 (the
+  content address must be computed inside the same IndexedDB transaction as the edit; `crypto.subtle` is
+  async and would let the transaction auto-commit). STACK rows updated; package.json puts the bundled
+  runtime packages under `dependencies`.
+- **The CSP gains `font-src 'self' data:` and `img-src ... https:`** (plus the existing
+  `style-src 'unsafe-inline'`): KaTeX's bundled fonts are data-URI woff2 in its stylesheet, and a remote
+  image the person tapped Load on needs `https:` to load. Remote images still never get a `src` until their
+  own tap (G13, D65), one image at a time.
+- **The live preview is one CM6 `StateField`**, not a view plugin: block replacements (tables, Mermaid, the
+  folded frontmatter) may only come from a state field. Markers reveal on the line holding the cursor.
+- **Properties edit above the editor** (in place, one line rewritten, remove with Undo, `Tidy` runs the
+  D35 automatic rewrite as an explicit, undoable action with `updated` set to today). The frontmatter block
+  in the editor folds to a chip unless the cursor is inside it. A task checkbox writes the `[x]`/`[ ]`
+  marker in the source; in Reading mode `data-task-line` is the line in the whole note, frontmatter included.
+- **The local replica is a minimal IndexedDB store** (`web/src/lib/store`: notes, outbox, meta) behind the
+  sync client's `Replica` interface; S8a adds the blobs store, phone cache and service worker.
+  `web/src/lib/api/client.ts` is the one typed API module (components never fetch), and it implements the
+  sync `Transport`. Saves debounce 500 ms, commit locally then push.
+- **`GET`/`POST /api/update`** expose the S9 mailbox to the Updates screen without the data layer: `GET`
+  reports the build, `installed`/`not_installed` from the heartbeat, pending flags, and the parsed
+  `available.json`/`result`; `POST {action}` writes `requested` (`latest`) or `check` atomically and answers
+  `409 conflict` when no heartbeat means the updater is not installed. The app never names an image.
+- **The S4 shell builds the rail, the phone tab bar (Notes, Search, +, Today, More) and More**, and stub
+  screens for the destinations whose slices write later (Search, Today, Slip box, Literature, Graph) that say
+  what is coming. The settings shell carries the pages that do something now (Updates, Sync, This device, Your
+  data); the rest of the mockup's settings pages arrive with their slices, so the "which settings do you
+  really want" question stays open. Bookmarks have no syntax yet (D25 lands with S6a); the note list shows the
+  Bookmarks section empty.
+- **The layout breakpoint is 760 px** (rail above, tab bar at and below); main-nav controls are 44 px.
+  Mermaid renders lazily with `securityLevel: 'strict'`, and its SVG gets `role="img"` + an accessible name.
+- **The web build size budget rises to 10 MB** (the editor bundle), and the CI `e2e` job runs Chromium and
+  WebKit desktop plus WebKit phone against one real binary and one synthetic vault per project.

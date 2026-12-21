@@ -240,6 +240,8 @@ vault-relative with `/` separators, each segment URL-escaped.
 |---|---|---|
 | `GET /healthz` | none (exempt) | `{"status":"ok","version":"…"}` exactly; no state. |
 | `GET /api/busy` | identity | `{"busy":bool}` — whether a state-changing request is in flight; for the host update watcher before snapshot (S9). |
+| `GET /api/update` | identity | The update mailbox for the app's Updates screen (S4, D66): `{build, updater: installed\|not_installed, heartbeat?, requested, check, available?, result?}` read from `INK_UPDATE_DIR`; malformed or oversized files are omitted, never an error. |
+| `POST /api/update` | identity + Origin | `{action: "update"\|"check"}` → writes `requested` (`latest`) or `check` atomically for the host watcher; `409 conflict` when no heartbeat means the updater is not installed; any other action or field is `invalid`. |
 | `GET /api/status` | identity | `{version, notes, attachments, head_seq, schema_version}` — for the tile and debugging; counts and stamps only. |
 | `GET /api/notes?folder=&tag=&limit=&cursor=` | identity | List live notes: `{notes:[{path, hash, size, updated_at, title, tags}], next_cursor?}`; `limit` default 200, max 1000. |
 | `GET /api/notes/{path}` | identity | Head note: `{path, hash, size, updated_at, content}`; 404 if missing or deleted. |
