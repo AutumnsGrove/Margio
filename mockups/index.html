@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Inky Letters mockups</title>
-<meta name="claude:search" content="Interactive mockups of Inky Letters, a dark, writing-first markdown notebook. Switch between 18 screens (including a command palette, Literature and More) (live preview editor with margin notes, reading mode, note list, backlinks with suggested links, history, quick capture, slip box, daily note, search, quick switcher, graph with suggested links, conflict resolution, trash, settings, first sync) on a desktop or phone frame, and adjust accent, type and column width. Wireframe prototype resembling Obsidian-style note apps.">
+<meta name="claude:search" content="Interactive mockups of Inky Letters, a dark, writing-first markdown notebook. Switch between 19 screens (including a command palette, Literature and More) (live preview editor with margin notes, reading mode, note list, backlinks with suggested links, history, quick capture, slip box, daily note, search, quick switcher, graph with suggested links, conflict resolution, trash, settings, first sync) on a desktop or phone frame, and adjust accent, type and column width. Wireframe prototype resembling Obsidian-style note apps.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="stylesheet" href="mockups.css">
 <style>.tweaks[hidden]{display:none}.app-host{width:100%;height:100%}.dsk .scrim{left:60px}</style>
@@ -24,7 +24,12 @@
         <option value="syncing">Syncing</option>
         <option value="offline">Offline</option>
         <option value="conflict">Conflict</option>
+        <option value="failed">Could not send</option>
+        <option value="stuck">Waited too long</option>
       </select>
+    </label>
+    <label class="vlabel" for="demosel">Show state
+      <select id="demosel"></select>
     </label>
     <button class="btn-plain" id="kbbtn" aria-pressed="false" hidden>Keyboard</button>
     <button class="btn-plain" id="flagbtn" aria-pressed="true">Review flags</button>
