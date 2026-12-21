@@ -43,19 +43,28 @@ jobs:
           # The commit count is part of the version, so the shallow default clone is not enough.
           fetch-depth: 0
 
-      - name: Check the tested commit is still main's tip
+      - name: Check the tested commit is still main's tip (or only docs-only commits ahead)
         id: tip
         env:
           HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
           set -euo pipefail
           tip="$(git ls-remote origin refs/heads/main | awk '{print $1}')"
-          if [ "$tip" = "$HEAD_SHA" ]; then
-            echo "current=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "current=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::skipping publish: tested $HEAD_SHA is behind main's tip $tip"
+          current=true
+          if [ "$tip" != "$HEAD_SHA" ]; then
+            # A docs-only merge on top of the tested commit changes nothing in the image (docs/, mockups/,
+            # PLAN.md, README.md, SECURITY.md and LICENSE are in ci's paths-ignore, and the final stage copies
+            # only the binary), and a docs-only push never runs ci, so nothing else would publish this commit.
+            # Publish the tested commit when every file changed between the two is one of those.
+            changed="$(git diff --name-only "$HEAD_SHA" "$tip")"
+            if [ -n "$changed" ] && ! printf '%s\n' "$changed" | grep -qvE '^(docs/|mockups/|PLAN\.md$|README\.md$|SECURITY\.md$|LICENSE$)'; then
+              echo "::notice::publishing tested $HEAD_SHA: $tip adds only docs-only commits since"
+            else
+              current=false
+              echo "::notice::skipping publish: tested $HEAD_SHA is behind main's tip $tip"
+            fi
           fi
+          echo "current=${current}" >> "$GITHUB_OUTPUT"
 
       - name: Compute the version
         id: vars
