@@ -1,7 +1,12 @@
 package cli
 
 import (
+	"bytes"
 	"context"
+	"errors"
+	"io"
+	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -209,5 +214,173 @@ func TestDoctorBadConfig(t *testing.T) {
 	code, out, _ := run(t, "doctor", "-data", dir, "-env", envFile)
 	if code != 1 || !strings.Contains(out, "fail config") {
 		t.Fatalf("exit %d\n%s", code, out)
+	}
+}
+
+func freeAddr(t *testing.T) string {
+	t.Helper()
+	var lc net.ListenConfig
+	ln, err := lc.Listen(context.Background(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	addr := ln.Addr().String()
+	_ = ln.Close()
+	return addr
+}
+
+func TestServeOpensTheStoreAndAnswersHealthz(t *testing.T) {
+	dir := t.TempDir()
+	addr := freeAddr(t)
+	t.Setenv("INK_DATA_DIR", dir)
+	t.Setenv("INK_ADDR", addr)
+	t.Setenv("INK_OWNER_LOGIN", "owner@example.test")
+	t.Setenv("INK_ALLOWED_HOSTS", addr)
+	t.Setenv("INK_ALLOWED_ORIGINS", "http://"+addr)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan int, 1)
+	var out, errOut bytes.Buffer
+	go func() { done <- Run(ctx, []string{"serve"}, &out, &errOut) }()
+
+	// Poll /healthz until the server is up, then check the data layer was created.
+	deadline := time.Now().Add(5 * time.Second)
+	var body string
+	client := &http.Client{Timeout: time.Second}
+	for time.Now().Before(deadline) {
+		req, reqErr := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+addr+"/healthz", nil) // #nosec G704 -- loopback address from the test
+		if reqErr != nil {
+			t.Fatalf("build request: %v", reqErr)
+		}
+		resp, err := client.Do(req) // #nosec G704 -- loopback address from the test
+		if err == nil {
+			b, _ := io.ReadAll(resp.Body)
+			_ = resp.Body.Close()
+			body = string(b)
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if !strings.Contains(body, `"status":"ok"`) {
+		t.Fatalf("healthz never answered: %q (stderr %s)", body, errOut.String())
+	}
+	if _, err := os.Stat(store.DBPath(dir)); err != nil {
+		t.Errorf("serve did not open the database: %v", err)
+	}
+	if _, err := os.Stat(store.VaultDir(dir)); err != nil {
+		t.Errorf("serve did not create the vault directory: %v", err)
+	}
+	cancel()
+	select {
+	case code := <-done:
+		if code != 0 {
+			t.Errorf("serve exit = %d, want 0 (stderr %s)", code, errOut.String())
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("serve did not stop on cancel")
+	}
+}
+
+func TestServeStoreOpenFailure(t *testing.T) {
+	dir := t.TempDir()
+	blocker := filepath.Join(dir, "not-a-dir")
+	if err := os.WriteFile(blocker, []byte("x"), 0o600); err != nil {
+		t.Fatalf("write blocker: %v", err)
+	}
+	t.Setenv("INK_DATA_DIR", filepath.Join(blocker, "data"))
+	t.Setenv("INK_ADDR", "127.0.0.1:0")
+	t.Setenv("INK_OWNER_LOGIN", "owner@example.test")
+	t.Setenv("INK_ALLOWED_HOSTS", "localhost:8902")
+	t.Setenv("INK_ALLOWED_ORIGINS", "http://localhost:8902")
+	code, _, errOut := run(t, "serve")
+	if code != 1 || !strings.Contains(errOut, "ink: serve:") {
+		t.Fatalf("exit %d, stderr %q", code, errOut)
+	}
+}
+
+func TestErrReason(t *testing.T) {
+	if got := errReason(sync.ErrInvalid); got != "invalid path" {
+		t.Errorf("errReason(invalid) = %q", got)
+	}
+	if got := errReason(sync.ErrNotFound); got != "not found" {
+		t.Errorf("errReason(not found) = %q", got)
+	}
+	if got := errReason(errors.New("disk on fire")); got != "io" {
+		t.Errorf("errReason(other) = %q", got)
+	}
+}
+
+func TestDoctorDatabaseBadModeAndCorrupt(t *testing.T) {
+	dir := t.TempDir()
+	envFile := doctorEnv(t, dir)
+	seedStore(t, dir)
+	if err := os.Chmod(store.DBPath(dir), 0o644); err != nil {
+		t.Fatalf("chmod db: %v", err)
+	}
+	code, out, _ := run(t, "doctor", "-data", dir, "-env", envFile)
+	if code != 1 || !strings.Contains(out, "fail database") || !strings.Contains(out, "chmod 600") {
+		t.Fatalf("bad db mode: exit %d\n%s", code, out)
+	}
+	// A corrupt database (mode 0600, not SQLite) fails with the recovery sentence.
+	if err := os.Chmod(store.DBPath(dir), 0o600); err != nil {
+		t.Fatalf("chmod db back: %v", err)
+	}
+	if err := os.WriteFile(store.DBPath(dir), []byte("not a database at all, just bytes"), 0o600); err != nil {
+		t.Fatalf("corrupt db: %v", err)
+	}
+	code, out, _ = run(t, "doctor", "-data", dir, "-env", envFile)
+	if code != 1 || !strings.Contains(out, "not readable as a database") || !strings.Contains(out, "reindex") {
+		t.Fatalf("corrupt db: exit %d\n%s", code, out)
+	}
+}
+
+func TestDoctorDefaultEnvPath(t *testing.T) {
+	t.Setenv("INK_ENV_FILE", "/tmp/ink-env-test")
+	if got := defaultEnvPath(); got != "/tmp/ink-env-test" {
+		t.Errorf("defaultEnvPath = %q, want INK_ENV_FILE", got)
+	}
+	t.Setenv("INK_ENV_FILE", "")
+	if got := defaultEnvPath(); got != "./.env" && got != "/run/ink/env" {
+		t.Errorf("defaultEnvPath = %q, want ./.env or /run/ink/env", got)
+	}
+}
+
+func TestSnapshotAndReindexBadDataDir(t *testing.T) {
+	dir := t.TempDir()
+	blocker := filepath.Join(dir, "file")
+	if err := os.WriteFile(blocker, []byte("x"), 0o600); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+	// snapshot: a data dir that is a file fails to open.
+	code, _, errOut := run(t, "snapshot", "-data", blocker)
+	if code != 1 || !strings.Contains(errOut, "ink: snapshot:") {
+		t.Fatalf("snapshot exit %d, stderr %q", code, errOut)
+	}
+	// snapshot with an existing db: the db path is a directory, so Open fails.
+	dbDir := t.TempDir()
+	if err := os.MkdirAll(store.DBPath(dbDir), 0o750); err != nil {
+		t.Fatalf("mkdir db dir: %v", err)
+	}
+	code, _, errOut = run(t, "snapshot", "-data", dbDir)
+	if code != 1 || !strings.Contains(errOut, "ink: snapshot:") {
+		t.Fatalf("snapshot over a directory exit %d, stderr %q", code, errOut)
+	}
+	// reindex on a data dir that is a file.
+	code, _, errOut = run(t, "reindex", "-data", blocker)
+	if code != 1 || !strings.Contains(errOut, "ink: reindex:") {
+		t.Fatalf("reindex exit %d, stderr %q", code, errOut)
+	}
+	// reindex when the vault contains a path the rules refuse: a note path over 512 bytes (built from
+	// three folders, since one filesystem name is capped at 255 bytes).
+	long := strings.Repeat("d", 200) + "/" + strings.Repeat("e", 200) + "/" + strings.Repeat("f", 120) + ".md"
+	if err := os.MkdirAll(filepath.Join(store.VaultDir(dbDir), filepath.Dir(long)), 0o750); err != nil {
+		t.Fatalf("mkdir vault: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(store.VaultDir(dbDir), long), []byte("x"), 0o600); err != nil {
+		t.Fatalf("write long path: %v", err)
+	}
+	code, _, errOut = run(t, "reindex", "-data", dbDir)
+	if code != 1 || !strings.Contains(errOut, "ink: reindex:") {
+		t.Fatalf("reindex with a bad path exit %d, stderr %q", code, errOut)
 	}
 }
