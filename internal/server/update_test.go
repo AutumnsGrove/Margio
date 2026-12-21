@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -241,5 +242,75 @@ func TestUpdateRoutesExistWithoutDataLayer(t *testing.T) {
 	rec := request(t, h, http.MethodGet, "/api/update", "example.test", authed())
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200", rec.Code)
+	}
+}
+
+func TestUpdatePostSadWriteFails(t *testing.T) {
+	dir := t.TempDir()
+	writeMailbox(t, dir, "heartbeat", "2026-12-21T20:34:19Z\n")
+	h := newUpdateServer(t, dir)
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatalf("chmod: %v", err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+	rec := requestBody(t, h, http.MethodPost, "/api/update", []byte(`{"action":"update"}`), writeHeaders(nil))
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("status = %d, want 500 (%s)", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), `"internal"`) {
+		t.Errorf("body = %s", rec.Body.String())
+	}
+	if _, err := os.Stat(filepath.Join(dir, "requested")); !os.IsNotExist(err) {
+		t.Error("a failed write must not leave a requested file")
+	}
+}
+
+func TestWriteMailboxFileSad(t *testing.T) {
+	srv := &Server{updateDir: ""}
+	if err := srv.writeMailboxFile("requested", "latest\n"); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("empty dir: err = %v, want ErrNotExist", err)
+	}
+	srv.updateDir = filepath.Join(t.TempDir(), "gone")
+	if err := srv.writeMailboxFile("requested", "latest\n"); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("missing dir: err = %v, want ErrNotExist", err)
+	}
+	// A directory in the way of the rename fails the write and leaves no temp file behind.
+	dir := t.TempDir()
+	srv.updateDir = dir
+	if err := os.Mkdir(filepath.Join(dir, "requested"), 0o700); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	if err := srv.writeMailboxFile("requested", "latest\n"); err == nil {
+		t.Error("rename onto a directory succeeded, want an error")
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatalf("readdir: %v", err)
+	}
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), ".ink-request-") {
+			t.Errorf("temp file %s left behind after a failed rename", e.Name())
+		}
+	}
+}
+
+func TestUpdateGetSadUnreadableFile(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads a mode-0000 file")
+	}
+	dir := t.TempDir()
+	writeMailbox(t, dir, "heartbeat", "2026-12-21T20:34:19Z\n")
+	writeMailbox(t, dir, "result", `{"status":"ok"}`)
+	if err := os.Chmod(filepath.Join(dir, "result"), 0o000); err != nil {
+		t.Fatalf("chmod: %v", err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(filepath.Join(dir, "result"), 0o600) })
+	h := newUpdateServer(t, dir)
+	rec := request(t, h, http.MethodGet, "/api/update", "example.test", authed())
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", rec.Code)
+	}
+	if st := decodeUpdate(t, rec.Body.Bytes()); st.Result != nil {
+		t.Errorf("an unreadable result must be omitted, got %s", st.Result)
 	}
 }
