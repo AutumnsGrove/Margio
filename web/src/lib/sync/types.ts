@@ -1,0 +1,161 @@
+/**
+ * Wire and replica types for the sync client. These mirror the shapes in docs/BUILD.md §4 and the Go core
+ * in internal/sync; keep the two in step. No DOM, no Svelte (D4).
+ */
+
+export type ResultCode = 'ok' | 'conflict' | 'not_found' | 'invalid' | 'too_large' | 'blocked';
+
+export type OpKind =
+  'note.create' | 'note.update' | 'note.delete' | 'note.move' | 'note.append' | 'blob.put';
+
+/** One outbox entry as it goes on the wire. */
+export interface Op {
+  mutation_id: number;
+  kind: OpKind;
+  path: string;
+  to_path?: string;
+  base_hash?: string;
+  content?: string;
+  create_if_absent?: boolean;
+  hash?: string;
+  size?: number;
+  media_type?: string;
+}
+
+/** The outcome of one op (D57: one per op, in order; a refusal blocks only its own path). */
+export interface OpResult {
+  mutation_id: number;
+  result: ResultCode;
+  seq?: number;
+  head_hash?: string;
+  path?: string;
+  to_path?: string;
+  base_hash?: string;
+  head_deleted?: boolean;
+  reason?: string;
+}
+
+export interface PushRequest {
+  device: { id: string; name: string };
+  ops: Op[];
+}
+
+export interface PushResponse {
+  epoch: string;
+  results: OpResult[];
+}
+
+export type LogKind = 'create' | 'update' | 'delete' | 'move' | 'restore' | 'blob';
+
+/** One row of the append-only sync log. */
+export interface LogEntry {
+  seq: number;
+  ts: number;
+  device: string;
+  path: string;
+  from_path?: string;
+  kind: LogKind;
+  head_hash?: string;
+  deleted?: boolean;
+}
+
+export interface SinceResponse {
+  epoch: string;
+  head_seq: number;
+  ops: LogEntry[];
+  more: boolean;
+}
+
+export interface SnapshotFile {
+  path: string;
+  kind: 'note' | 'attachment';
+  head_hash: string;
+  size: number;
+  updated_at: number;
+  deleted?: boolean;
+}
+
+/** GET /api/sync/snapshot?device= — next_mutation_id is D59, present when the request named a device. */
+export interface SnapshotResponse {
+  epoch: string;
+  head_seq: number;
+  files: SnapshotFile[];
+  next_mutation_id?: number;
+}
+
+/** Raised by a Transport for an HTTP-level refusal: `gap` (409) is the one the client acts on. */
+export class SyncError extends Error {
+  constructor(
+    readonly code: string,
+    message?: string,
+  ) {
+    super(message ?? code);
+    this.name = 'SyncError';
+  }
+}
+
+// --- the replica (S8a: IndexedDB; the spike's tests: an in-memory implementation) ------------------------
+
+/** One note in the local replica. A tombstone keeps `deleted: true` so a restore diff can see it (D58). */
+export interface NoteRecord {
+  path: string;
+  hash: string;
+  content: string;
+  updatedAt: number;
+  deleted: boolean;
+}
+
+export type OutboxStatus = 'pending' | 'conflict' | 'failed';
+
+export interface ConflictDetail {
+  base_hash: string;
+  head_hash: string;
+  head_deleted: boolean;
+  reason?: string;
+}
+
+export interface OutboxEntry {
+  seq: number;
+  op: Op;
+  status: OutboxStatus;
+  conflict?: ConflictDetail;
+}
+
+export interface Meta {
+  deviceId: string;
+  deviceName: string;
+  lastMutationId: number;
+  cursor: number;
+  epoch: string;
+}
+
+/**
+ * The replica operations the sync client needs. Every method runs inside a Replica transaction, so a local
+ * write (the note and its outbox entry, ids and all) is one atomic commit, and nothing is held across
+ * network I/O.
+ */
+export interface ReplicaTx {
+  getMeta(): Promise<Meta | undefined>;
+  putMeta(meta: Meta): Promise<void>;
+  getNote(path: string): Promise<NoteRecord | undefined>;
+  putNote(note: NoteRecord): Promise<void>;
+  allNotes(): Promise<NoteRecord[]>;
+  outbox(): Promise<OutboxEntry[]>;
+  putOutbox(entry: OutboxEntry): Promise<void>;
+  deleteOutbox(seq: number): Promise<void>;
+}
+
+export interface Replica {
+  /** A read-only view. */
+  read<T>(fn: (tx: ReplicaTx) => Promise<T>): Promise<T>;
+  /** One atomic readwrite transaction: commit entirely or not at all. */
+  transaction<T>(fn: (tx: ReplicaTx) => Promise<T>): Promise<T>;
+}
+
+/** The network half: the shapes of the four sync endpoints the client uses. */
+export interface Transport {
+  push(req: PushRequest): Promise<PushResponse>;
+  since(after: number, limit?: number): Promise<SinceResponse>;
+  snapshot(deviceId: string): Promise<SnapshotResponse>;
+  content(hash: string): Promise<string>;
+}

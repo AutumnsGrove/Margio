@@ -1,0 +1,639 @@
+import { createHash } from 'node:crypto';
+import { describe, expect, it } from 'vitest';
+
+import { SyncClient } from './client';
+import { SyncError } from './types';
+import type {
+  LogEntry,
+  Meta,
+  NoteRecord,
+  Op,
+  OpResult,
+  OutboxEntry,
+  PushRequest,
+  PushResponse,
+  Replica,
+  ReplicaTx,
+  SinceResponse,
+  SnapshotResponse,
+  Transport,
+} from './types';
+
+const hashHex = async (text: string): Promise<string> =>
+  createHash('sha256').update(text).digest('hex');
+
+// --- an in-memory replica with the same transaction rule as IndexedDB: all or nothing ----------------
+
+class MemReplica implements Replica {
+  notes = new Map<string, NoteRecord>();
+  entries = new Map<number, OutboxEntry>();
+  meta: Meta | undefined;
+  /** Test hook: throw when this many writes have happened inside one transaction (a crash mid-write). */
+  crashAfterWrite: number | undefined;
+  private writes = 0;
+  private seq = 1;
+
+  private tx(): ReplicaTx {
+    return {
+      getMeta: async () => (this.meta ? structuredClone(this.meta) : undefined),
+      putMeta: async (m) => {
+        this.meta = structuredClone(m);
+      },
+      getNote: async (p) => {
+        const n = this.notes.get(p);
+        return n ? structuredClone(n) : undefined;
+      },
+      putNote: async (n) => {
+        this.bump();
+        this.notes.set(n.path, structuredClone(n));
+      },
+      allNotes: async () => [...this.notes.values()].map((n) => structuredClone(n)),
+      outbox: async () =>
+        [...this.entries.values()].sort((a, b) => a.seq - b.seq).map((e) => structuredClone(e)),
+      putOutbox: async (e) => {
+        this.bump();
+        this.entries.set(e.seq, structuredClone(e));
+        this.seq = Math.max(this.seq, e.seq + 1);
+      },
+      deleteOutbox: async (seq) => {
+        this.entries.delete(seq);
+      },
+    };
+  }
+
+  private bump(): void {
+    this.writes++;
+    if (this.crashAfterWrite !== undefined && this.writes === this.crashAfterWrite) {
+      throw new Error('simulated crash mid-transaction');
+    }
+  }
+
+  async read<T>(fn: (tx: ReplicaTx) => Promise<T>): Promise<T> {
+    return fn(this.tx());
+  }
+
+  async transaction<T>(fn: (tx: ReplicaTx) => Promise<T>): Promise<T> {
+    const saved = {
+      notes: structuredClone(this.notes),
+      entries: structuredClone(this.entries),
+      meta: structuredClone(this.meta),
+      seq: this.seq,
+    };
+    this.writes = 0;
+    try {
+      return await fn(this.tx());
+    } catch (err) {
+      this.notes = saved.notes;
+      this.entries = saved.entries;
+      this.meta = saved.meta;
+      this.seq = saved.seq;
+      throw err;
+    }
+  }
+
+  outbox(): OutboxEntry[] {
+    return [...this.entries.values()].sort((a, b) => a.seq - b.seq);
+  }
+
+  note(path: string): NoteRecord | undefined {
+    return this.notes.get(path);
+  }
+}
+
+// --- a fake server that mirrors the Go core's push/since/snapshot/content contract --------------------
+
+interface FakeFile {
+  hash: string;
+  content: string;
+  deleted: boolean;
+  updatedAt: number;
+}
+
+class FakeServer implements Transport {
+  files = new Map<string, FakeFile>();
+  contents = new Map<string, string>();
+  ledger = new Map<string, OpResult>();
+  counters = new Map<string, number>();
+  log: LogEntry[] = [];
+  versions: { path: string; hash: string; device: string; kind: string }[] = [];
+  ts = 0;
+  loseNextPushResponse = false;
+
+  constructor(readonly epoch = 'epoch-1') {}
+
+  clone(): FakeServer {
+    const c = new FakeServer(this.epoch);
+    c.files = new Map([...this.files].map(([k, v]) => [k, { ...v }]));
+    c.contents = new Map(this.contents);
+    c.ledger = new Map([...this.ledger].map(([k, v]) => [k, { ...v }]));
+    c.counters = new Map(this.counters);
+    c.log = this.log.map((e) => ({ ...e }));
+    c.versions = this.versions.map((v) => ({ ...v }));
+    c.ts = this.ts;
+    return c;
+  }
+
+  private tick(): number {
+    return ++this.ts;
+  }
+
+  async push(req: PushRequest): Promise<PushResponse> {
+    const resp = this.applyPush(req);
+    if (this.loseNextPushResponse) {
+      this.loseNextPushResponse = false;
+      throw new Error('network: the response was lost');
+    }
+    return resp;
+  }
+
+  private applyPush(req: PushRequest): PushResponse {
+    const dev = req.device.id;
+    let expected = (this.counters.get(dev) ?? 0) + 1;
+    // A gap refuses the whole batch: check before applying anything.
+    for (const op of req.ops) {
+      const stored = this.ledger.get(`${dev}:${op.mutation_id}`);
+      if (stored) {
+        if (stored.result !== 'blocked') continue;
+        continue; // a blocked id is re-evaluated in place, counter unchanged
+      }
+      if (op.mutation_id !== expected) {
+        throw new SyncError('gap', `got mutation ${op.mutation_id}, want ${expected}`);
+      }
+      expected = op.mutation_id + 1;
+    }
+
+    expected = (this.counters.get(dev) ?? 0) + 1;
+    const blocked = new Set<string>();
+    const results: OpResult[] = [];
+    for (const op of req.ops) {
+      const key = `${dev}:${op.mutation_id}`;
+      const stored = this.ledger.get(key);
+      if (stored && stored.result !== 'blocked') {
+        results.push(stored);
+        if (stored.result !== 'ok') blocked.add(stored.path ?? op.path);
+        continue;
+      }
+      const replay = stored !== undefined;
+      const res: OpResult = blocked.has(op.path)
+        ? { mutation_id: op.mutation_id, result: 'blocked', path: op.path }
+        : this.applyOp(op, dev);
+      if (res.result !== 'ok' && res.result !== 'blocked') blocked.add(op.path);
+      this.ledger.set(key, res);
+      this.counters.set(dev, Math.max(this.counters.get(dev) ?? 0, op.mutation_id));
+      if (!replay) expected = op.mutation_id + 1;
+      results.push(res);
+    }
+    return { epoch: this.epoch, results };
+  }
+
+  private applyOp(op: Op, dev: string): OpResult {
+    const base = { mutation_id: op.mutation_id, path: op.path, base_hash: op.base_hash };
+    const cur = this.files.get(op.path);
+    switch (op.kind) {
+      case 'note.create': {
+        if (cur && !cur.deleted) {
+          return {
+            ...base,
+            result: 'conflict',
+            reason: 'exists',
+            head_hash: cur.hash,
+            head_deleted: false,
+          };
+        }
+        return this.accept(op, op.content ?? '', 'create', dev);
+      }
+      case 'note.update': {
+        if (!cur || cur.deleted) {
+          return {
+            ...base,
+            result: 'conflict',
+            reason: 'deleted',
+            head_hash: cur?.hash ?? '',
+            head_deleted: true,
+          };
+        }
+        if (!op.base_hash || cur.hash !== op.base_hash) {
+          return {
+            ...base,
+            result: 'conflict',
+            reason: 'stale',
+            head_hash: cur.hash,
+            head_deleted: false,
+          };
+        }
+        return this.accept(op, op.content ?? '', 'update', dev);
+      }
+      case 'note.append': {
+        if (!cur || cur.deleted) {
+          if (!op.create_if_absent) return { ...base, result: 'not_found', reason: 'missing' };
+          return this.accept(op, op.content ?? '', 'create', dev);
+        }
+        return this.accept(op, cur.content + (op.content ?? ''), 'update', dev);
+      }
+      case 'note.delete': {
+        if (!cur || cur.deleted) {
+          return {
+            ...base,
+            result: 'conflict',
+            reason: 'deleted',
+            head_hash: cur?.hash ?? '',
+            head_deleted: true,
+          };
+        }
+        if (!op.base_hash || cur.hash !== op.base_hash) {
+          return {
+            ...base,
+            result: 'conflict',
+            reason: 'stale',
+            head_hash: cur.hash,
+            head_deleted: false,
+          };
+        }
+        const ts = this.tick();
+        cur.deleted = true;
+        cur.updatedAt = ts;
+        this.versions.push({ path: op.path, hash: cur.hash, device: dev, kind: 'delete' });
+        const seq = this.appendLog({
+          ts,
+          device: dev,
+          path: op.path,
+          kind: 'delete',
+          deleted: true,
+        });
+        return { ...base, result: 'ok', seq, head_hash: cur.hash };
+      }
+      case 'note.move': {
+        const to = this.files.get(op.to_path ?? '');
+        if (!cur || cur.deleted) {
+          return { ...base, result: 'conflict', reason: 'deleted', head_deleted: true };
+        }
+        if (cur.hash !== op.base_hash) {
+          return { ...base, result: 'conflict', reason: 'stale', head_hash: cur.hash };
+        }
+        if (to)
+          return {
+            ...base,
+            result: 'conflict',
+            reason: 'exists',
+            head_hash: to.hash,
+            path: op.to_path,
+          };
+        const ts = this.tick();
+        this.files.set(op.to_path ?? '', {
+          hash: cur.hash,
+          content: cur.content,
+          deleted: false,
+          updatedAt: ts,
+        });
+        cur.deleted = true;
+        cur.updatedAt = ts;
+        const seq = this.appendLog({
+          ts,
+          device: dev,
+          path: op.to_path ?? '',
+          from_path: op.path,
+          kind: 'move',
+          head_hash: cur.hash,
+        });
+        return { ...base, result: 'ok', seq, head_hash: cur.hash, to_path: op.to_path };
+      }
+      default:
+        return { ...base, result: 'invalid', reason: 'kind' };
+    }
+  }
+
+  private accept(op: Op, content: string, kind: 'create' | 'update', dev: string): OpResult {
+    const hash = createHash('sha256').update(content).digest('hex');
+    const ts = this.tick();
+    this.contents.set(hash, content);
+    this.files.set(op.path, { hash, content, deleted: false, updatedAt: ts });
+    this.versions.push({ path: op.path, hash, device: dev, kind });
+    const seq = this.appendLog({ ts, device: dev, path: op.path, kind, head_hash: hash });
+    return { mutation_id: op.mutation_id, result: 'ok', seq, head_hash: hash, path: op.path };
+  }
+
+  private appendLog(entry: Omit<LogEntry, 'seq'>): number {
+    const seq = this.log.length === 0 ? 1 : this.log[this.log.length - 1].seq + 1;
+    this.log.push({ ...entry, seq });
+    return seq;
+  }
+
+  async since(after: number, limit = 200): Promise<SinceResponse> {
+    const rest = this.log.filter((e) => e.seq > after);
+    const ops = rest.slice(0, limit);
+    return {
+      epoch: this.epoch,
+      head_seq: this.log.length === 0 ? 0 : this.log[this.log.length - 1].seq,
+      ops,
+      more: rest.length > limit,
+    };
+  }
+
+  async snapshot(deviceId: string): Promise<SnapshotResponse> {
+    const files = [...this.files.entries()]
+      .filter(([, f]) => !f.deleted)
+      .map(([path, f]) => ({
+        path,
+        kind: 'note' as const,
+        head_hash: f.hash,
+        size: f.content.length,
+        updated_at: f.updatedAt,
+        deleted: false,
+      }));
+    return {
+      epoch: this.epoch,
+      head_seq: this.log.length === 0 ? 0 : this.log[this.log.length - 1].seq,
+      files,
+      next_mutation_id: (this.counters.get(deviceId) ?? 0) + 1,
+    };
+  }
+
+  async content(hash: string): Promise<string> {
+    const body = this.contents.get(hash);
+    if (body === undefined) throw new SyncError('not_found', hash);
+    return body;
+  }
+
+  live(): Record<string, string> {
+    const out: Record<string, string> = {};
+    for (const [path, f] of this.files) if (!f.deleted) out[path] = f.content;
+    return out;
+  }
+}
+
+function makeClient(id: string, server: Transport, replica = new MemReplica()) {
+  const client = new SyncClient(replica, server, hashHex);
+  const ready = client.init(id, `Device ${id}`);
+  return { client, replica, ready };
+}
+
+// --- the scenarios -------------------------------------------------------------------------------------
+
+describe('the sync client', () => {
+  it('writes the note and its outbox entry in one transaction (scenario 3, client half)', async () => {
+    const server = new FakeServer();
+    const { client, replica, ready } = makeClient('dev-a', server);
+    await ready;
+
+    replica.crashAfterWrite = 2; // the outbox write fails after the note was written
+    await expect(client.create('ideas.md', 'hello\n')).rejects.toThrow('simulated crash');
+    expect(replica.note('ideas.md')).toBeUndefined();
+    expect(replica.outbox()).toHaveLength(0);
+    expect(replica.meta?.lastMutationId).toBe(0);
+
+    replica.crashAfterWrite = undefined;
+    await client.create('ideas.md', 'hello\n');
+    expect(replica.note('ideas.md')?.content).toBe('hello\n');
+    expect(replica.outbox()).toHaveLength(1);
+    expect(replica.outbox()[0].op.mutation_id).toBe(1);
+  });
+
+  it('scenario 1: two devices edit offline, the conflict carries base and head, keep mine keeps both', async () => {
+    const server = new FakeServer();
+    const a = makeClient('dev-a', server);
+    const b = makeClient('dev-b', server);
+    await a.ready;
+    await b.ready;
+
+    await a.client.create('ideas.md', 'the first line\n');
+    await a.client.sync();
+    await b.client.sync();
+    expect(b.replica.note('ideas.md')?.content).toBe('the first line\n');
+
+    // Both edit offline from the same base; A reconnects first.
+    await a.client.update('ideas.md', "A's edit\n");
+    await b.client.update('ideas.md', "B's edit\n");
+    await a.client.sync();
+    const reportB = await b.client.sync();
+    expect(reportB.conflicts).toBe(1);
+
+    const conflict = b.replica.outbox()[0];
+    expect(conflict.status).toBe('conflict');
+    expect(conflict.conflict).toMatchObject({ head_deleted: false, reason: 'stale' });
+    expect(conflict.conflict?.base_hash).toBe(await hashHex('the first line\n'));
+    expect(conflict.conflict?.head_hash).toBe(await hashHex("A's edit\n"));
+    // The conflicted op is the only thing in the outbox, and its words are intact.
+    expect(conflict.op.content).toBe("B's edit\n");
+
+    // Keep mine: a NEW outbox entry at the tail with a new mutation id, based on the current head.
+    await b.client.resolve(conflict.seq, { choice: 'mine', content: "B's edit\n" });
+    const tail = b.replica.outbox()[0];
+    expect(tail.op.mutation_id).toBeGreaterThan(conflict.op.mutation_id);
+    expect(tail.op.base_hash).toBe(conflict.conflict?.head_hash);
+    await b.client.sync();
+    expect(b.replica.outbox()).toHaveLength(0);
+
+    // The server kept both versions: create, A's edit, B's edit.
+    expect(server.versions.filter((v) => v.path === 'ideas.md').map((v) => v.kind)).toEqual([
+      'create',
+      'update',
+      'update',
+    ]);
+    expect(server.contents.get(await hashHex("A's edit\n"))).toBe("A's edit\n");
+    expect(server.live()['ideas.md']).toBe("B's edit\n");
+    await a.client.sync();
+    expect(a.replica.note('ideas.md')?.content).toBe("B's edit\n");
+  });
+
+  it('scenario 2: a lost response is retried under the same id and applies exactly once', async () => {
+    const server = new FakeServer();
+    const a = makeClient('dev-a', server);
+    await a.ready;
+    await a.client.sync();
+
+    await a.client.create('ideas.md', 'one\n');
+    server.loseNextPushResponse = true;
+    await expect(a.client.sync()).rejects.toThrow('response was lost');
+    // The op is still pending with the same mutation id.
+    expect(a.replica.outbox()).toHaveLength(1);
+    expect(a.replica.outbox()[0].op.mutation_id).toBe(1);
+
+    await a.client.sync();
+    expect(a.replica.outbox()).toHaveLength(0);
+    expect(server.versions).toHaveLength(1);
+    expect(server.log).toHaveLength(1);
+  });
+
+  it('scenario 4: a delete vs an edit is a deleted conflict, never a silent resurrection', async () => {
+    const server = new FakeServer();
+    const a = makeClient('dev-a', server);
+    const b = makeClient('dev-b', server);
+    await a.ready;
+    await b.ready;
+
+    await a.client.create('note.md', 'original\n');
+    await a.client.sync();
+    await b.client.sync();
+
+    await a.client.remove('note.md');
+    await a.client.sync();
+    expect(server.live()['note.md']).toBeUndefined();
+
+    await b.client.update('note.md', "b's unsaved words\n");
+    const report = await b.client.sync();
+    expect(report.conflicts).toBe(1);
+    const conflict = b.replica.outbox()[0];
+    expect(conflict.conflict?.head_deleted).toBe(true);
+    // Nothing came back to life on the server, and B's words are still in the outbox.
+    expect(server.live()['note.md']).toBeUndefined();
+    expect(conflict.op.content).toBe("b's unsaved words\n");
+
+    // Keep as a new note: a create on the tombstoned path, and B's words survive.
+    await b.client.resolve(conflict.seq, { choice: 'new-note', content: "b's unsaved words\n" });
+    await b.client.sync();
+    expect(server.live()['note.md']).toBe("b's unsaved words\n");
+    await a.client.sync();
+    expect(a.replica.note('note.md')?.content).toBe("b's unsaved words\n");
+  });
+
+  it('G5: two devices capture into the same daily note offline and both succeed', async () => {
+    const server = new FakeServer();
+    const a = makeClient('dev-a', server);
+    const b = makeClient('dev-b', server);
+    await a.ready;
+    await b.ready;
+    const path = 'Journal/2026/2026-12-20.md';
+
+    await a.client.append(path, '- 08:01 coffee\n', true);
+    await b.client.append(path, '- 09:14 a thought\n', true);
+    a.client.sync();
+    // B's push must wait for A's to be on the server for this deterministic assertion.
+    await a.client.sync();
+    const report = await b.client.sync();
+    expect(report.conflicts).toBe(0);
+
+    // Both appends are in the note, and nothing conflicted: the two orders are both correct.
+    const body = server.live()[path];
+    expect(body).toContain('- 08:01 coffee\n');
+    expect(body).toContain('- 09:14 a thought\n');
+    expect(server.versions.filter((v) => v.path === path)).toHaveLength(2);
+  });
+
+  it('G11: a conflict on one note does not stop another note from syncing', async () => {
+    const server = new FakeServer();
+    const a = makeClient('dev-a', server);
+    const b = makeClient('dev-b', server);
+    await a.ready;
+    await b.ready;
+
+    await a.client.create('one.md', 'v1\n');
+    await a.client.create('two.md', 't1\n');
+    await a.client.sync();
+    await b.client.sync();
+
+    // A changes one.md; B edits both notes offline.
+    await a.client.update('one.md', 'v2 from a\n');
+    await a.client.sync();
+    await b.client.update('two.md', 't2 from b\n');
+    await b.client.update('one.md', 'v2 from b\n');
+    // Also queue a second op on the blocked path behind the conflict.
+    await b.client.append('one.md', 'more from b\n');
+
+    const report = await b.client.sync();
+    expect(report.conflicts).toBe(1);
+    const outbox = b.replica.outbox();
+    const conflicted = outbox.find((e) => e.status === 'conflict');
+    expect(conflicted?.op.path).toBe('one.md');
+    // The other path went through; the ops behind the conflict wait as pending.
+    expect(server.live()['two.md']).toBe('t2 from b\n');
+    const waiting = outbox.filter((e) => e.status === 'pending');
+    expect(waiting.map((e) => e.op.kind)).toContain('note.append');
+    expect(waiting.every((e) => e.op.path === 'one.md')).toBe(true);
+  });
+
+  it('G12: a restored server makes the device diff and re-push instead of wiping', async () => {
+    const server = new FakeServer();
+    const a = makeClient('dev-a', server);
+    const b = makeClient('dev-b', server);
+    await a.ready;
+    await b.ready;
+
+    await a.client.create('a.md', 'v1\n');
+    await a.client.create('b.md', 'b1\n');
+    await a.client.sync();
+    await b.client.sync();
+    const backup = server.clone(); // the backup, taken before the next two edits
+
+    await a.client.update('a.md', 'v2\n');
+    await a.client.create('c.md', 'c1\n');
+    await a.client.remove('b.md');
+    await a.client.sync();
+    expect(server.live()).toEqual({ 'a.md': 'v2\n', 'c.md': 'c1\n' });
+
+    // Restore: the same database (same epoch) from before those edits, so the head_seq is lower than
+    // a's cursor. Point a's client at it.
+    const restored = backup.clone();
+    const a2 = makeClient('dev-a', restored, a.replica);
+    await a2.ready;
+    const report = await a2.client.sync();
+    expect(report.resynced).toBe(true);
+
+    // The re-push put a's newer state back, and nothing was wiped on the device.
+    expect(restored.live()).toEqual({ 'a.md': 'v2\n', 'c.md': 'c1\n' });
+    expect(a.replica.note('a.md')?.content).toBe('v2\n');
+    expect(a.replica.note('c.md')?.content).toBe('c1\n');
+    expect(a.replica.note('b.md')?.deleted).toBe(true);
+
+    // b, whose cursor was at the restored head, pulls a's re-pushed ops and converges.
+    const b2 = makeClient('dev-b', restored, b.replica);
+    await b2.client.sync();
+    expect(b.replica.note('a.md')?.content).toBe('v2\n');
+    expect(b.replica.note('c.md')?.content).toBe('c1\n');
+    expect(b.replica.note('b.md')?.deleted).toBe(true);
+  });
+
+  it('a fresh device bootstraps by pulling from cursor 0', async () => {
+    const server = new FakeServer();
+    const a = makeClient('dev-a', server);
+    await a.ready;
+    await a.client.create('one.md', '1\n');
+    await a.client.create('two.md', '2\n');
+    await a.client.update('one.md', '1b\n');
+    await a.client.sync();
+
+    const fresh = makeClient('dev-c', server);
+    await fresh.ready;
+    const report = await fresh.client.sync();
+    expect(report.pulled).toBe(3);
+    expect(fresh.replica.note('one.md')?.content).toBe('1b\n');
+    expect(fresh.replica.note('two.md')?.content).toBe('2\n');
+    expect(fresh.replica.meta?.epoch).toBe('epoch-1');
+    expect(fresh.replica.meta?.cursor).toBe(3);
+  });
+
+  it('resolves a conflict by taking theirs, and by merging', async () => {
+    const server = new FakeServer();
+    const a = makeClient('dev-a', server);
+    const b = makeClient('dev-b', server);
+    await a.ready;
+    await b.ready;
+    await a.client.create('ideas.md', 'one\ntwo\nthree\n');
+    await a.client.sync();
+    await b.client.sync();
+
+    await a.client.update('ideas.md', 'ONE\ntwo\nthree\n');
+    await b.client.update('ideas.md', 'one\ntwo\nTHREE\n');
+    await a.client.sync();
+    await b.client.sync();
+    const conflict = b.replica.outbox()[0];
+    expect(conflict.conflict?.head_hash).toBe(await hashHex('ONE\ntwo\nthree\n'));
+
+    // Merge: the local replica keeps the merged text and pushes it on the current head.
+    await b.client.resolve(conflict.seq, { choice: 'merge', content: 'ONE\ntwo\nTHREE\n' });
+    await b.client.sync();
+    expect(server.live()['ideas.md']).toBe('ONE\ntwo\nTHREE\n');
+
+    // Now a pulls the merged note, edits it, and b edits from the old base so it conflicts; b takes theirs.
+    await a.client.sync();
+    await a.client.update('ideas.md', 'ONE\ntwo\nTHREE\nmine\n');
+    await a.client.sync();
+    await b.client.update('ideas.md', 'ONE\ntwo\nTHREE\nb\n');
+    await b.client.sync();
+    const conflictB = b.replica.outbox().find((e) => e.status === 'conflict');
+    expect(conflictB).toBeDefined();
+    await b.client.resolve(conflictB!.seq, { choice: 'theirs' });
+    await b.client.sync();
+    expect(b.replica.note('ideas.md')?.content).toBe('ONE\ntwo\nTHREE\nmine\n');
+    expect(b.replica.outbox()).toHaveLength(0);
+  });
+});
