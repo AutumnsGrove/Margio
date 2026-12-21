@@ -24,7 +24,7 @@ test('desktop walker: every visible control from the editor leads to a screen', 
   expect(count).toBeGreaterThanOrEqual(8);
   for (let i = 0; i < count; i++) {
     const button = nav.nth(i);
-    const label = (await button.getAttribute('aria-label')) ?? 'New note';
+    const label = (await button.getAttribute('aria-label')) ?? 'Capture';
     await button.click();
     if (label === 'Notes') {
       await expect(page.getByRole('complementary', { name: 'Note list' })).toBeVisible();
@@ -38,10 +38,13 @@ test('desktop walker: every visible control from the editor leads to a screen', 
       await expect(page.getByRole('heading', { name: 'Updates' })).toBeVisible();
       await page.locator('main').getByRole('button', { name: 'Settings' }).click();
       await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible();
-    } else if (label === 'New note') {
-      await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+    } else if (label === 'Capture') {
+      await expect(page.getByRole('dialog', { name: 'Quick capture' })).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(page.getByRole('dialog', { name: 'Quick capture' })).toBeHidden();
     } else {
-      expect(await hasHeading(page)).toBe(true);
+      // Today loads its day asynchronously; wait for the heading rather than race it.
+      await expect.poll(async () => hasHeading(page), { timeout: 5000 }).toBe(true);
     }
     // Back to the note before the next control.
     await page
@@ -67,21 +70,25 @@ test('phone walker: the tab bar and More reach every screen', async ({ page }) =
   await openApp(page);
   await openNote(page, 'Slow software');
 
-  // The rail is hidden; the tab bar carries Notes, New note, Today and More.
+  // The rail is hidden; the tab bar carries Notes, Search, the capture button, Today and More.
   await expect(page.locator('.rail')).toBeHidden();
   const tabs = page.locator('nav.tabbar button:visible');
   // Notes, Search, the plus button, Today and More (D31).
   expect(await tabs.count()).toBe(5);
-  for (const label of ['Notes', 'Search', 'Today', 'More', 'New note']) {
+  for (const label of ['Notes', 'Search', 'Today', 'More', 'Capture']) {
     await expect(page.locator(`nav.tabbar button[aria-label="${label}"]`)).toBeVisible();
   }
+  await page.locator('nav.tabbar button[aria-label="Capture"]').click();
+  await expect(page.getByRole('dialog', { name: 'Quick capture' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog', { name: 'Quick capture' })).toBeHidden();
 
   await page.locator('nav.tabbar button[aria-label="Notes"]').click();
   await expect(page.getByRole('complementary', { name: 'Note list' })).toBeVisible();
   await page.getByRole('button', { name: 'Close' }).click();
 
   await page.locator('nav.tabbar').getByRole('button', { name: 'Today' }).click();
-  await expect(page.getByRole('heading', { level: 1, name: 'Today' })).toBeVisible();
+  await expect(page.locator('section.daily h1')).toBeVisible();
 
   await page.locator('nav.tabbar').getByRole('button', { name: 'More' }).click();
   await expect(page.getByRole('heading', { name: 'More' })).toBeVisible();
