@@ -21,26 +21,28 @@ type Watcher struct {
 	onChange func(relPath string)
 }
 
-// NewWatcher builds a watcher over dir. onChange is called from the watcher goroutine; it must not block
-// for long (the store's reconcile is one serialized transaction).
+// NewWatcher builds a watcher over dir and installs the watches for every folder that already exists, so
+// a change made the moment NewWatcher returns is never missed. onChange is called from the watcher
+// goroutine; it must not block for long (the store's reconcile is one serialized transaction).
 func NewWatcher(dir string, onChange func(relPath string)) (*Watcher, error) {
 	fsw, err := fsnotify.NewWatcher()
 	if err != nil {
 		return nil, err
 	}
-	return &Watcher{dir: dir, fsw: fsw, onChange: onChange}, nil
+	w := &Watcher{dir: dir, fsw: fsw, onChange: onChange}
+	if watchErr := w.watchTree(dir, false); watchErr != nil {
+		_ = fsw.Close()
+		return nil, watchErr
+	}
+	return w, nil
 }
 
 // Close releases the underlying fsnotify watcher.
 func (w *Watcher) Close() error { return w.fsw.Close() }
 
-// Run adds a watch for every existing folder under the vault and reports changes until ctx is cancelled.
-// New folders are watched as they appear, and any markdown already inside them is reported so a file
-// dropped into a folder created in the same breath is not missed.
+// Run reports changes until ctx is cancelled. New folders are watched as they appear, and any markdown
+// already inside them is reported so a file dropped into a folder created in the same breath is not missed.
 func (w *Watcher) Run(ctx context.Context) error {
-	if err := w.watchTree(w.dir, false); err != nil {
-		return err
-	}
 	for {
 		select {
 		case <-ctx.Done():

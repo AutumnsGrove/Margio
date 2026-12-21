@@ -41,12 +41,7 @@ func TestDroppedFileIsIndexedAndVersionedFS(t *testing.T) {
 		t.Fatalf("%s was not indexed within %s", path, within)
 	}
 
-	// Warm up: the watcher adds its watches in Run, so the first write may race the subscription.
-	if err := vault.AtomicWrite(s.VaultDir(), "warmup.md", []byte("warm\n")); err != nil {
-		t.Fatalf("warmup write: %v", err)
-	}
-	waitIndexed("warmup.md", "warm\n", 3*time.Second)
-
+	// NewWatcher installs the watches before returning, so this write is never raced by the subscription.
 	// The acceptance case: a dropped file is indexed and versioned fs within one second.
 	start := time.Now()
 	if err := vault.AtomicWrite(s.VaultDir(), "Journal/2026/2026-12-21.md", []byte("# Today\n\nDropped in. #journal\n")); err != nil {
