@@ -471,3 +471,17 @@ Asked with previews before any S6a code, the gate questions the mockups left ope
 - **Potato:** leave the box where it is for now (no deploy of the merged scroll fix or note menu yet).
 
 → D74.
+
+## Round 12 — 2026-12-21 — S6a plan review and taste calls
+
+Asked with previews after the S6a plan review, before any S6a code:
+
+- **Today screen:** the drawn dashboard with a live body: day pager, Captured today card, month calendar,
+  and the Body card is the live-preview editor for the daily note (the file is created on the first
+  keystroke).
+- **Desktop shortcut:** `n` opens the capture sheet when focus is not in a field.
+- **Slip box actions:** open, Move to folder, Let it go (to `Archive/`), and Send to slip box in the note
+  menu; suggestions, Later and Literature wait for S5/S11.
+- **Go:** start building S6a.
+
+→ D75.

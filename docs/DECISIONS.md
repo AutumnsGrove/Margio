@@ -1140,3 +1140,46 @@ Settled 2026-12-21 from Q&A round 11, before any S6a code.
   overdue count, no streak (D29).
 - **The box stays on `r110.adcc2a7` for now.** The merged scroll fix and note menu are not deployed yet;
   refreshing the potato and updating the homelab docs wait for her ok.
+
+## D75 — The S6a design calls: daily notes, capture and the slip box (settled)
+
+Settled 2026-12-21 from Q&A round 12 and the plan review, before any S6a code.
+
+- **The Today screen is the daily mockup, with a live body.** Day pager, date heading and note path, a
+  Captured today card parsed from the note's `- HH:MM` lines with Add to today, a month calendar whose
+  dots mark days with a journal note, and a Body card that is the live-preview editor for the daily note.
+  Visiting a day never creates a note; the first edit or capture does.
+- **Desktop shortcut `n`** opens the capture sheet when focus is not in a field; `Cmd/Ctrl+Enter` sends
+  from the sheet and Escape closes it. The phone's `+` opens the sheet directly; cold start straight to
+  the sheet stays S8b (D37).
+- **Slip box actions in S6a:** open, Move to folder, Let it go (to `Archive/`, D29), and Send to slip box
+  in the note's menu. Suggestion chips, Later and Literature wait for S5/S11.
+- **The slip box is the `fleeting` tag.** A fleeting capture lands in `Inbox/<title>.md` with `fleeting`
+  in frontmatter `tags`. Move to folder strips the tag and moves the note into the chosen folder; Send
+  to slip box adds the tag and moves it to `Inbox/`; Let it go strips the tag and moves it to `Archive/`.
+  A destination that already holds that title refuses with a toast; capture-created names get ` 2`, ` 3`.
+- **The daily settings file is `_ink/settings.md`** (D47 supersedes the `_margio/` spelling in D42). Its
+  frontmatter carries `timezone` (IANA name, default `America/New_York`) and `day_start` (`0`, `3` or `4`,
+  default `0`); missing, malformed or out-of-range values fall back to the defaults, never an error. It
+  syncs like any note and is written through normal sync ops (no second write path). `_ink/` notes are
+  hidden from `GET /api/notes` so app config never shows as a note in the list or folder picker; direct
+  reads, versions and sync still include them.
+- **The server computes today** (D42) through a new identity-guarded `GET /api/today`:
+  `{date, path, time, zone, day_start}` computed from the settings file and the server clock (injected in
+  tests), with `time/tzdata` embedded so the distroless image has the zone database. Before the day-start
+  hour the logical day is the previous date and the path is the previous day's note; the capture line
+  still carries the wall-clock `HH:MM`. Offline, the client computes the same rule from the cached
+  settings and the device clock.
+- **Capture line rules.** Today capture appends `- HH:MM <text>\n`; continuation lines are indented two
+  spaces. Also-log appends `- HH:MM Captured [[Title]]\n`. A leading `\n` is added only when the known
+  head is non-empty and does not end with one. When the day note does not exist the append uses
+  `create_if_absent`, and the new note is the line alone (blank daily note, D35). The also-log toggle
+  resets off on every open; the destination is remembered per device in `localStorage`; the folder
+  picker starts at Inbox each open.
+- **Capture titles.** The title field is optional; blank derives it from the first line (markdown markers
+  stripped, first six words, "Untitled" when empty). Only the typed title parses `/` as a folder path;
+  derived titles turn `/` into `-`. A captured note's body is the text with a trailing newline.
+- **Offline capture lands on sync.** S6a adds the minimal `online` listener that calls `syncNow`; the rest
+  of the sync triggers (visibilitychange, 30 s poll, Web Locks) stay S8a.
+- **Every new-note entry point opens the sheet:** the rail `+`, the phone tab bar `+`, and the note list's
+  New note (`+` stays always in the middle, D74). The mockup's Capture settings page and templates wait.
