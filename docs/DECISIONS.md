@@ -762,3 +762,24 @@ words it holds.
 
 Reason: G12. The naive answer to a server that came back shorter is a destructive resync, and the first real
 use of it would be the S10 restore drill — the one day the devices hold the only copy of the newest words.
+
+## D59 — A restored server names the device's next mutation id (settled in the X1 spike)
+
+Settled 2026-12-20 while building X1. D58's restore diff has one collision the decision did not name: the
+mutation ledger is inside `ink.db`, so restoring an older backup rolls a device's `last_mutation_id` back with
+everything else. The device's pending and re-pushed ops carry ids from its own, newer counter; pushed at the
+restored server they are a gap (`409`), and the device cannot learn the server's counter from an error.
+
+- `GET /api/sync/snapshot` takes an optional `device=<id>` and then answers `next_mutation_id` — the id the
+  server expects that device's next new op to carry.
+- A client that has detected an instance mismatch (D58) renumbers its pending outbox from that value, in
+  outbox order, before re-pushing. Fresh ids from the server's counter upward are contiguous, collide with
+  nothing in the restored ledger, and keep the per-path order.
+- The stolen-from-the-future case is safe by construction: a pending entry whose id is at or below the
+  server's counter was never acknowledged, so the restored ledger holds either a terminal non-ok result the
+  client already knows about or a `blocked` result that is re-evaluated.
+- Nothing else changes: `409 gap` stays a whole-batch refusal, and an ordinary push still requires
+  contiguity.
+
+This is the rule the spike found to be missing, not a change to D58's behaviour: restore diffs and re-pushes,
+never wipes.
