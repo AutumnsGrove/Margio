@@ -182,12 +182,13 @@ func (t *txn) RecordMutation(ctx context.Context, device string, res sync.Result
 		device, res.MutationID, string(raw), ts); err != nil {
 		return err
 	}
-	if res.Terminal() {
-		if _, err := t.tx.ExecContext(ctx,
-			`UPDATE devices SET last_mutation_id = MAX(last_mutation_id, ?) WHERE id = ?`,
-			res.MutationID, device); err != nil {
-			return err
-		}
+	// Every recorded result advances the counter, blocked included: D57 records a blocked id precisely so
+	// the device's ids stay contiguous, and a batch ending in a blocked op must not leave the counter
+	// behind (the next push would be refused as a gap).
+	if _, err := t.tx.ExecContext(ctx,
+		`UPDATE devices SET last_mutation_id = MAX(last_mutation_id, ?) WHERE id = ?`,
+		res.MutationID, device); err != nil {
+		return err
 	}
 	return nil
 }
@@ -281,29 +282,33 @@ func (t *txn) afterFileWrite(ctx context.Context, f sync.File) error {
 }
 
 func (t *txn) AddVersion(ctx context.Context, v sync.Version) error {
+	coalesce := 0
 	if v.Coalesce {
+		coalesce = 1
 		var (
 			id           int64
 			device, kind string
 			ts           int64
+			prevCoalesce int
 		)
 		err := t.tx.QueryRowContext(ctx,
-			`SELECT id, device, kind, ts FROM versions WHERE file_id = ? ORDER BY id DESC LIMIT 1`,
-			v.FileID).Scan(&id, &device, &kind, &ts)
+			`SELECT id, device, kind, ts, coalesce FROM versions WHERE file_id = ? ORDER BY id DESC LIMIT 1`,
+			v.FileID).Scan(&id, &device, &kind, &ts, &prevCoalesce)
 		switch {
 		case errors.Is(err, sql.ErrNoRows):
 		case err != nil:
 			return fmt.Errorf("store: version head: %w", err)
-		case device == v.Device && kind == sync.LogUpdate && v.TS >= ts && v.TS-ts < coalesceWindowMS:
-			// D61: replace the window's last row in place; the window's first version stays.
+		case prevCoalesce == 1 && device == v.Device && kind == sync.LogUpdate && v.TS >= ts && v.TS-ts < coalesceWindowMS:
+			// D61: replace the window's last row in place; the window's first version stays. Only a row
+			// that is itself a coalescable update may be replaced — an append or a create closes the window.
 			_, err = t.tx.ExecContext(ctx, `UPDATE versions SET hash = ?, size = ?, ts = ? WHERE id = ?`,
 				v.Hash, v.Size, v.TS, id)
 			return err
 		}
 	}
 	if _, err := t.tx.ExecContext(ctx, `
-		INSERT INTO versions(file_id, hash, size, ts, device, parent_hash, kind) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		v.FileID, v.Hash, v.Size, v.TS, v.Device, nullable(v.ParentHash), v.Kind); err != nil {
+		INSERT INTO versions(file_id, hash, size, ts, device, parent_hash, kind, coalesce) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		v.FileID, v.Hash, v.Size, v.TS, v.Device, nullable(v.ParentHash), v.Kind, coalesce); err != nil {
 		return fmt.Errorf("store: add version: %w", err)
 	}
 	return nil

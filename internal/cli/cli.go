@@ -132,6 +132,8 @@ func runServe(ctx context.Context, args []string, stderr io.Writer) int {
 // errReason is the log-safe class of an error: a short token, never a path, a note or SQL.
 func errReason(err error) string {
 	switch {
+	case errors.Is(err, store.ErrCollision):
+		return "collision"
 	case errors.Is(err, sync.ErrInvalid):
 		return "invalid path"
 	case errors.Is(err, sync.ErrNotFound):

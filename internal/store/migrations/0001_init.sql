@@ -39,7 +39,8 @@ CREATE TABLE versions (
   ts          INTEGER NOT NULL,
   device      TEXT NOT NULL,                 -- device id, 'fs', 'import', 'reindex', 'ingest:<service>'
   parent_hash TEXT,                          -- base_hash the mutation declared; NULL for creation; the head an append was applied to (D56)
-  kind        TEXT NOT NULL CHECK (kind IN ('create','update','delete','move','restore'))
+  kind        TEXT NOT NULL CHECK (kind IN ('create','update','delete','move','restore')),
+  coalesce    INTEGER NOT NULL DEFAULT 0 CHECK (coalesce IN (0,1)) -- 1: a plain update a later one may replace in place (D61)
 );
 CREATE INDEX versions_by_file ON versions(file_id, id);
 

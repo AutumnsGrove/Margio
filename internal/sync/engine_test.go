@@ -1042,3 +1042,49 @@ func TestContextCancelled(t *testing.T) {
 		t.Errorf("snapshot on a cancelled context = %v", err)
 	}
 }
+
+// D61: an append keeps its own version and closes the coalescing window, so a same-device update inside
+// five minutes must not replace the append's row. MemStore mirrors the SQLite store's rule.
+func TestCoalescingAppendClosesWindow(t *testing.T) {
+	f := newFixture(t, "epoch-1")
+	dev := f.device("dev1", "dev1")
+
+	head := dev.create("journal.md", "0\n")
+	upd := dev.update("journal.md", head, "1\n")
+	if upd.Result != ResultOK {
+		t.Fatalf("update: %+v", upd)
+	}
+	app := dev.appendTo("journal.md", "- capture\n", false)
+	if app.Result != ResultOK {
+		t.Fatalf("append: %+v", app)
+	}
+	upd2 := dev.update("journal.md", app.HeadHash, "2\n")
+	if upd2.Result != ResultOK {
+		t.Fatalf("update after append: %+v", upd2)
+	}
+	versions, logLen := f.counts()
+	if logLen != 4 {
+		t.Fatalf("log rows = %d, want 4", logLen)
+	}
+	if versions != 4 {
+		t.Fatalf("versions = %d, want 4: create, update window, append, new update window", versions)
+	}
+	// The append's version still holds the appended content (it was not replaced).
+	appended := false
+	for _, v := range f.versions("journal.md") {
+		if v.Hash == Hash("1\n- capture\n") {
+			appended = true
+		}
+	}
+	if !appended {
+		t.Fatal("the append's version is gone")
+	}
+	// A further update inside the new window coalesces into it.
+	upd3 := dev.update("journal.md", upd2.HeadHash, "3\n")
+	if upd3.Result != ResultOK {
+		t.Fatalf("second update in window: %+v", upd3)
+	}
+	if versions, _ = f.counts(); versions != 4 {
+		t.Fatalf("versions after another update in the window = %d, want 4", versions)
+	}
+}

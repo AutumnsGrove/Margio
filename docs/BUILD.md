@@ -123,7 +123,8 @@ CREATE TABLE versions (
   ts          INTEGER NOT NULL,
   device      TEXT NOT NULL,                 -- device id, 'fs', 'import', 'reindex', 'ingest:<service>'
   parent_hash TEXT,                          -- base_hash the mutation declared; NULL for creation; the head an append was applied to (D56)
-  kind        TEXT NOT NULL CHECK (kind IN ('create','update','delete','move','restore'))
+  kind        TEXT NOT NULL CHECK (kind IN ('create','update','delete','move','restore')),
+  coalesce    INTEGER NOT NULL DEFAULT 0 CHECK (coalesce IN (0,1)) -- 1: a plain update a later one may replace (D61)
 );
 CREATE INDEX versions_by_file ON versions(file_id, id);
 
@@ -203,8 +204,8 @@ Rules that ride with the schema:
 - **Delete then re-create**: a tombstoned path may be re-created with `note.create` (`base_hash` absent).
   `update`/`move` against a tombstoned file is refused with a deleted conflict — never a silent resurrection.
 - **History retention**: consecutive `note.update` ops by one device on one path inside 5 minutes coalesce
-  into one `versions` row — the window's first version stays and its last row is replaced in place (D61,
-  G14). `sync_log` still keeps one row per accepted op and `note_contents` every content its log row needs,
+  into one `versions` row — the window's first version stays and its last row (a `coalesce = 1` row) is
+  replaced in place; an append, a create, a delete or a move closes the window (D61, D64, G14). `sync_log` still keeps one row per accepted op and `note_contents` every content its log row needs,
   so the cursor and pull are unchanged. v1 keeps every other version and every `sync_log` row. `ink prune`
   (later slice) is the only thing that removes them, and when it does, `/api/sync/since` answers `410
   resync_required` below the retained floor.

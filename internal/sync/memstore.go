@@ -245,7 +245,8 @@ func (t *memTx) SaveFile(_ context.Context, f File) error {
 }
 
 // AddVersion mirrors the store's D61 rule: a coalescable update by the same device inside five minutes of
-// the path's previous update replaces that row's hash/size/ts in place.
+// the path's previous coalescable update replaces that row's hash/size/ts in place. Any other row — an
+// append, a create, a delete — closes the window and is never replaced.
 func (t *memTx) AddVersion(_ context.Context, v Version) error {
 	if v.Coalesce {
 		for i := len(t.data.versions) - 1; i >= 0; i-- {
@@ -253,14 +254,13 @@ func (t *memTx) AddVersion(_ context.Context, v Version) error {
 			if last.FileID != v.FileID {
 				continue
 			}
-			if last.Device == v.Device && last.Kind == LogUpdate && v.TS >= last.TS && v.TS-last.TS < 5*60*1000 {
+			if last.Coalesce && last.Device == v.Device && last.Kind == LogUpdate && v.TS >= last.TS && v.TS-last.TS < 5*60*1000 {
 				last.Hash, last.Size, last.TS = v.Hash, v.Size, v.TS
 				return nil
 			}
 			break
 		}
 	}
-	v.Coalesce = false
 	t.data.versions = append(t.data.versions, v)
 	return nil
 }

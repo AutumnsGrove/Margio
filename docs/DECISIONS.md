@@ -905,3 +905,25 @@ slice without touching the schema.
   library, pinned by the store's FTS5 test), so no `sqlite_fts5` build tag is needed in the Makefile or CI.
   The guard's STACK-row check covers direct `require`s; transitive `// indirect` modules ride with the
   direct row (`modernc.org/sqlite` pulls nine).
+
+## D64 — Four data-safety fixes from the S3 review
+
+Settled 2026-12-21 from the pi-review pass on S3 (PR #16), each with a regression test.
+
+- **Every recorded mutation advances the device counter, `blocked` included.** D57 records a blocked id so the
+  device's ids stay contiguous, but the SQLite store only advanced `devices.last_mutation_id` for terminal
+  results; a batch ending in a blocked op left the counter behind and the next push was refused `409 gap`.
+  The in-memory store advanced unconditionally, which hid it from the G11 test.
+- **An append closes the D61 coalescing window.** Append versions are stored with kind `update` (there is no
+  separate append kind), so the store could not tell a coalescable update from an append and a same-device
+  update inside five minutes replaced the append's row. `versions` gains `coalesce INTEGER NOT NULL DEFAULT
+  0`: only a row with `coalesce = 1` (a plain device/fs `note.update`) may be replaced in place; appends,
+  creates, deletes, moves, restores and reindex rows set 0. Migration `0001` is amended before it ships.
+- **Reindex and the fs watcher accept a non-NFC name as the disk reports it.** `vault.NameProblem` is the
+  structural rule set without the NFC check; `vault.ReadName`/`Exists`/`Rename`/`SameFile` operate on the raw
+  name through `os.Root`. Reindex works in two passes: collect every name and refuse any two that normalise
+  or case-fold to one path (`store.ErrCollision`) before renaming or writing anything, so an NFD/NFC duplicate
+  can never overwrite a note. `ReconcilePath` reads the name the watcher reported (so an NFD drop on Linux is
+  found), refuses a collision with an existing note or fold-equal live path, renames to NFC and applies.
+  On a normalisation-insensitive filesystem (macOS) the NFD and NFC names are one file (`vault.SameFile`) and
+  that is not a collision.

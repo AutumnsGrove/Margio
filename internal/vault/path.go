@@ -31,6 +31,19 @@ func Fold(p string) string { return foldCaser.String(p) }
 // extension. Case-fold collisions are a store question (another file may already hold the fold) and are not
 // here.
 func PathProblem(p string, note bool) string {
+	if problem := NameProblem(p, note); problem != "" {
+		return problem
+	}
+	if p != Normalize(p) {
+		return "not_nfc"
+	}
+	return ""
+}
+
+// NameProblem is PathProblem without the NFC requirement: the rules a name as the filesystem wrote it must
+// pass before the caller normalises it. The fs watcher and reindex accept a name in whatever normalisation
+// the disk gave it (macOS and Linux disagree) and normalise it to NFC themselves (D62).
+func NameProblem(p string, note bool) string {
 	switch {
 	case p == "":
 		return "empty"
@@ -38,8 +51,6 @@ func PathProblem(p string, note bool) string {
 		return "too_long"
 	case !utf8.ValidString(p):
 		return "not_utf8"
-	case p != Normalize(p):
-		return "not_nfc"
 	case strings.ContainsRune(p, 0):
 		return "nul"
 	case strings.ContainsRune(p, '\\'):

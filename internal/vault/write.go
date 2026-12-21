@@ -103,6 +103,83 @@ func Read(dir, relPath string) ([]byte, error) {
 	return root.ReadFile(filepath.FromSlash(relPath))
 }
 
+// ReadName reads a file by the name the filesystem reported it under, accepting a non-NFC name (the fs
+// watcher and reindex normalise it themselves, D62). The name must still pass the structural rules.
+func ReadName(dir, relPath string) ([]byte, error) {
+	if problem := NameProblem(relPath, false); problem != "" {
+		return nil, fmt.Errorf("vault: path not allowed (%s)", problem)
+	}
+	root, err := openRoot(dir)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = root.Close() }()
+	return root.ReadFile(filepath.FromSlash(relPath))
+}
+
+// Exists reports whether a name exists inside the vault, by the name as given (no normalisation).
+func Exists(dir, relPath string) (bool, error) {
+	if problem := NameProblem(relPath, false); problem != "" {
+		return false, fmt.Errorf("vault: path not allowed (%s)", problem)
+	}
+	root, err := openRoot(dir)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = root.Close() }()
+	if _, err := root.Lstat(filepath.FromSlash(relPath)); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return false, nil
+		}
+		return false, fmt.Errorf("vault: stat: %w", err)
+	}
+	return true, nil
+}
+
+// SameFile reports whether two vault names refer to the same file. On a normalisation-insensitive
+// filesystem (macOS) an NFD name and its NFC form are one file, not a collision; on Linux they are two.
+func SameFile(dir, a, b string) (bool, error) {
+	for _, name := range []string{a, b} {
+		if problem := NameProblem(name, false); problem != "" {
+			return false, fmt.Errorf("vault: path not allowed (%s)", problem)
+		}
+	}
+	root, err := openRoot(dir)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = root.Close() }()
+	ai, errA := root.Lstat(filepath.FromSlash(a))
+	bi, errB := root.Lstat(filepath.FromSlash(b))
+	if errA != nil || errB != nil {
+		if (errA != nil && !errors.Is(errA, os.ErrNotExist)) || (errB != nil && !errors.Is(errB, os.ErrNotExist)) {
+			return false, fmt.Errorf("vault: stat: %w", errors.Join(errA, errB))
+		}
+		return false, nil
+	}
+	return os.SameFile(ai, bi), nil
+}
+
+// Rename renames a file inside the vault (used to bring an NFD name to its NFC form, D62). Both names must
+// pass the structural rules; neither may leave the vault.
+func Rename(dir, oldName, newName string) error {
+	if problem := NameProblem(oldName, false); problem != "" {
+		return fmt.Errorf("vault: path not allowed (%s)", problem)
+	}
+	if problem := NameProblem(newName, false); problem != "" {
+		return fmt.Errorf("vault: path not allowed (%s)", problem)
+	}
+	root, err := openRoot(dir)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = root.Close() }()
+	if err := root.Rename(filepath.FromSlash(oldName), filepath.FromSlash(newName)); err != nil {
+		return fmt.Errorf("vault: rename: %w", err)
+	}
+	return nil
+}
+
 // Remove deletes the file at the vault-relative path. A file that is already gone is not an error:
 // deletes are idempotent. Empty folders are left in place (folders are implicit in paths).
 func Remove(dir, relPath string) error {

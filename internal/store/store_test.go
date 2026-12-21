@@ -807,3 +807,181 @@ func TestQueriesListNotesSearchTagsLinksGraphStatus(t *testing.T) {
 		t.Fatalf("Status = %+v", st)
 	}
 }
+
+// Regression: pi-review found that a batch ending in a blocked op left devices.last_mutation_id behind, so
+// the next push was refused as a gap. Every recorded result — blocked included — must advance the counter.
+func TestBlockedMutationAdvancesDeviceCounter(t *testing.T) {
+	s := newTestStore(t)
+	eng, _ := newTestEngine(s)
+	ctx := context.Background()
+
+	// One batch on one path: create (ok), create again (conflict exists), update (blocked behind the conflict).
+	resp, err := eng.Push(ctx, sync.PushRequest{
+		Device: sync.Device{ID: "dev1", Name: "dev1"},
+		Ops: []sync.Op{
+			{MutationID: 1, Kind: sync.KindCreate, Path: "a.md", Content: "one\n"},
+			{MutationID: 2, Kind: sync.KindCreate, Path: "a.md", Content: "two\n"},
+			{MutationID: 3, Kind: sync.KindUpdate, Path: "a.md", BaseHash: "stale", Content: "three\n"},
+		},
+	})
+	if err != nil {
+		t.Fatalf("Push: %v", err)
+	}
+	if len(resp.Results) != 3 || resp.Results[0].Result != sync.ResultOK ||
+		resp.Results[1].Result != sync.ResultConflict || resp.Results[2].Result != sync.ResultBlocked {
+		t.Fatalf("results = %+v, want ok, conflict, blocked", resp.Results)
+	}
+	// The next push carries the next id and another path: it must be accepted, not refused as a gap.
+	next := pushOne(t, eng, "dev1", 4, sync.Op{Kind: sync.KindCreate, Path: "b.md", Content: "four\n"})
+	if next.Result != sync.ResultOK {
+		t.Fatalf("push after a blocked op = %+v, want ok (not a gap)", next)
+	}
+	// The blocked id can still be re-sent and evaluated afresh.
+	retry := pushOne(t, eng, "dev1", 3, sync.Op{Kind: sync.KindCreate, Path: "c.md", Content: "three\n"})
+	if retry.Result != sync.ResultOK {
+		t.Fatalf("re-sent blocked op = %+v, want ok", retry)
+	}
+}
+
+// Regression: pi-review found that an append's version row was indistinguishable from a coalescable update,
+// so a same-device update within five minutes replaced it. D61 says an append closes the window.
+func TestAppendClosesTheCoalescingWindow(t *testing.T) {
+	s := newTestStore(t)
+	eng, clk := newTestEngine(s)
+
+	create := pushOne(t, eng, "dev1", 1, sync.Op{Kind: sync.KindCreate, Path: "journal.md", Content: "0\n"})
+	if upd := pushOne(t, eng, "dev1", 2, sync.Op{
+		Kind: sync.KindUpdate, Path: "journal.md", BaseHash: create.HeadHash, Content: "1\n",
+	}); upd.Result != sync.ResultOK {
+		t.Fatalf("update: %+v", upd)
+	}
+	app := pushOne(t, eng, "dev1", 3, sync.Op{Kind: sync.KindAppend, Path: "journal.md", Content: "- capture\n"})
+	head := app.HeadHash
+	clk.advance(time.Minute)
+	upd2 := pushOne(t, eng, "dev1", 4, sync.Op{Kind: sync.KindUpdate, Path: "journal.md", BaseHash: head, Content: "2\n"})
+	if upd2.Result != sync.ResultOK {
+		t.Fatalf("update after append: %+v", upd2)
+	}
+	versions := mustVersions(t, s, "journal.md")
+	if len(versions) != 4 {
+		t.Fatalf("versions = %d (%+v), want 4: create, update window, append, new update window", len(versions), versions)
+	}
+	// The append's content is still in that version row (it was not overwritten).
+	appendRow := versions[1]
+	if appendRow.Hash != sync.Hash("1\n- capture\n") {
+		t.Errorf("append version hash = %s, want the appended content", appendRow.Hash)
+	}
+	// And a further update inside the new window coalesces into it (still 4 rows).
+	clk.advance(time.Minute)
+	upd3 := pushOne(t, eng, "dev1", 5, sync.Op{Kind: sync.KindUpdate, Path: "journal.md", BaseHash: upd2.HeadHash, Content: "3\n"})
+	if upd3.Result != sync.ResultOK {
+		t.Fatalf("second update in the new window: %+v", upd3)
+	}
+	if got := len(mustVersions(t, s, "journal.md")); got != 4 {
+		t.Fatalf("versions after another update in the window = %d, want 4", got)
+	}
+}
+
+// Regression: pi-review found that reindex's NFD-to-NFC rename could overwrite an existing NFC note. D62
+// refuses a collision instead of overwriting, and nothing on disk may change when it does.
+func TestReindexRefusesNFDNFCCollision(t *testing.T) {
+	dir := t.TempDir()
+	s, err := Open(context.Background(), dir)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer func() { _ = s.Close() }()
+	eng, _ := newTestEngine(s)
+	ctx := context.Background()
+
+	nfd := "Cafe\u0301.md"
+	nfc := "Caf\u00e9.md"
+	if writeErr := os.WriteFile(filepath.Join(s.VaultDir(), nfd), []byte("nfd bytes\n"), 0o600); writeErr != nil {
+		t.Fatalf("write nfd: %v", writeErr)
+	}
+	if writeErr := os.WriteFile(filepath.Join(s.VaultDir(), nfc), []byte("nfc bytes\n"), 0o600); writeErr != nil {
+		t.Fatalf("write nfc: %v", writeErr)
+	}
+	// A filesystem that merges NFD and NFC names (macOS) cannot hold both; skip there.
+	entries, err := os.ReadDir(s.VaultDir())
+	if err != nil {
+		t.Fatalf("readdir: %v", err)
+	}
+	if len(entries) != 2 {
+		t.Skip("filesystem normalises NFD and NFC names to one file")
+	}
+	if _, err := s.Reindex(ctx, eng); !errors.Is(err, ErrCollision) {
+		t.Fatalf("Reindex err = %v, want ErrCollision", err)
+	}
+	// Neither note was overwritten: both still hold their own bytes.
+	if got, readErr := os.ReadFile(filepath.Join(s.VaultDir(), nfd)); readErr != nil || string(got) != "nfd bytes\n" {
+		t.Errorf("NFD file after refused reindex = %q, %v", got, readErr)
+	}
+	if got, readErr := os.ReadFile(filepath.Join(s.VaultDir(), nfc)); readErr != nil || string(got) != "nfc bytes\n" {
+		t.Errorf("NFC file after refused reindex = %q, %v", got, readErr)
+	}
+}
+
+// Regression: pi-review found the fs watcher ignored NFD-named drops on Linux because ReconcilePath read
+// the normalised name. An NFD name is read as reported, brought to NFC and indexed.
+func TestReconcileIndexesNFDNameUnderNFC(t *testing.T) {
+	s := newTestStore(t)
+	eng, _ := newTestEngine(s)
+	ctx := context.Background()
+
+	nfd := "Cafe\u0301.md"
+	if err := os.WriteFile(filepath.Join(s.VaultDir(), nfd), []byte("nfd note\n"), 0o600); err != nil {
+		t.Fatalf("write nfd: %v", err)
+	}
+	if err := s.ReconcilePath(ctx, eng, nfd); err != nil {
+		t.Fatalf("ReconcilePath: %v", err)
+	}
+	note, err := s.NoteByPath(ctx, "Caf\u00e9.md")
+	if err != nil || note.Content != "nfd note\n" {
+		t.Fatalf("note at NFC path = %+v, %v", note, err)
+	}
+	versions := mustVersions(t, s, "Caf\u00e9.md")
+	if len(versions) != 1 || versions[0].Device != sync.DeviceFS {
+		t.Fatalf("versions = %+v, want one fs version", versions)
+	}
+	// On a filesystem that keeps NFD and NFC apart (Linux), the file was renamed to its NFC name. On macOS
+	// the two names are one file already, so there is nothing to rename.
+	if same, err := vault.SameFile(s.VaultDir(), nfd, "Caf\u00e9.md"); err == nil && !same {
+		if exists, existsErr := vault.Exists(s.VaultDir(), nfd); existsErr != nil || exists {
+			t.Errorf("NFD name still on disk: exists=%v err=%v", exists, existsErr)
+		}
+		if exists, existsErr := vault.Exists(s.VaultDir(), "Caf\u00e9.md"); existsErr != nil || !exists {
+			t.Errorf("NFC name not on disk: exists=%v err=%v", exists, existsErr)
+		}
+	}
+}
+
+// A second NFD name that would collide with an existing note is refused: the existing note is untouched and
+// the dropped file is left where it is (nothing is lost or overwritten).
+func TestReconcileRefusesNFDCollision(t *testing.T) {
+	s := newTestStore(t)
+	eng, _ := newTestEngine(s)
+	ctx := context.Background()
+
+	if res := pushOne(t, eng, "dev1", 1, sync.Op{Kind: sync.KindCreate, Path: "Caf\u00e9.md", Content: "original\n"}); res.Result != sync.ResultOK {
+		t.Fatalf("seed: %+v", res)
+	}
+	nfd := "Cafe\u0301.md"
+	if err := os.WriteFile(filepath.Join(s.VaultDir(), nfd), []byte("intruder\n"), 0o600); err != nil {
+		t.Fatalf("write nfd: %v", err)
+	}
+	// On a filesystem that merges the names this write replaced the note itself; skip there.
+	if same, err := vault.SameFile(s.VaultDir(), nfd, "Caf\u00e9.md"); err != nil || same {
+		t.Skip("filesystem normalises NFD and NFC names to one file")
+	}
+	if err := s.ReconcilePath(ctx, eng, nfd); !errors.Is(err, ErrCollision) {
+		t.Fatalf("ReconcilePath err = %v, want ErrCollision", err)
+	}
+	note, err := s.NoteByPath(ctx, "Caf\u00e9.md")
+	if err != nil || note.Content != "original\n" {
+		t.Fatalf("existing note changed: %+v, %v", note, err)
+	}
+	if got, readErr := os.ReadFile(filepath.Join(s.VaultDir(), nfd)); readErr != nil || string(got) != "intruder\n" {
+		t.Errorf("dropped file changed: %q, %v", got, readErr)
+	}
+}
