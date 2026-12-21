@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-import { openApp, openNote } from './helpers';
+import { goToUpdates, openApp, openNote } from './helpers';
 
 const BREAKPOINT = 760;
 
@@ -95,4 +95,24 @@ test('reduced motion turns every transition and animation off', async ({ page })
     ? parseFloat(durations!.transition) / 1000
     : parseFloat(durations!.transition);
   expect(seconds).toBeLessThanOrEqual(0.0001);
+});
+
+test('the Updates panel scrolls inside the shell instead of being clipped on a short screen', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 520 });
+  await openApp(page);
+  await goToUpdates(page);
+  await expect(page.getByRole('heading', { name: 'Updates' })).toBeVisible();
+  const panel = page.locator('main .prefs');
+  const overflowY = await panel.evaluate((el) => getComputedStyle(el).overflowY);
+  expect(['auto', 'scroll']).toContain(overflowY);
+  // On a short screen the panel is taller than the viewport; scrolling it brings the last control in.
+  const before = await page.getByRole('button', { name: 'Update now' }).boundingBox();
+  await panel.evaluate((el) => el.scrollTo(0, el.scrollHeight));
+  const after = await page.getByRole('button', { name: 'Update now' }).boundingBox();
+  expect(before).not.toBeNull();
+  expect(after).not.toBeNull();
+  expect(after!.y).toBeLessThan(before!.y);
+  await expect(page.getByRole('button', { name: 'Update now' })).toBeInViewport();
 });
