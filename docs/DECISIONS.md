@@ -1062,3 +1062,14 @@ Settled 2026-12-21 from Q&A round 10, after she used the deployed S4 live.
   toast. A Trash screen to browse and restore (G3) stays with S8b.
 - **The clipped Settings/Updates panel** she hit live was a layout bug (`.prefs` was not a scroll container
   inside `.main`); fixed in PR #19, not a decision.
+
+## D71 — A docs-only merge after a code merge does not lose the publish
+
+Settled 2026-12-21, found live when PR #19 (the settings/updates scroll fix) merged and then PR #20 (docs
+only) merged seconds later while `ci` for #19 was still running: `docker-publish` checked the tip after #20
+moved it, skipped #19's tested commit, and the docs-only merge itself never runs `ci` (it is in
+`paths-ignore`), so nothing ever published the fix. The publish guard now treats a tested commit as still
+publishable when every file changed between it and the tip is one of the docs-only paths `ci` ignores —
+docs, mockups, PLAN.md, README.md, SECURITY.md and LICENSE, none of which are in the final image (the last
+stage copies only the binary). The image is versioned from the tested commit; `:latest` moves after the scan
+as before.

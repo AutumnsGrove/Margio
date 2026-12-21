@@ -26,7 +26,8 @@ tooling and `STACK.md` rows in the same slice; the `guard` job runs the gitleaks
 embed placeholder, no committed build output, exit only under `cmd/`, STACK/import checks, fuzz seeds, no live
 provider in tests and action pinning). S9 brings the rest of the table as each job has a target (`nocgo`,
 `coverage` with `cmd/covercheck`/`internal/covercheck`, `deps`, `codeql`) and adds the watcher shell tests to
-the `go` job; `e2e` arrived with the Playwright suite at S4 (builds the shell and the binary, installs Chromium
+the `go` job; a publish whose tested commit is followed only by docs-only merges still publishes that
+commit (a docs-only push never runs `ci`, so nothing else would ever publish it); `e2e` arrived with the Playwright suite at S4 (builds the shell and the binary, installs Chromium
 and WebKit, runs `playwright test` against the real binary; the web size budget was raised to 10 MB for the
 editor bundle), and `drift` arrives when there is generated code.
 
