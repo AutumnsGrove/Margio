@@ -1,11 +1,14 @@
 <script lang="ts">
   import type { InkSession, ScreenName } from '../app/session.svelte';
+  import CaptureSheet from './CaptureSheet.svelte';
+  import DailyScreen from './DailyScreen.svelte';
   import Drawer from './Drawer.svelte';
   import More from './More.svelte';
   import NoteColumn from './NoteColumn.svelte';
   import Placeholder from './Placeholder.svelte';
   import Rail from './Rail.svelte';
   import Settings from './Settings.svelte';
+  import SlipBox from './SlipBox.svelte';
   import TabBar from './TabBar.svelte';
   import Toast from './Toast.svelte';
   import Updates from './Updates.svelte';
@@ -17,14 +20,6 @@
       title: 'Search',
       body: 'Search arrives with its slice: full-text search over the vault, filters and the quick switcher.',
     },
-    daily: {
-      title: 'Today',
-      body: "Daily notes arrive with the next slice: today's note, the day pager and quick capture.",
-    },
-    inbox: {
-      title: 'Slip box',
-      body: 'The slip box arrives with the next slice: fleeting notes waiting for you to decide what they are.',
-    },
     literature: {
       title: 'Literature',
       body: 'Literature arrives later: a shelf of what you read and listened to.',
@@ -34,7 +29,23 @@
       body: 'The graph arrives later: notes and how they connect.',
     },
   };
+
+  /** `n` opens the capture sheet when focus is not in a field (D75). */
+  function onKeydown(event: KeyboardEvent): void {
+    if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
+    if (event.key.toLowerCase() !== 'n') return;
+    const el = event.target as HTMLElement | null;
+    if (el) {
+      const tag = el.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable) return;
+    }
+    if (session.captureOpen) return;
+    event.preventDefault();
+    session.openCapture();
+  }
 </script>
+
+<svelte:window onkeydown={onKeydown} />
 
 {#if session.booting}
   <div class="app">
@@ -57,6 +68,10 @@
         <Updates {session} />
       {:else if session.screen === 'more'}
         <More {session} />
+      {:else if session.screen === 'daily'}
+        <DailyScreen {session} />
+      {:else if session.screen === 'inbox'}
+        <SlipBox {session} />
       {:else}
         {@const p = placeholders[session.screen]}
         <Placeholder title={p?.title ?? ''} body={p?.body ?? ''} {session} />
@@ -65,6 +80,9 @@
     <TabBar {session} />
     {#if session.drawer !== false}
       <Drawer {session} />
+    {/if}
+    {#if session.captureOpen}
+      <CaptureSheet {session} />
     {/if}
     <Toast {session} />
   </div>

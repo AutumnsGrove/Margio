@@ -13,7 +13,26 @@ import {
 } from '../api/client';
 import { parseFrontmatter, removeProperty, setProperty, tidyFrontmatter } from '../frontmatter';
 import { deleteFootnote } from '../markdown/footnotes';
-import { foldPath, renameTarget, todayISO } from './paths';
+import {
+  appendBlock,
+  captureBody,
+  captureEntry,
+  captureTarget,
+  fleetingBody,
+  isCaptureDest,
+  logEntry,
+  type CaptureDest,
+} from './capture';
+import {
+  currentToday,
+  dailyPath,
+  DEFAULT_DAY_START,
+  DEFAULT_ZONE,
+  validDayStart,
+  type TodayInfo,
+} from './daily';
+import { foldPath, previewText, renameTarget, todayISO } from './paths';
+import { addTag, FLEETING_TAG, isFleeting, noteTags, removeTag } from './tags';
 import { hashContent } from '../store/hash';
 import { IdbReplica, newDeviceId } from '../store/replica';
 import { SyncClient } from '../sync/client';
@@ -35,6 +54,17 @@ export type ScreenName =
 export type NoteTab = 'notes' | 'folders' | 'tags';
 
 const SAVE_DEBOUNCE_MS = 500;
+const DAILY_SETTINGS_KEY = 'ink-daily-settings';
+const CAPTURE_DEST_KEY = 'ink-capture-dest';
+const SETTINGS_PATH = '_ink/settings.md';
+
+export interface CaptureInput {
+  dest: CaptureDest;
+  title: string;
+  text: string;
+  folder: string;
+  alsoLog: boolean;
+}
 
 function titleOf(path: string): string {
   const base = path.split('/').pop() ?? path;
@@ -77,8 +107,22 @@ export class InkSession {
   chipsVisible = $state(false);
   private chipTimer: ReturnType<typeof setTimeout> | null = null;
 
+  // --- capture, daily notes and the slip box (D42, D74, D75) -------------------------------------------
+  captureOpen = $state(false);
+  captureDest = $state<CaptureDest>('note');
+  captureFolder = $state('Inbox');
+  dailyDate = $state('');
+  dailyToday = $state('');
+  todayInfo = $state<TodayInfo | null>(null);
+  dailySettings = $state<{ zone: string; day_start: number }>({
+    zone: DEFAULT_ZONE,
+    day_start: DEFAULT_DAY_START,
+  });
+
   /** Open the replica, identify this device and bring it in step with the server. */
   async boot(): Promise<void> {
+    this.readDailyCache();
+    this.readCaptureDest();
     this.api = createApi();
     try {
       const status = await this.api.status();
@@ -101,8 +145,13 @@ export class InkSession {
     } catch {
       this.bootError = 'This browser would not keep a local copy of your notes.';
     }
+    await this.refreshToday();
     await this.refreshNotes();
     await this.syncNow();
+    // The minimal offline retry S6a owes (D75): the full sync triggers and Web Locks are S8a.
+    if (typeof window !== 'undefined') {
+      window.addEventListener('online', () => void this.syncNow());
+    }
     this.booting = false;
   }
 
@@ -110,7 +159,9 @@ export class InkSession {
     if (!this.api) return;
     try {
       const all = await listAllNotes(this.api);
-      this.notes = all.sort((a, b) => b.updated_at - a.updated_at);
+      this.notes = all
+        .filter((n) => !n.path.startsWith('_ink/'))
+        .sort((a, b) => b.updated_at - a.updated_at);
       return;
     } catch {
       // Offline or the server is down: fall back to what the replica holds.
@@ -118,14 +169,14 @@ export class InkSession {
     if (!this.replica) return;
     const local = await this.replica.read((tx) => tx.allNotes());
     this.notes = local
-      .filter((n) => !n.deleted)
+      .filter((n) => !n.deleted && !n.path.startsWith('_ink/'))
       .map((n) => ({
         path: n.path,
         hash: n.hash,
         size: n.content.length,
         updated_at: n.updatedAt,
         title: titleOf(n.path),
-        tags: [],
+        tags: noteTags(n.content),
       }))
       .sort((a, b) => b.updated_at - a.updated_at);
   }
@@ -274,27 +325,353 @@ export class InkSession {
     }
   }
 
-  async newNote(): Promise<void> {
-    if (!this.client) return;
-    let n = 1;
-    let path = 'Inbox/Untitled.md';
-    while (this.notes.some((x) => x.path === path)) {
-      n++;
-      path = `Inbox/Untitled ${n}.md`;
-    }
+  // --- capture, daily notes and the slip box (D42, D74, D75) -------------------------------------------
+
+  private readDailyCache(): void {
     try {
-      await this.client.create(path, '');
-      this.currentPath = path;
-      this.content = '';
-      this.savedContent = '';
-      this.screen = 'note';
-      this.reading = false;
-      this.drawer = false;
-      void this.pushSoon();
-      void this.loadLinks(path);
+      const raw = localStorage.getItem(DAILY_SETTINGS_KEY);
+      if (!raw) return;
+      const parsed = JSON.parse(raw) as { zone?: unknown; day_start?: unknown };
+      if (
+        typeof parsed.zone === 'string' &&
+        parsed.zone !== '' &&
+        typeof parsed.day_start === 'number' &&
+        validDayStart(parsed.day_start)
+      ) {
+        this.dailySettings = { zone: parsed.zone, day_start: parsed.day_start };
+      }
     } catch {
-      this.toast = { message: 'Could not make a new note' };
+      // a broken cache just means the defaults until /api/today answers
     }
+  }
+
+  private writeDailyCache(): void {
+    try {
+      localStorage.setItem(DAILY_SETTINGS_KEY, JSON.stringify(this.dailySettings));
+    } catch {
+      // private mode: the cache is optional
+    }
+  }
+
+  private readCaptureDest(): void {
+    try {
+      const stored = localStorage.getItem(CAPTURE_DEST_KEY);
+      this.captureDest = isCaptureDest(stored) ? stored : 'note';
+    } catch {
+      this.captureDest = 'note';
+    }
+  }
+
+  rememberCaptureDest(dest: CaptureDest): void {
+    this.captureDest = dest;
+    try {
+      localStorage.setItem(CAPTURE_DEST_KEY, dest);
+    } catch {
+      // private mode: the destination just is not remembered
+    }
+  }
+
+  /** Opens the capture sheet; with no argument it reopens on the remembered destination (D74). */
+  openCapture(dest?: CaptureDest): void {
+    if (dest) this.rememberCaptureDest(dest);
+    else this.readCaptureDest();
+    this.captureFolder = 'Inbox';
+    this.captureOpen = true;
+    void this.refreshToday();
+  }
+
+  closeCapture(): void {
+    this.captureOpen = false;
+  }
+
+  /** The server's day when it answers, otherwise the same rule computed from the cached settings. */
+  async refreshToday(): Promise<TodayInfo> {
+    if (this.api) {
+      try {
+        const info = await this.api.today();
+        this.todayInfo = info;
+        this.dailySettings = { zone: info.zone, day_start: info.day_start };
+        this.dailyToday = info.date;
+        this.writeDailyCache();
+        return info;
+      } catch {
+        // offline or the server is down: compute the same rule from the cached settings
+      }
+    }
+    const info = currentToday(this.dailySettings.zone, this.dailySettings.day_start);
+    this.todayInfo = info;
+    this.dailyToday = info.date;
+    return info;
+  }
+
+  async openToday(): Promise<void> {
+    const info = await this.refreshToday();
+    await this.openDaily(info.date);
+  }
+
+  /**
+   * Opens a daily note in the Today screen. A day with no note opens as an empty draft: nothing is written
+   * until the first edit or capture (D42, D75).
+   */
+  async openDaily(date: string): Promise<void> {
+    await this.flushSave();
+    const path = dailyPath(date);
+    const content = await this.loadNoteIntoReplica(path);
+    this.currentPath = path;
+    this.dailyDate = date;
+    this.content = content ?? '';
+    this.savedContent = this.content;
+    this.screen = 'daily';
+    this.reading = false;
+    this.drawer = false;
+    this.moreOpen = false;
+    this.chipsVisible = false;
+    this.links = null;
+    if (content !== null) void this.loadLinks(path);
+  }
+
+  /** The live replica content for a note, seeding the replica from the server when it lacks it. */
+  private async loadNoteIntoReplica(path: string): Promise<string | null> {
+    if (this.replica) {
+      const note = await this.replica.read((tx) => tx.getNote(path));
+      if (note && !note.deleted) return note.content;
+    }
+    if (!this.api || !this.replica) return null;
+    try {
+      const head = await this.api.getNote(path);
+      const replica = this.replica;
+      await replica.transaction(async (tx) => {
+        await tx.putNote({
+          path: head.path,
+          hash: head.hash,
+          content: head.content,
+          updatedAt: head.updated_at,
+          deleted: false,
+        });
+      });
+      return head.content;
+    } catch {
+      return null;
+    }
+  }
+
+  /** Appends one capture entry through the sync client, seeding the head for an exact separator. */
+  private async appendToNote(path: string, entry: string): Promise<void> {
+    if (!this.client) throw new Error('sync: no client');
+    const existing = await this.loadNoteIntoReplica(path);
+    await this.client.append(path, appendBlock(existing, entry), true);
+    if (this.currentPath === path && this.content === this.savedContent) {
+      await this.reloadFromReplica();
+    }
+  }
+
+  /** Sends the capture sheet's contents. Returns an error string for the sheet, or null when saved. */
+  async capture(input: CaptureInput): Promise<string | null> {
+    if (!this.client) return 'This browser cannot save yet.';
+    const text = input.text.replace(/\r\n/g, '\n').trim();
+    if (text === '') return 'Write something to capture first.';
+    const online = typeof navigator === 'undefined' || navigator.onLine;
+    const info = await this.refreshToday();
+    try {
+      if (input.dest === 'today') {
+        await this.appendToNote(info.path, captureEntry(text, info.time));
+        this.toast = {
+          message: online ? "Added to today's note" : 'Saved on this device, will send when online',
+        };
+        void this.pushSoon();
+        return null;
+      }
+      const folder = input.dest === 'fleeting' ? 'Inbox' : input.folder;
+      const target = captureTarget({
+        titleInput: input.title,
+        text,
+        folder,
+        existingPaths: this.notes.map((n) => n.path),
+      });
+      if (!target.ok) return target.error;
+      const content = input.dest === 'fleeting' ? fleetingBody(text) : captureBody(text);
+      await this.client.create(target.path, content);
+      const now = Date.now();
+      this.notes = [
+        {
+          path: target.path,
+          hash: '',
+          size: content.length,
+          updated_at: now,
+          title: target.title,
+          tags: input.dest === 'fleeting' ? [FLEETING_TAG] : [],
+        },
+        ...this.notes.filter((n) => n.path !== target.path),
+      ].sort((a, b) => b.updated_at - a.updated_at);
+      if (input.alsoLog) {
+        await this.appendToNote(info.path, logEntry(target.title, info.time));
+      }
+      const created =
+        input.dest === 'fleeting'
+          ? 'Saved to the slip box'
+          : `Created "${target.title}" in ${folderOf(target.path) || 'the top level'}`;
+      this.toast = { message: online ? created : 'Saved on this device, will send when online' };
+      void this.pushSoon();
+      return null;
+    } catch {
+      return 'That could not be saved.';
+    }
+  }
+
+  /** Saves the day start and home zone to _ink/settings.md through normal sync ops (D42, D75). */
+  async saveDailySettings(zone: string, dayStart: number): Promise<string | null> {
+    if (!this.client) return 'Settings cannot be saved yet.';
+    try {
+      let content = '';
+      let exists = false;
+      if (this.replica) {
+        const note = await this.replica.read((tx) => tx.getNote(SETTINGS_PATH));
+        if (note && !note.deleted) {
+          content = note.content;
+          exists = true;
+        }
+      }
+      if (!exists) {
+        const fetched = await this.loadNoteIntoReplica(SETTINGS_PATH);
+        if (fetched !== null) {
+          content = fetched;
+          exists = true;
+        }
+      }
+      let next = setProperty(content, 'timezone', zone);
+      next = setProperty(next, 'day_start', String(dayStart));
+      if (exists) await this.client.update(SETTINGS_PATH, next);
+      else await this.client.create(SETTINGS_PATH, next);
+      this.dailySettings = { zone, day_start: dayStart };
+      this.writeDailyCache();
+      this.todayInfo = currentToday(zone, dayStart);
+      this.dailyToday = this.todayInfo.date;
+      void this.pushSoon().then(() => this.refreshToday());
+      return null;
+    } catch {
+      return 'The daily settings could not be saved.';
+    }
+  }
+
+  /** The slip box: live notes carrying the fleeting tag (D22, D75), most recent first. */
+  fleetingNotes(): NoteSummary[] {
+    return this.notes.filter((n) => isFleeting(n.tags));
+  }
+
+  /** Short plain-text previews for the slip box cards, read from the local replica. */
+  async notePreviews(paths: string[]): Promise<Record<string, string>> {
+    const out: Record<string, string> = {};
+    if (!this.replica || paths.length === 0) return out;
+    const records = await this.replica.read((tx) => tx.allNotes());
+    for (const r of records) {
+      if (!r.deleted && paths.includes(r.path)) out[r.path] = previewText(r.content);
+    }
+    return out;
+  }
+
+  /** Files a fleeting note into a folder: strips the tag, then moves the note (D75). */
+  async fileNote(path: string, folder: string): Promise<string | null> {
+    return this.moveNote(path, folder);
+  }
+
+  /** Lets a fleeting note go to Archive/ (D29, D75). */
+  async letGo(path: string): Promise<string | null> {
+    return this.moveNote(path, 'Archive');
+  }
+
+  private async moveNote(path: string, folder: string): Promise<string | null> {
+    if (!this.client) return 'That note could not be moved.';
+    const title = titleOf(path);
+    const clean = folder
+      .normalize('NFC')
+      .trim()
+      .replace(/^\/+|\/+$/g, '');
+    const target = clean === '' ? `${title}.md` : `${clean}/${title}.md`;
+    const moves = foldPath(target) !== foldPath(path);
+    if (moves && this.notes.some((n) => n.path !== path && foldPath(n.path) === foldPath(target))) {
+      return `A note called ${title} already exists in ${clean || 'the top level'}.`;
+    }
+    if (this.currentPath === path) await this.flushSave();
+    try {
+      const content = await this.loadNoteIntoReplica(path);
+      if (content === null) return 'That note could not be moved.';
+      const next = removeTag(content, FLEETING_TAG);
+      if (next !== content) {
+        await this.client.update(path, next);
+        if (this.currentPath === path) {
+          this.content = next;
+          this.savedContent = next;
+        }
+      }
+      if (moves) await this.client.move(path, target);
+    } catch {
+      return 'That note could not be moved.';
+    }
+    const now = Date.now();
+    this.notes = this.notes
+      .map((n) =>
+        n.path === path
+          ? {
+              ...n,
+              path: moves ? target : n.path,
+              updated_at: moves ? now : n.updated_at,
+              tags: n.tags.filter((t) => t !== FLEETING_TAG),
+            }
+          : n,
+      )
+      .sort((a, b) => b.updated_at - a.updated_at);
+    if (moves && this.currentPath === path) {
+      this.currentPath = target;
+      void this.loadLinks(target);
+    }
+    void this.pushSoon();
+    return null;
+  }
+
+  /** Sends a note to the slip box from the note menu: adds the tag, then moves it to Inbox/ (D40, D75). */
+  async sendToSlipBox(path: string): Promise<string | null> {
+    if (!this.client) return 'That note could not be moved.';
+    const title = titleOf(path);
+    const target = `Inbox/${title}.md`;
+    const moves = foldPath(folderOf(path)) !== 'inbox';
+    if (moves && this.notes.some((n) => n.path !== path && foldPath(n.path) === foldPath(target))) {
+      return `A note called ${title} already exists in Inbox.`;
+    }
+    if (this.currentPath === path) await this.flushSave();
+    try {
+      const content = await this.loadNoteIntoReplica(path);
+      if (content === null) return 'That note could not be moved.';
+      const next = addTag(content, FLEETING_TAG);
+      if (next !== content) {
+        await this.client.update(path, next);
+        if (this.currentPath === path) {
+          this.content = next;
+          this.savedContent = next;
+        }
+      }
+      if (moves) await this.client.move(path, target);
+    } catch {
+      return 'That note could not be moved.';
+    }
+    const now = Date.now();
+    this.notes = this.notes
+      .map((n) =>
+        n.path === path
+          ? {
+              ...n,
+              path: moves ? target : n.path,
+              updated_at: now,
+              tags: n.tags.includes(FLEETING_TAG) ? n.tags : [...n.tags, FLEETING_TAG],
+            }
+          : n,
+      )
+      .sort((a, b) => b.updated_at - a.updated_at);
+    if (moves && this.currentPath === path) {
+      this.currentPath = target;
+      void this.loadLinks(target);
+    }
+    void this.pushSoon();
+    return null;
   }
 
   // --- rename and delete (G22, D70) ---------------------------------------------------------------------
@@ -544,6 +921,12 @@ export class InkSession {
 
   go(screen: ScreenName): void {
     if (screen === 'prefs') this.prefsPage = 'root';
+    if (screen === 'daily') {
+      this.drawer = false;
+      this.moreOpen = false;
+      void this.openToday();
+      return;
+    }
     this.screen = screen;
     this.drawer = false;
     this.moreOpen = false;

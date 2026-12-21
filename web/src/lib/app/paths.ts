@@ -1,4 +1,5 @@
 /** Vault path helpers shared by the shell: the title is the filename (G22, D65). */
+import { parseFrontmatter } from '../frontmatter';
 export function titleOf(path: string): string {
   const base = path.split('/').pop() ?? path;
   return base.replace(/\.md$/i, '');
@@ -19,6 +20,13 @@ export function todayISO(): string {
 /** The comparison key two paths must not share (server: folder-equivalent, D62). */
 export function foldPath(path: string): string {
   return path.normalize('NFC').toLowerCase();
+}
+
+/** A short plain-text preview of a note body (frontmatter dropped, whitespace collapsed). */
+export function previewText(content: string, limit = 110): string {
+  const fm = parseFrontmatter(content);
+  const body = content.slice(fm.bodyStart).replace(/\s+/g, ' ').trim();
+  return body.slice(0, limit).trimEnd();
 }
 
 export type RenameTarget = { ok: true; path: string; title: string } | { ok: false; error: string };

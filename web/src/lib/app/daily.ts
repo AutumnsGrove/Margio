@@ -111,6 +111,11 @@ export function computeToday(now: Date, zone: string, dayStart: number): TodayIn
   };
 }
 
+/** The same rule with the device clock; used offline and after a settings change. */
+export function currentToday(zone: string, dayStart: number): TodayInfo {
+  return computeToday(new Date(), zone, dayStart);
+}
+
 /** Calendar arithmetic on a YYYY-MM-DD date, free of zone and DST effects. */
 export function addDays(date: string, delta: number): string {
   const [y, m, d] = date.split('-').map(Number);

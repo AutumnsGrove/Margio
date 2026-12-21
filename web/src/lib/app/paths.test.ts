@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { foldPath, renameTarget } from './paths';
+import { foldPath, previewText, renameTarget } from './paths';
 
 describe('renameTarget', () => {
   it('keeps the note in its folder and drops a typed extension', () => {
@@ -43,5 +43,14 @@ describe('renameTarget', () => {
 describe('foldPath', () => {
   it('folds case and normalisation for collision checks', () => {
     expect(foldPath('Projects/Caf\u00e9.md')).toBe(foldPath('projects/cafe\u0301.md'));
+  });
+});
+
+describe('previewText', () => {
+  it('drops frontmatter, collapses whitespace and stops at the limit', () => {
+    expect(previewText('---\ntags: [fleeting]\n---\n\nA quick   thought\nabout bread.\n')).toBe(
+      'A quick thought about bread.',
+    );
+    expect(previewText('x'.repeat(200), 10)).toBe('xxxxxxxxxx');
   });
 });

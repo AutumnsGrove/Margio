@@ -1,6 +1,7 @@
 <script lang="ts">
   import { ChevronLeft, ChevronRight } from '@lucide/svelte';
 
+  import { DAY_STARTS, ZONES } from '../app/daily';
   import type { InkSession } from '../app/session.svelte';
   import { syncWord } from './dots';
 
@@ -10,6 +11,16 @@
     {
       group: 'App',
       rows: [{ id: 'updates', label: 'Updates', sub: 'What is running and the newest version' }],
+    },
+    {
+      group: 'Notes',
+      rows: [
+        {
+          id: 'daily',
+          label: 'Daily notes',
+          sub: 'Home time zone, day start and where daily notes live',
+        },
+      ],
     },
     {
       group: 'Sync',
@@ -30,7 +41,17 @@
       session.screen = 'updates';
       return;
     }
+    if (id === 'daily') {
+      session.prefsPage = 'daily';
+      void session.refreshToday();
+      return;
+    }
     session.prefsPage = id;
+  }
+
+  async function saveDaily(zone: string, dayStart: number): Promise<void> {
+    const error = await session.saveDailySettings(zone, dayStart);
+    session.toast = { message: error ?? 'Daily note settings saved' };
   }
 </script>
 
@@ -70,6 +91,56 @@
       Every change is written here first, then sent to the server. Editing never waits for the
       network.
     </p>
+  {:else if session.prefsPage === 'daily'}
+    <button class="btn sm" type="button" onclick={() => (session.prefsPage = 'root')}>
+      <ChevronLeft size={15} aria-hidden="true" /> Settings
+    </button>
+    <h1>Daily notes</h1>
+    <div class="card">
+      <h2>Where they live</h2>
+      <dl class="kv">
+        <dt>Folder</dt>
+        <dd>Journal/YYYY</dd>
+        <dt>File name</dt>
+        <dd>YYYY-MM-DD.md</dd>
+        <dt>Template</dt>
+        <dd>Blank, templates come later</dd>
+      </dl>
+    </div>
+    <div class="card">
+      <h2>Which day is today</h2>
+      <p class="faint">New day starts at</p>
+      <div class="picks" role="group" aria-label="New day starts at">
+        {#each DAY_STARTS as d (d.value)}
+          <button
+            class="btn sm"
+            type="button"
+            aria-pressed={session.dailySettings.day_start === d.value}
+            onclick={() => void saveDaily(session.dailySettings.zone, d.value)}
+          >
+            {d.label}
+          </button>
+        {/each}
+      </div>
+      <p class="faint">Home time zone</p>
+      <div class="picks" role="group" aria-label="Home time zone">
+        {#each ZONES as z (z.id)}
+          <button
+            class="btn sm"
+            type="button"
+            aria-pressed={session.dailySettings.zone === z.id}
+            onclick={() => void saveDaily(z.id, session.dailySettings.day_start)}
+          >
+            {z.label}
+          </button>
+        {/each}
+      </div>
+      <p class="faint">
+        One zone for every device, so a day is the same note everywhere. Saved in _ink/settings.md
+        in your vault, so it syncs and survives a restore. Daylight saving is followed
+        automatically.
+      </p>
+    </div>
   {:else if session.prefsPage === 'device'}
     <button class="btn sm" type="button" onclick={() => (session.prefsPage = 'root')}>
       <ChevronLeft size={15} aria-hidden="true" /> Settings
