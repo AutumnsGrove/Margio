@@ -896,6 +896,11 @@ slice without touching the schema.
   resolution.
 - **Sync JSON bodies carry `epoch`** beside the `X-Ink-Epoch` header on push, since and snapshot: the header
   is the contract (D58), the body field is what the TS client in `web/src/lib/sync` already reads.
+- **Vault filesystem calls go through `os.Root`** (`internal/vault`, `os.OpenRoot`): the OS-level
+  containment replaces the string-based `Resolve` check, so no request-derived path can leave the vault
+  even through a symlink (and CodeQL's `go/path-injection` sees no unguarded `os.*` call). A write over a
+  symlink replaces the link with a regular file; a read or remove through one is refused or removes only
+  the link.
 - **FTS5 is compiled into `modernc.org/sqlite` v1.64.0 by default** (`-DSQLITE_ENABLE_FTS5` in the generated
   library, pinned by the store's FTS5 test), so no `sqlite_fts5` build tag is needed in the Makefile or CI.
   The guard's STACK-row check covers direct `require`s; transitive `// indirect` modules ride with the

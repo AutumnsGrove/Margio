@@ -139,11 +139,7 @@ func (s *Store) liveNotePaths(ctx context.Context) ([]string, error) {
 // which is what keeps the app's own writes from echoing back as fs versions.
 func (s *Store) ReconcilePath(ctx context.Context, eng *sync.Engine, path string) error {
 	norm := vault.Normalize(path)
-	abs, err := vault.Resolve(s.vaultDir, norm)
-	if err != nil {
-		return err
-	}
-	content, err := os.ReadFile(abs)
+	content, err := vault.Read(s.vaultDir, norm)
 	switch {
 	case err == nil:
 		return eng.ApplyLocal(ctx, sync.DeviceFS, norm, content, true)

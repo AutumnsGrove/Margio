@@ -33,6 +33,9 @@ disagree, this file wins here and the divergence belongs in `docs/DECISIONS.md`.
 - **One writer.** Writes to the vault and its database are serialized through one store (a single writer
   connection / a serialized `IMMEDIATE` transaction) and a reader pool for reads. Never hold a transaction
   across network I/O, and never open a second writer path.
+- **Confined filesystem access.** Every read, write, rename and remove under the vault directory goes
+  through `os.OpenRoot` (`internal/vault`), so the OS refuses anything that would leave the vault, on top of
+  the D62 path rules. No raw `os.Open`/`os.ReadFile`/`os.Remove` on a path derived from a request.
 - Prefer the database enforcing a rule (constraints, triggers, unique indexes) over code remembering it.
 - Snapshot via `VACUUM INTO`, never by copying a live database file. A snapshot is taken before every update
   by the app's own `snapshot` subcommand; the S1 subcommand is a tested no-op until the database exists (D49).

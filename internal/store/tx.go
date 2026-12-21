@@ -40,11 +40,7 @@ func (t *txn) rollbackFiles() {
 
 // rememberFile records how to restore the vault file at path before this transaction changes it.
 func (t *txn) rememberFile(path string) error {
-	abs, err := vault.Resolve(t.s.vaultDir, path)
-	if err != nil {
-		return err
-	}
-	prev, err := os.ReadFile(abs)
+	prev, err := vault.Read(t.s.vaultDir, path)
 	switch {
 	case err == nil:
 		cp := append([]byte(nil), prev...)

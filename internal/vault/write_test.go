@@ -89,13 +89,37 @@ func TestRemove(t *testing.T) {
 	}
 }
 
-func TestResolveStaysInsideDir(t *testing.T) {
+// TestRootConfinesSymlinks proves the os.Root containment: a symlink inside the vault that points outside
+// it is never followed. A read through it fails; a write replaces the link itself with a regular file and
+// a remove deletes only the link, so the file outside the vault is never read, written or deleted.
+func TestRootConfinesSymlinks(t *testing.T) {
 	dir := t.TempDir()
-	got, err := Resolve(dir, "Journal/a.md")
-	if err != nil {
-		t.Fatalf("Resolve: %v", err)
+	outside := filepath.Join(t.TempDir(), "secret.md")
+	if err := os.WriteFile(outside, []byte("secret"), 0o600); err != nil {
+		t.Fatalf("write outside: %v", err)
 	}
-	if want := filepath.Join(dir, "Journal", "a.md"); got != want {
-		t.Fatalf("Resolve = %q, want %q", got, want)
+	if err := os.Symlink(outside, filepath.Join(dir, "link.md")); err != nil {
+		t.Skipf("symlink not supported: %v", err)
+	}
+	if _, err := Read(dir, "link.md"); err == nil {
+		t.Fatal("Read followed a symlink leaving the vault")
+	}
+	if err := AtomicWrite(dir, "link.md", []byte("overwrite")); err != nil {
+		t.Fatalf("AtomicWrite over a symlink: %v", err)
+	}
+	if got, err := os.ReadFile(outside); err != nil || string(got) != "secret" {
+		t.Fatalf("outside file changed by AtomicWrite: %q, %v", got, err)
+	}
+	if got, err := Read(dir, "link.md"); err != nil || string(got) != "overwrite" {
+		t.Fatalf("link.md after AtomicWrite = %q, %v; want the new regular file", got, err)
+	}
+	if err := os.Symlink(outside, filepath.Join(dir, "link2.md")); err != nil {
+		t.Fatalf("second symlink: %v", err)
+	}
+	if err := Remove(dir, "link2.md"); err != nil {
+		t.Fatalf("Remove over a symlink: %v", err)
+	}
+	if got, err := os.ReadFile(outside); err != nil || string(got) != "secret" {
+		t.Fatalf("outside file changed by Remove: %q, %v", got, err)
 	}
 }
