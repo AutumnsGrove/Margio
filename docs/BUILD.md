@@ -541,7 +541,8 @@ land in. "Done when" is the gate — a slice is not done because the code exists
 - **Lands**: the header title edits in place (title is the filename, G22) and the ⋯ menu carries Rename and
   Delete; Rename queues `note.move` (same folder, NFC title) and the server rewrites incoming basename-only
   wikilinks in other live notes in the same transaction and log, one version per touched note attributed to
-  the reserved device `rename` (G20, D72); case-only renames and tombstoned destinations work; Delete confirms
+  the reserved device `rename` (G20, D72), only where the new basename still resolves to the moved note
+  (D73); case-only renames and tombstoned destinations (including case-only onto a tombstone) work; Delete confirms
   once in a dialog, tombstones via `note.delete`, and the toast's Undo re-creates the note at the same path.
 - **Done when**: rename moves the note and its title in the list, rewrites incoming basename links and
   leaves code/path links/self-links alone; case-only rename succeeds; empty, path-like and taken titles are

@@ -156,3 +156,77 @@ func fileID(t *testing.T, s *Store, path string) int64 {
 	}
 	return id
 }
+
+func TestMoveCaseOnlyOntoTombstonedPathWritesFile(t *testing.T) {
+	s := newTestStore(t)
+	eng, _ := newTestEngine(s)
+	ctx := context.Background()
+
+	old := pushOne(t, eng, "dev1", 1, sync.Op{Kind: sync.KindCreate, Path: "Ideas.md", Content: "old\n"}).HeadHash
+	pushOne(t, eng, "dev1", 2, sync.Op{Kind: sync.KindDelete, Path: "Ideas.md", BaseHash: old})
+	h := pushOne(t, eng, "dev1", 3, sync.Op{Kind: sync.KindCreate, Path: "ideas.md", Content: "new\n"}).HeadHash
+
+	// Case-only rename back onto the tombstoned spelling: files.path is UNIQUE, so the tombstone row
+	// must be the one revived rather than a second row taking its path.
+	res := pushOne(t, eng, "dev1", 4, sync.Op{Kind: sync.KindMove, Path: "ideas.md", ToPath: "Ideas.md", BaseHash: h})
+	if res.Result != sync.ResultOK {
+		t.Fatalf("case-only move onto tombstone: %+v", res)
+	}
+	if got, err := vault.Read(s.VaultDir(), "Ideas.md"); err != nil || string(got) != "new\n" {
+		t.Errorf("revived file = %q, %v", got, err)
+	}
+	if note, err := s.NoteByPath(ctx, "Ideas.md"); err != nil || note.Content != "new\n" {
+		t.Errorf("NoteByPath(Ideas.md) = %+v, %v", note, err)
+	}
+	if _, err := s.NoteByPath(ctx, "ideas.md"); err == nil {
+		t.Error("the old spelling is still a live note in the store")
+	}
+}
+
+func TestCaseOnlyMoveReResolvesPathLinks(t *testing.T) {
+	s := newTestStore(t)
+	eng, _ := newTestEngine(s)
+	ctx := context.Background()
+
+	h := pushOne(t, eng, "dev1", 1, sync.Op{Kind: sync.KindCreate, Path: "notes/idea.md", Content: "x\n"}).HeadHash
+	pushOne(t, eng, "dev1", 2, sync.Op{
+		Kind: sync.KindCreate, Path: "A.md",
+		Content: "See [[notes/idea.md]] and [md](notes/idea.md).\n",
+	})
+	res := pushOne(t, eng, "dev1", 3, sync.Op{Kind: sync.KindMove, Path: "notes/idea.md", ToPath: "notes/Idea.md", BaseHash: h})
+	if res.Result != sync.ResultOK {
+		t.Fatalf("case-only move: %+v", res)
+	}
+	out, _, err := s.Links(ctx, "A.md")
+	if err != nil {
+		t.Fatalf("Links: %v", err)
+	}
+	if len(out) != 2 {
+		t.Fatalf("outgoing = %+v", out)
+	}
+	for _, l := range out {
+		if l.DstPath != "notes/Idea.md" {
+			t.Errorf("path link %q still resolves to %q", l.DstRaw, l.DstPath)
+		}
+	}
+	_, targetBack, backErr := s.Links(ctx, "notes/Idea.md")
+	if backErr != nil {
+		t.Fatalf("target Links: %v", backErr)
+	}
+	if len(targetBack) == 0 || targetBack[0].Path != "A.md" {
+		t.Errorf("backlinks to the renamed path = %+v", targetBack)
+	}
+	_, edges, err := s.Graph(ctx)
+	if err != nil {
+		t.Fatalf("Graph: %v", err)
+	}
+	found := false
+	for _, e := range edges {
+		if e.Source == "A.md" && e.Target == "notes/Idea.md" {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("graph edges after case-only rename = %+v", edges)
+	}
+}

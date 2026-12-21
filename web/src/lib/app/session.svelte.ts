@@ -327,8 +327,10 @@ export class InkSession {
       )
       .sort((a, b) => b.updated_at - a.updated_at);
     this.toast = { message: `Renamed to ${target.title}` };
-    void this.pushSoon();
-    void this.loadLinks(target.path);
+    // Backlinks for the new path only exist once the move has been pushed, so reload after the sync.
+    void this.pushSoon().then(() => {
+      if (this.currentPath === target.path) void this.loadLinks(target.path);
+    });
     return null;
   }
 
@@ -376,7 +378,10 @@ export class InkSession {
     }
     this.toast = null;
     await this.openNote(path);
-    void this.pushSoon();
+    // The restored note's links are indexed on the server once the create is pushed.
+    void this.pushSoon().then(() => {
+      if (this.currentPath === path) void this.loadLinks(path);
+    });
   }
 
   /** The suggestion chips: contacts, bookmarks and related notes this note could mention. */

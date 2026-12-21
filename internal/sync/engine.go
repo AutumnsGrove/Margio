@@ -357,16 +357,14 @@ func (e *Engine) applyMove(ctx context.Context, tx Tx, device string, ts int64, 
 
 	var movedRow File
 	switch {
-	case sameFold:
-		// Case-only rename: the path_fold is unchanged, so the existing row is updated in place.
-		cur.Path = op.ToPath
+	case dest != nil && dest.Deleted:
+		// The destination row is a tombstone: tombstone the source first (a fold-equal destination
+		// may only become live once the source is not), then revive the destination row for the note.
+		cur.Deleted = true
 		cur.UpdatedAt = ts
 		if err = tx.SaveFile(ctx, *cur); err != nil {
 			return Result{}, err
 		}
-		movedRow = *cur
-	case dest != nil && dest.Deleted:
-		// The destination row is a tombstone: revive it for the moved note and tombstone the source.
 		dest.Kind = FileNote
 		dest.HeadHash = cur.HeadHash
 		dest.Size = cur.Size
@@ -376,11 +374,15 @@ func (e *Engine) applyMove(ctx context.Context, tx Tx, device string, ts int64, 
 			return Result{}, err
 		}
 		movedRow = *dest
-		cur.Deleted = true
+	case sameFold:
+		// Case-only rename onto its own free path: the path_fold is unchanged, so the existing row is
+		// updated in place.
+		cur.Path = op.ToPath
 		cur.UpdatedAt = ts
 		if err = tx.SaveFile(ctx, *cur); err != nil {
 			return Result{}, err
 		}
+		movedRow = *cur
 	default:
 		moved := File{
 			Path: op.ToPath, Kind: FileNote, HeadHash: cur.HeadHash, Size: cur.Size,
@@ -451,6 +453,16 @@ func (e *Engine) planLinkRewrites(ctx context.Context, tx Tx, oldPath, newPath s
 	}
 	sort.Strings(live)
 	sort.Slice(notes, func(i, j int) bool { return notes[i].Path < notes[j].Path })
+	// What the live paths will be once the move lands, so a rewritten link can be checked to resolve to
+	// the moved note rather than to another note that already has the new basename (D72).
+	post := make([]string, 0, len(live))
+	for _, p := range live {
+		if p == oldPath {
+			post = append(post, newPath)
+		} else if p != newPath {
+			post = append(post, p)
+		}
+	}
 	var plans []linkRewrite
 	for _, f := range notes {
 		if f.Path == oldPath || f.Path == newPath {
@@ -461,6 +473,11 @@ func (e *Engine) planLinkRewrites(ctx context.Context, tx Tx, oldPath, newPath s
 			return nil, err
 		}
 		if !linksTo(content, f.Path, oldPath, live) {
+			continue
+		}
+		if vault.ResolveBasename(f.Path, newTitle, post) != newPath {
+			// Rewriting would retarget the link to a different note (same-folder ranking); leave the
+			// old link as written rather than silently pointing it somewhere else.
 			continue
 		}
 		next := vault.RewriteWikilinks(content, oldTitle, newTitle)

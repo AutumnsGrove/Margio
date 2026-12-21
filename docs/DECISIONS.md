@@ -1103,3 +1103,22 @@ Settled 2026-12-21 while landing the note-menu slice (D70), each a small call th
   screen stays with S8b (G3).
 - **The phone toast sits above the tab bar.** The e2e run found Undo/Close covering the plus button on the
   phone; the toast now clears the 64 px tab bar below 760 px.
+
+## D73 — Note menu review fixes
+
+Settled 2026-12-21 from the pi-review pass on the note-menu slice (PR #22), each with a regression test.
+
+- **A rewrite that would retarget a link is skipped.** Before rewriting a note's incoming basename link,
+  the move checks that `ResolveBasename(source, newTitle, postMoveLive)` is the moved path. If another
+  live note already has the new basename and would win the D10 ranking for that source (for example a
+  same-folder note), the link is left as written rather than silently pointing it somewhere else.
+- **A case-only rename onto a tombstoned path revives the tombstone row.** `files.path` is UNIQUE and a
+  tombstone can share a fold with a live case variant, so `applyMove` now handles a tombstoned destination
+  before the in-place case-only branch: the source is tombstoned first, then the destination row is
+  revived. The live fold index never sees two rows and the push no longer fails on the constraint.
+- **A path change re-resolves every note's links.** `SaveFile` calls `resolveAllLinks` when the path
+  changes, not only when the tombstone flag flips, so path-qualified and markdown links to a case-only
+  renamed note update their `dst_path`, and backlinks and graph edges stay attached.
+- **The session reloads backlinks after the sync.** Rename and Delete's Undo wait for their push to
+  finish before reloading `/api/links/{path}`; loading before the move reached the server read an empty
+  backlink set and lost the footer strip and backlink chips until the note was reopened.

@@ -250,3 +250,54 @@ func TestMoveSkipsRewriteThatWouldExceedTheSizeLimit(t *testing.T) {
 		t.Errorf("skipped rewrite minted a version: %+v", got)
 	}
 }
+
+func TestMoveLeavesLinkAloneWhenNewBasenameResolvesElsewhere(t *testing.T) {
+	f := newFixture(t, "epoch-1")
+	a := f.device("dev-a", "Mac")
+	a.create("b/New.md", "already here\n")
+	h := a.create("a/Old.md", "body\n")
+	a.create("b/Note.md", "See [[Old]].\n")
+	a.create("a/Other.md", "See [[Old]] too.\n")
+	headBefore := f.headSeq()
+
+	res := a.push(a.op(Op{Kind: KindMove, Path: "a/Old.md", ToPath: "a/New.md", BaseHash: h}))[0]
+	if res.Result != ResultOK {
+		t.Fatalf("move = %+v", res)
+	}
+	// From b/, [[New]] prefers the same-folder b/New.md, so rewriting would silently retarget the link.
+	if got := f.liveContent("b/Note.md"); got != "See [[Old]].\n" {
+		t.Errorf("link that would retarget was rewritten: %q", got)
+	}
+	// From a/, [[New]] resolves to the moved note, so the rewrite is safe.
+	if got := f.liveContent("a/Other.md"); got != "See [[New]] too.\n" {
+		t.Errorf("safe incoming link not rewritten: %q", got)
+	}
+	if got := len(f.sinceAll()[headBefore:]); got != 2 {
+		t.Errorf("log rows = %d, want the move and one rewrite", got)
+	}
+}
+
+func TestMoveCaseOnlyOntoTombstonedPath(t *testing.T) {
+	f := newFixture(t, "epoch-1")
+	a := f.device("dev-a", "Mac")
+	old := a.create("Ideas.md", "old words\n")
+	if res := a.del("Ideas.md", old); res.Result != ResultOK {
+		t.Fatalf("delete = %+v", res)
+	}
+	h := a.create("ideas.md", "new words\n")
+
+	res := a.push(a.op(Op{Kind: KindMove, Path: "ideas.md", ToPath: "Ideas.md", BaseHash: h}))[0]
+	if res.Result != ResultOK || res.ToPath != "Ideas.md" {
+		t.Fatalf("case-only move onto tombstone = %+v", res)
+	}
+	if got := f.liveContent("Ideas.md"); got != "new words\n" {
+		t.Errorf("revived content = %q", got)
+	}
+	if got := f.liveContent("ideas.md"); got != "" {
+		t.Errorf("source still live: %q", got)
+	}
+	versions := f.versions("Ideas.md")
+	if len(versions) < 2 || versions[len(versions)-1].Kind != LogMove {
+		t.Errorf("destination versions = %+v", versions)
+	}
+}

@@ -5,7 +5,7 @@ import { afterPush, openApp, openNote } from './helpers';
 /** Starts a new note from the visible plus button and returns its path folder ("Inbox/"). */
 async function newNote(page: Page): Promise<void> {
   await page.locator('nav[aria-label="Main"] button[aria-label="New note"]:visible').click();
-  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: /^Untitled( \d+)?$/ })).toBeVisible();
 }
 
 /** Renames the open note through the header title field (Enter submits). */
@@ -64,6 +64,9 @@ test.describe('the note menu', () => {
       .click();
     await expect(page.getByRole('heading', { level: 1, name: 'Alpha note' })).toBeVisible();
     await renameOpenNote(page, 'Gamma note');
+    // Backlinks reload after the move is pushed, not from a server that has not seen it yet.
+    await expect(page.getByRole('button', { name: /1 backlink/ })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Beta note' })).toBeVisible();
 
     await expect
       .poll(async () => {

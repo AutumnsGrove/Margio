@@ -267,8 +267,9 @@ func (t *txn) SaveFile(ctx context.Context, f sync.File) error {
 	if err := t.afterFileWrite(ctx, f); err != nil {
 		return err
 	}
-	// A tombstone appearing or a path coming back changes what other notes' links resolve to.
-	if f.Deleted != wasDeleted {
+	// A tombstone appearing, a path coming back, or a path changing spelling (a case-only rename, D72)
+	// changes what other notes' path-qualified links resolve to; re-resolve them.
+	if f.Deleted != wasDeleted || pathChanged {
 		return t.resolveAllLinks(ctx)
 	}
 	return nil
