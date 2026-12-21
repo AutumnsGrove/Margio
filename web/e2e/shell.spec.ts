@@ -97,6 +97,36 @@ test.describe('the shell', () => {
     await expect(page.locator('.cm-editor')).toBeVisible();
   });
 
+  test('removing a margin note renumbers the rest and Undo brings it back (D65)', async ({
+    page,
+  }) => {
+    await openApp(page);
+    await openNote(page, 'Slow software');
+    await page.getByRole('button', { name: 'Reading' }).click();
+    const reading = page.getByRole('article', { name: 'Reading mode' });
+    await expect(reading.locator('.footnotes')).toContainText('A quiet footnote.');
+    await expect(reading.locator('.footnotes')).toContainText('Another quiet footnote.');
+    await afterPush(page, () =>
+      reading.getByRole('button', { name: 'Remove margin note 1' }).click(),
+    );
+    await expect(reading.locator('.footnotes')).not.toContainText('A quiet footnote.');
+    // The second note stays and is renumbered to 1.
+    await expect(reading.locator('.footnotes')).toContainText('Another quiet footnote.');
+    await expect(reading.locator('.footnotes .footnote-item')).toHaveAttribute('id', 'fn1');
+    await expect(reading.locator('.fn-remove')).toHaveText('Remove margin note 1');
+    await afterPush(page, () => page.getByRole('button', { name: 'Undo' }).click());
+    await expect(reading.locator('.footnotes')).toContainText('A quiet footnote.');
+    await expect(reading.locator('.footnotes')).toContainText('Another quiet footnote.');
+  });
+
+  test('a wikilink in live preview opens the linked note', async ({ page }) => {
+    await openApp(page);
+    await openNote(page, 'Slow software');
+    await page.locator('.cm-editor .cm-wikilink').first().click();
+    await expect(page.locator('.top .title')).toHaveText('Garden of small tools');
+    await expect(page.locator('.cm-editor')).toBeVisible();
+  });
+
   test('a wikilink in Reading mode opens the linked note', async ({ page }) => {
     await openApp(page);
     await openNote(page, 'Slow software');

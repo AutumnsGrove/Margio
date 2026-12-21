@@ -73,4 +73,11 @@ describe('remote images', () => {
     expect(isRemoteImage('/api/blobs/abc')).toBe(false);
     expect(remoteImageHost('not a url')).toBeUndefined();
   });
+
+  it('treats a protocol-relative src as remote too', () => {
+    expect(isRemoteImage('//tracker.example/pixel.png')).toBe(true);
+    expect(remoteImageHost('//tracker.example/pixel.png')).toBe('tracker.example');
+    expect(remoteImageHost('  //tracker.example/p.png  ')).toBe('tracker.example');
+    expect(remoteImageHost('///not-a-host')).toBeUndefined();
+  });
 });

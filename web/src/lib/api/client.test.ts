@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { ApiError, createApi, noteHref, type FetchFn } from './client';
+import { ApiError, createApi, listAllNotes, noteHref, type FetchFn } from './client';
 
 interface Call {
   url: string;
@@ -131,5 +131,49 @@ describe('the api client', () => {
       name: 'SyncError',
       code: 'gap',
     });
+  });
+});
+
+describe('listAllNotes', () => {
+  it('follows next_cursor until the last page', async () => {
+    const { fetch, calls } = fakeFetch({
+      '/api/notes?limit=2': {
+        json: {
+          notes: [
+            { path: 'a.md', hash: 'h', size: 1, updated_at: 3, title: 'a', tags: [] },
+            { path: 'b.md', hash: 'h', size: 1, updated_at: 2, title: 'b', tags: [] },
+          ],
+          next_cursor: 'c2',
+        },
+      },
+      '/api/notes?limit=2&cursor=c2': {
+        json: {
+          notes: [{ path: 'c.md', hash: 'h', size: 1, updated_at: 1, title: 'c', tags: [] }],
+          next_cursor: 'c3',
+        },
+      },
+      '/api/notes?limit=2&cursor=c3': { json: { notes: [] } },
+    });
+    const api = createApi(fetch);
+    const notes = await listAllNotes(api, 2);
+    expect(notes.map((n) => n.path)).toEqual(['a.md', 'b.md', 'c.md']);
+    expect(calls.map((c) => c.url)).toEqual([
+      '/api/notes?limit=2',
+      '/api/notes?limit=2&cursor=c2',
+      '/api/notes?limit=2&cursor=c3',
+    ]);
+  });
+
+  it('stops when a single page has no cursor', async () => {
+    const { fetch, calls } = fakeFetch({
+      '/api/notes?limit=1000': {
+        json: {
+          notes: [{ path: 'only.md', hash: 'h', size: 1, updated_at: 1, title: 'only', tags: [] }],
+        },
+      },
+    });
+    const api = createApi(fetch);
+    expect((await listAllNotes(api)).map((n) => n.path)).toEqual(['only.md']);
+    expect(calls).toHaveLength(1);
   });
 });

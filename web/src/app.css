@@ -658,6 +658,19 @@ pre.mermaid {
 .reading table {
   font-family: var(--font-ui);
 }
+.reading .fn-remove {
+  min-height: 32px;
+  margin-left: 8px;
+  padding: 2px 10px;
+  border: 1px solid var(--rule-strong);
+  border-radius: 8px;
+  color: var(--ink-dim);
+  font: 12px var(--font-ui);
+}
+.reading .fn-remove:hover {
+  color: var(--ink);
+  background: var(--hover);
+}
 
 /* Syntax highlighting classes (Lezer classHighlighter) */
 .tok-keyword,

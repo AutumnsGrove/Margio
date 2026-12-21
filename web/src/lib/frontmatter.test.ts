@@ -154,6 +154,55 @@ describe('tidyFrontmatter (D35, D65)', () => {
     expect(tidyFrontmatter(t, '2026-12-21')).toBe(t);
   });
 
+  it('keeps comments, blank lines, odd keys and block scalars byte-for-byte (D35)', () => {
+    const tricky = [
+      '---',
+      '# a comment about this note',
+      'aliases: [a]',
+      'description: |',
+      '  first line of the scalar',
+      '  second line: with a colon',
+      '',
+      'odd key.with dots: kept',
+      'title: The title',
+      'tags: [tools, writing]',
+      '---',
+      '',
+      'Body.',
+      '',
+    ].join('\n');
+    const out = tidyFrontmatter(tricky, '2026-12-21');
+    expect(out).toBe(
+      [
+        '---',
+        '# a comment about this note',
+        'description: |',
+        '  first line of the scalar',
+        '  second line: with a colon',
+        '',
+        'odd key.with dots: kept',
+        'title: The title',
+        'updated: 2026-12-21',
+        'tags: [tools, writing]',
+        'aliases: [a]',
+        '---',
+        '',
+        'Body.',
+        '',
+      ].join('\n'),
+    );
+    // Nothing was lost: every non-owned line is present verbatim, in order.
+    for (const line of [
+      '# a comment about this note',
+      '  first line of the scalar',
+      '  second line: with a colon',
+      'odd key.with dots: kept',
+      'title: The title',
+    ]) {
+      expect(out).toContain(line);
+    }
+  });
+
   it('names the four owned keys', () => {
     expect([...APP_OWNED_KEYS]).toEqual(['created', 'updated', 'tags', 'aliases']);
   });

@@ -21,6 +21,18 @@
 
   $effect(() => {
     if (!host || !html) return;
+    // One Remove control per margin note; the shell renumbers the rest (D65).
+    for (const item of host.querySelectorAll('li.footnote-item')) {
+      if (item.querySelector('.fn-remove')) continue;
+      const n = /^fn(\d+)$/.exec(item.id)?.[1];
+      if (!n) continue;
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'fn-remove';
+      button.dataset.removeFootnote = n;
+      button.textContent = `Remove margin note ${n}`;
+      item.append(button);
+    }
     for (const pre of host.querySelectorAll('pre.mermaid')) {
       const code = pre.textContent ?? '';
       pre.classList.add('mermaid-block');
@@ -44,24 +56,17 @@
     }
   });
 
-  async function openTarget(target: string): Promise<void> {
-    const wanted = target.replace(/\.md$/i, '').toLowerCase();
-    const match = session.notes.find(
-      (n) => n.path.toLowerCase() === `${wanted}.md` || n.title.toLowerCase() === wanted,
-    );
-    if (!match) {
-      session.toast = { message: `No note called ${target} yet` };
-      return;
-    }
-    await session.openNote(match.path);
-  }
-
   function onClick(event: MouseEvent): void {
     const el = event.target as HTMLElement;
     const note = el.closest<HTMLElement>('[data-note]');
     if (note) {
       event.preventDefault();
-      void openTarget(note.dataset.note ?? '');
+      void session.openTarget(note.dataset.note ?? '');
+      return;
+    }
+    const remove = el.closest<HTMLElement>('[data-remove-footnote]');
+    if (remove) {
+      void session.removeMarginNote(Number(remove.dataset.removeFootnote));
       return;
     }
     const load = el.closest<HTMLElement>('.rimg-load');

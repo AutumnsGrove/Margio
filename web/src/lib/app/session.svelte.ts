@@ -5,12 +5,14 @@
  */
 import {
   createApi,
+  listAllNotes,
   type InkApi,
   type LinkInfo,
   type NoteSummary,
   type UpdateState,
 } from '../api/client';
 import { parseFrontmatter, removeProperty, setProperty, tidyFrontmatter } from '../frontmatter';
+import { deleteFootnote } from '../markdown/footnotes';
 import { todayISO } from './paths';
 import { hashContent } from '../store/hash';
 import { IdbReplica, newDeviceId } from '../store/replica';
@@ -107,8 +109,8 @@ export class InkSession {
   async refreshNotes(): Promise<void> {
     if (!this.api) return;
     try {
-      const res = await this.api.listNotes({ limit: 1000 });
-      this.notes = res.notes.sort((a, b) => b.updated_at - a.updated_at);
+      const all = await listAllNotes(this.api);
+      this.notes = all.sort((a, b) => b.updated_at - a.updated_at);
       return;
     } catch {
       // Offline or the server is down: fall back to what the replica holds.
@@ -169,6 +171,20 @@ export class InkSession {
       try {
         const head = await this.api.getNote(path);
         content = head.content;
+        // Seed the replica with the server's head so the next edit's outbox op carries the right
+        // base_hash (an update against the real head, never a create that would conflict).
+        if (this.replica) {
+          const replica = this.replica;
+          await replica.transaction(async (tx) => {
+            await tx.putNote({
+              path: head.path,
+              hash: head.hash,
+              content: head.content,
+              updatedAt: head.updated_at,
+              deleted: false,
+            });
+          });
+        }
       } catch {
         this.toast = { message: 'That note could not be opened' };
         return;
@@ -181,6 +197,19 @@ export class InkSession {
     this.drawer = false;
     this.chipsVisible = false;
     await this.loadLinks(path);
+  }
+
+  /** Follows a wikilink target: a path or a note title, by path or basename (D10). */
+  async openTarget(target: string): Promise<void> {
+    const wanted = target.replace(/\.md$/i, '').toLowerCase();
+    const match = this.notes.find(
+      (n) => n.path.toLowerCase() === `${wanted}.md` || n.title.toLowerCase() === wanted,
+    );
+    if (!match) {
+      this.toast = { message: `No note called ${target} yet` };
+      return;
+    }
+    await this.openNote(match.path);
   }
 
   async loadLinks(path: string): Promise<void> {
@@ -325,6 +354,23 @@ export class InkSession {
     await this.flushSave();
     this.toast = {
       message: `Removed ${key}`,
+      undo: () => {
+        this.content = before;
+        void this.flushSave();
+        this.toast = null;
+      },
+    };
+  }
+
+  /** Deletes a margin note (its reference and definition) and renumbers the rest (D65). */
+  async removeMarginNote(n: number): Promise<void> {
+    const before = this.content;
+    const next = deleteFootnote(this.content, n);
+    if (next === before) return;
+    this.content = next;
+    await this.flushSave();
+    this.toast = {
+      message: `Removed margin note ${n}`,
       undo: () => {
         this.content = before;
         void this.flushSave();

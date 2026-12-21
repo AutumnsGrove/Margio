@@ -197,9 +197,10 @@ export function removeProperty(text: string, key: string): string {
 
 /**
  * The one automatic rewrite the app may make (D35, D65): the owned keys are moved to the end of the block
- * in their fixed order (created, updated, tags, aliases) with `updated` set to `now`; `created` is added
- * when absent. Every other key, value and position stays byte-for-byte. Returns the text unchanged when it
- * already matches.
+ * in their fixed order (created, updated, tags, aliases) with `updated` set to `now`. Every other line in
+ * the block — comments, blank lines, keys the reader does not recognise, continuation lines of a block
+ * scalar — is kept byte-for-byte, in place; only the spans of the four owned properties are lifted out.
+ * Returns the text unchanged when it already matches.
  */
 export function tidyFrontmatter(text: string, now: string): string {
   if (hasMalformedFrontmatter(text)) return text;
@@ -207,30 +208,43 @@ export function tidyFrontmatter(text: string, now: string): string {
   const t = normalize(text);
   const fm = parseFrontmatter(t);
   const owned = new Set<string>(APP_OWNED_KEYS);
-  const keep = fm.properties.filter((p) => !owned.has(p.key));
-  const ownedProps = new Map<string, Property>();
-  for (const p of fm.properties) {
-    if (owned.has(p.key)) ownedProps.set(p.key, p);
-  }
-  const created = ownedProps.get('created');
+  const ownedProps = fm.properties.filter((p) => owned.has(p.key));
+  const ownedByKey = new Map<string, Property>();
+  for (const p of ownedProps) ownedByKey.set(p.key, p);
+
   const rendered = new Map<string, string>();
+  const created = ownedByKey.get('created');
   if (created) rendered.set('created', formatProperty('created', created.value, false));
   rendered.set('updated', formatProperty('updated', now, false));
   for (const key of ['tags', 'aliases'] as const) {
-    const p = ownedProps.get(key);
+    const p = ownedByKey.get(key);
     if (p) rendered.set(key, formatProperty(key, p.items, p.inlineList));
   }
-  const noBlock = fm.insertAt === undefined;
-  const body = noBlock ? t : t.slice(fm.bodyStart);
-  const blockLines: string[] = [];
-  for (const p of keep) {
-    blockLines.push(t.slice(p.start, p.end).replace(/\n$/, ''));
-  }
+  const ownedLines: string[] = [];
   for (const key of APP_OWNED_KEYS) {
     const line = rendered.get(key);
-    if (line !== undefined) blockLines.push(line);
+    if (line !== undefined) ownedLines.push(line);
   }
-  const next = `---\n${blockLines.join('\n')}\n---\n${body}`;
+
+  if (fm.insertAt === undefined) {
+    const next = `---\n${ownedLines.join('\n')}\n---\n${t}`;
+    const out = crlf ? next.replace(/\n/g, '\r\n') : next;
+    return out === text ? text : out;
+  }
+
+  // The raw block between the opening and closing `---`, minus the owned properties' spans.
+  const blockStart = t.indexOf('\n') + 1;
+  const blockEnd = fm.insertAt;
+  let kept = '';
+  let pos = blockStart;
+  for (const p of [...ownedProps].sort((a, b) => a.start - b.start)) {
+    kept += t.slice(pos, p.start);
+    pos = p.end;
+  }
+  kept += t.slice(pos, blockEnd);
+  if (kept !== '' && !kept.endsWith('\n')) kept += '\n';
+  const block = `${kept}${ownedLines.join('\n')}${ownedLines.length > 0 ? '\n' : ''}`;
+  const next = `${t.slice(0, blockStart)}${block}${t.slice(blockEnd)}`;
   const out = crlf ? next.replace(/\n/g, '\r\n') : next;
   return out === text ? text : out;
 }

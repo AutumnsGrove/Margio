@@ -995,3 +995,29 @@ Settled 2026-12-21 while landing S4, each a small call the spec left open; all a
   Mermaid renders lazily with `securityLevel: 'strict'`, and its SVG gets `role="img"` + an accessible name.
 - **The web build size budget rises to 10 MB** (the editor bundle), and the CI `e2e` job runs Chromium and
   WebKit desktop plus WebKit phone against one real binary and one synthetic vault per project.
+
+## D67 — S4 review fixes
+
+Settled 2026-12-21 from the pi-review pass on S4 (PR #18), each with a regression test.
+
+- **Tidy frontmatter never loses a line.** `tidyFrontmatter` now lifts out only the spans of the four owned
+  properties and keeps every other line of the block byte-for-byte (comments, blank lines, unrecognised keys,
+  block-scalar continuation lines), then appends the owned keys in their fixed order.
+- **The note list follows `next_cursor`.** `listAllNotes` pages through `/api/notes` to the last page, so a
+  vault over the 1,000-note page limit shows every note in the list, Folders/Tags tabs, chips and collision
+  checks.
+- **Protocol-relative remote images are remote.** `remoteImageHost` treats `//host/...` as remote alongside
+  `http(s)://`, and both Reading mode and the live preview use that one predicate, so such an image waits
+  behind its own Load tap instead of fetching under the `img-src https:` CSP.
+- **Live preview wikilinks navigate.** The editor host delegates `[data-note]` clicks to
+  `session.openTarget`, the same path Reading mode uses.
+- **The callout marker range ends at the line.** `[!type] Title` is replaced from the marker to the end of
+  the line with the title widget: the title draws once and no newline is swallowed.
+- **CRLF notes stay CRLF.** The editor detects the note's line separator and sets `EditorState.lineSeparator`;
+  the change listener and the sync effect compare and emit via `state.sliceDoc()`, so a CRLF note round-trips
+  byte-for-byte through an edit.
+- **An API-opened note seeds the replica.** When `openNote` falls back to `GET /api/notes/{path}`, the fetched
+  head (hash included) is written to the replica so the next edit is an update against the real head rather
+  than a conflicting `note.create`.
+- **Deleting a margin note is wired into the UI.** Each footnote item in Reading mode has a Remove button;
+  `session.removeMarginNote` calls `deleteFootnote` (renumbering the rest, D65), saves, and offers Undo.

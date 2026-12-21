@@ -4,7 +4,7 @@
 
   import type { InkSession } from '../app/session.svelte';
   import * as cmd from '../editor/commands';
-  import { livePreviewExtensions } from '../editor/livePreview';
+  import { lineSeparatorOf, livePreviewExtensions } from '../editor/livePreview';
 
   let { session }: { session: InkSession } = $props();
 
@@ -19,6 +19,7 @@
       parent: host,
       doc,
       extensions: livePreviewExtensions({
+        lineSeparator: lineSeparatorOf(doc),
         onChange: (text) => {
           if (!syncing) session.onEdit(text);
         },
@@ -37,7 +38,7 @@
       mount(path, doc);
       return;
     }
-    if (view.state.doc.toString() !== doc) {
+    if (view.state.sliceDoc() !== doc) {
       syncing = true;
       view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: doc } });
       syncing = false;
@@ -48,6 +49,15 @@
     view?.destroy();
     view = undefined;
   });
+
+  /** Live-preview wikilinks and embeds carry data-note; follow them the same way Reading mode does. */
+  function onClick(event: MouseEvent): void {
+    const el = event.target as HTMLElement;
+    const note = el.closest<HTMLElement>('[data-note]');
+    if (!note) return;
+    event.preventDefault();
+    void session.openTarget(note.dataset.note ?? '');
+  }
 
   /** Runs a format-bar command against the live editor. */
   export function run(name: string): void {
@@ -67,4 +77,7 @@
   }
 </script>
 
-<div class="editor-host" bind:this={host}></div>
+<!-- The rendered wikilink anchors are the interactive elements; the container only delegates their clicks,
+     the same way Reading mode does. -->
+<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+<div class="editor-host" bind:this={host} onclick={onClick}></div>

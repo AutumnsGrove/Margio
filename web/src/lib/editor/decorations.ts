@@ -14,7 +14,7 @@ import {
 } from '@codemirror/state';
 import { Decoration, type DecorationSet, EditorView } from '@codemirror/view';
 
-import { scanWikiLinks } from '../markdown/links';
+import { remoteImageHost, scanWikiLinks } from '../markdown/links';
 import {
   CalloutTitleWidget,
   EmbedWidget,
@@ -144,7 +144,7 @@ export function buildDecorations(
               if (m) {
                 const alt = m[1];
                 const src = m[2];
-                const widget = /^https?:\/\//i.test(src)
+                const widget = remoteImageHost(src)
                   ? new RemoteImageWidget(src, alt)
                   : new ImageWidget(src, alt);
                 deco.push(Decoration.replace({ widget }).range(from, to));
@@ -207,21 +207,15 @@ export function buildDecorations(
               if (m) {
                 const kind = m[2].toLowerCase();
                 lineDeco(line.from, `cm-callout cm-callout-${kind}`);
+                // The title rule replaces the marker and the source title together (to the end of the line,
+                // never past it), so the title is drawn once and no newline is swallowed.
                 const markerStart = line.from + m[1].length;
-                const markerEnd =
-                  markerStart +
-                  4 +
-                  m[2].length +
-                  (line.text[m[1].length + 4 + m[2].length] === '+' ||
-                  line.text[m[1].length + 4 + m[2].length] === '-'
-                    ? 1
-                    : 0);
                 const title = m[3].trim() || kind.charAt(0).toUpperCase() + kind.slice(1);
                 if (!active.has(n)) {
                   deco.push(
                     Decoration.replace({ widget: new CalloutTitleWidget(title) }).range(
                       markerStart,
-                      markerEnd,
+                      line.to,
                     ),
                   );
                 }

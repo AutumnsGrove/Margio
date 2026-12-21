@@ -3,8 +3,9 @@ import { EditorSelection, EditorState } from '@codemirror/state';
 import { describe, expect, it } from 'vitest';
 
 import { buildDecorations } from './decorations';
-import { livePreviewExtensions } from './livePreview';
+import { editorState, lineSeparatorOf, livePreviewExtensions } from './livePreview';
 import {
+  CalloutTitleWidget,
   EmbedWidget,
   FrontmatterWidget,
   ImageWidget,
@@ -114,6 +115,20 @@ describe('live preview decorations', () => {
     expect(local.src).toBe('/api/blobs/abc');
   });
 
+  it('keeps a protocol-relative image behind the Load widget as well', () => {
+    const doc =
+      '![x](//tracker.example/p.png)' +
+      String.fromCharCode(10) +
+      String.fromCharCode(10) +
+      'text' +
+      String.fromCharCode(10);
+    const seen = decos(doc, cursorEnd(doc));
+    const remote = seen.find((s) => s.widget instanceof RemoteImageWidget)
+      ?.widget as RemoteImageWidget;
+    expect(remote?.src).toBe('//tracker.example/p.png');
+    expect(seen.some((s) => s.widget instanceof ImageWidget)).toBe(false);
+  });
+
   it('renders inline and display math as KaTeX widgets', () => {
     const doc = 'euler $e^{i\\pi} = -1$ yes\n\n$$\n\\frac{a}{b}\n$$\n';
     const seen = decos(doc, cursorEnd(doc));
@@ -145,12 +160,23 @@ describe('live preview decorations', () => {
     expect(inside).toHaveLength(0);
   });
 
-  it('styles a callout and hides its marker on inactive lines', () => {
+  it('styles a callout and draws its title once, never eating the next line', () => {
     const doc = '> [!tip] A gentle tip\n> body\n\ntext\n\n';
     const seen = decos(doc, cursorEnd(doc));
     expect(seen.some((s) => s.cls === 'cm-callout cm-callout-tip')).toBe(true);
     expect(seen.some((s) => s.cls === 'cm-quote')).toBe(true);
-    expect(seen.some((s) => s.text === '[!tip]')).toBe(true);
+    const replaced = seen.find((s) => s.widget instanceof CalloutTitleWidget)!;
+    expect(replaced.text).toBe('[!tip] A gentle tip');
+    expect((replaced.widget as CalloutTitleWidget).title).toBe('A gentle tip');
+    // The body line and the text after it are untouched.
+    expect(seen.some((s) => s.widget && s.text?.includes('body'))).toBe(false);
+    // An untitled callout takes the capitalised kind as its title and stops at the line's end.
+    const untitledDoc = '> [!note]\n> body\n\n';
+    const untitled = decos(untitledDoc, untitledDoc.length).find(
+      (s) => s.widget instanceof CalloutTitleWidget,
+    )!;
+    expect(untitled.text).toBe('[!note]');
+    expect((untitled.widget as CalloutTitleWidget).title).toBe('Note');
   });
 
   it('replaces a Mermaid fence with a diagram widget via the injected renderer', () => {
@@ -165,5 +191,29 @@ describe('live preview decorations', () => {
     const seen = decos(doc, cursorEnd(doc));
     expect(seen.some((s) => s.widget instanceof MermaidWidget)).toBe(false);
     expect(seen.some((s) => s.cls?.startsWith('cm-h'))).toBe(false);
+  });
+});
+
+describe('line endings (byte-for-byte round trip)', () => {
+  it('keeps CRLF through an edit when the note is CRLF', () => {
+    const doc = 'one\r\ntwo\r\n';
+    expect(lineSeparatorOf(doc)).toBe('\r\n');
+    let state = editorState(doc, { lineSeparator: lineSeparatorOf(doc) });
+    expect(state.sliceDoc()).toBe(doc);
+    state = state.update({ changes: { from: 3, insert: ' and a half' } }).state;
+    expect(state.sliceDoc()).toBe('one and a half\r\ntwo\r\n');
+  });
+
+  it('leaves an LF note as LF and a lone CR as CR', () => {
+    expect(lineSeparatorOf('one\ntwo\n')).toBeUndefined();
+    expect(lineSeparatorOf('one\rtwo\r')).toBe('\r');
+    const state = editorState('one\ntwo\n');
+    expect(state.sliceDoc()).toBe('one\ntwo\n');
+  });
+
+  it('slices an unchanged CRLF document identically', () => {
+    const doc = '# Title\r\n\r\nbody\r\n';
+    const state = editorState(doc, { lineSeparator: lineSeparatorOf(doc) });
+    expect(state.sliceDoc()).toBe(doc);
   });
 });

@@ -111,6 +111,22 @@ export interface InkApi {
   transport: Transport;
 }
 
+/**
+ * Every note, following `next_cursor` to the last page: the real vault is over 2,100 notes and one page
+ * holds at most 1,000, so a single request would silently hide more than half of it (G6 audit).
+ */
+export async function listAllNotes(api: InkApi, pageSize = 1000): Promise<NoteSummary[]> {
+  const all: NoteSummary[] = [];
+  let cursor: string | undefined;
+  for (let pages = 0; pages < 100; pages++) {
+    const res = await api.listNotes({ limit: pageSize, cursor });
+    all.push(...res.notes);
+    if (!res.next_cursor || res.notes.length === 0) break;
+    cursor = res.next_cursor;
+  }
+  return all;
+}
+
 export function createApi(fetchFn: FetchFn = fetch): InkApi {
   async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
     const init: RequestInit = { method, headers: { Accept: 'application/json' } };

@@ -65,9 +65,10 @@ note(
     '',
     '![a remote pixel](https://tracker.example/pixel.png)',
     '',
-    'A margin note.[^1]',
+    'A margin note.[^1] and a second one.[^2]',
     '',
     '[^1]: A quiet footnote.',
+    '[^2]: Another quiet footnote.',
     '',
   ].join('\n'),
 );

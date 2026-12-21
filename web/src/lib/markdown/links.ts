@@ -84,14 +84,22 @@ export function scanWikiLinks(text: string): WikiLink[] {
   return out;
 }
 
-/** The host of a remote image URL, for the "load from <host>" control (never the full URL in copy). */
+/**
+ * The host of a remote image URL, for the "load from <host>" control (never the full URL in copy).
+ * http(s):// and protocol-relative `//host/...` both count as remote: the production CSP allows
+ * `img-src https:`, so a protocol-relative src would resolve over HTTPS and fetch without a tap.
+ */
 export function remoteImageHost(src: string): string | undefined {
-  if (!/^https?:\/\//i.test(src)) return undefined;
+  const s = src.trim();
+  let url: URL;
   try {
-    return new URL(src).host;
+    if (s.startsWith('//') && !s.startsWith('///')) url = new URL(`https:${s}`);
+    else if (/^https?:\/\//i.test(s)) url = new URL(s);
+    else return undefined;
   } catch {
     return undefined;
   }
+  return url.host || undefined;
 }
 
 /** True for an `http(s)://` image source: these never load on their own (G13, D65). */

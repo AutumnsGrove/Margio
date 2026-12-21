@@ -108,6 +108,12 @@ describe('renderReading: remote images (G13, D65)', () => {
     expect(el.querySelectorAll('.rimg button')).toHaveLength(2);
   });
 
+  it('blocks a protocol-relative remote image too, it never gets a src', async () => {
+    const el = await render('![x](//tracker.example/p.png)');
+    expect(el.querySelector('img')).toBeNull();
+    expect(el.querySelector('.rimg')?.getAttribute('data-host')).toBe('tracker.example');
+  });
+
   it('leaves a local image as a plain img', async () => {
     const el = await render('![alt](/api/blobs/abc)');
     expect(el.querySelector('img')?.getAttribute('src')).toBe('/api/blobs/abc');
