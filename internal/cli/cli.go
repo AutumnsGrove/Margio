@@ -13,11 +13,15 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/AutumnsGrove/ink/internal/config"
 	"github.com/AutumnsGrove/ink/internal/server"
+	"github.com/AutumnsGrove/ink/internal/store"
+	"github.com/AutumnsGrove/ink/internal/sync"
+	"github.com/AutumnsGrove/ink/internal/vault"
 	"github.com/AutumnsGrove/ink/internal/version"
 	"github.com/AutumnsGrove/ink/internal/webui"
 )
@@ -38,7 +42,11 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	case "healthcheck":
 		return runHealthcheck(ctx, args[1:], stdout, stderr)
 	case "snapshot":
-		return runSnapshot(args[1:], stdout, stderr)
+		return runSnapshot(ctx, args[1:], stdout, stderr)
+	case "doctor":
+		return runDoctor(ctx, args[1:], stdout, stderr)
+	case "reindex":
+		return runReindex(ctx, args[1:], stdout, stderr)
 	case "version", "--version", "-version":
 		fmt.Fprintln(stdout, version.Version)
 		return 0
@@ -58,13 +66,16 @@ func usage(w io.Writer) {
 Usage:
   ink serve [-addr 127.0.0.1:8902]   run the server
   ink healthcheck [-addr host:port]  ask the local /healthz whether it is up
-  ink snapshot                       snapshot the database (no-op until the data layer)
+  ink snapshot [-data DIR]           snapshot the database with VACUUM INTO (no-op before one exists)
+  ink doctor [-data DIR] [-env FILE] check binding, data dir, .env, database and backup heartbeat
+  ink reindex [-data DIR]            rebuild the index and heads from the vault directory
   ink version                        print the build string
   ink help                           show this text
 `)
 }
 
-// runServe runs the HTTP server until ctx is cancelled. It takes no stdout because the server only logs.
+// runServe runs the HTTP server until ctx is cancelled: it opens the data layer (SQLite, the vault
+// directory and its watcher), wires the sync engine into the HTTP API, and serves until ctx ends.
 func runServe(ctx context.Context, args []string, stderr io.Writer) int {
 	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
 	fs.SetOutput(stderr)
@@ -83,11 +94,51 @@ func runServe(ctx context.Context, args []string, stderr io.Writer) int {
 	}
 
 	log := slog.New(slog.NewTextHandler(stderr, nil))
-	if err := server.New(version.Version, log, webui.Dist(), cfg).Run(ctx, cfg.Addr); err != nil {
+	st, err := store.Open(ctx, cfg.DataDir)
+	if err != nil {
+		fmt.Fprintf(stderr, "ink: serve: %v\n", err)
+		return 1
+	}
+	defer func() { _ = st.Close() }()
+	eng := sync.New(st)
+
+	watchCtx, stopWatch := context.WithCancel(ctx)
+	defer stopWatch()
+	watcher, watchErr := vault.NewWatcher(st.VaultDir(), func(rel string) {
+		if recErr := st.ReconcilePath(watchCtx, eng, rel); recErr != nil {
+			// Never log the path (a path is a title): the reason class only.
+			log.Warn("vault change not applied", "reason", errReason(recErr))
+		}
+	})
+	if watchErr != nil {
+		fmt.Fprintf(stderr, "ink: serve: watch vault: %v\n", watchErr)
+		return 1
+	}
+	defer func() { _ = watcher.Close() }()
+	go func() {
+		if runErr := watcher.Run(watchCtx); runErr != nil && watchCtx.Err() == nil {
+			log.Warn("vault watcher stopped", "reason", errReason(runErr))
+		}
+	}()
+
+	srv := server.New(version.Version, log, webui.Dist(), cfg, server.WithData(st, eng))
+	if err := srv.Run(ctx, cfg.Addr); err != nil {
 		fmt.Fprintf(stderr, "ink: serve: %v\n", err)
 		return 1
 	}
 	return 0
+}
+
+// errReason is the log-safe class of an error: a short token, never a path, a note or SQL.
+func errReason(err error) string {
+	switch {
+	case errors.Is(err, sync.ErrInvalid):
+		return "invalid path"
+	case errors.Is(err, sync.ErrNotFound):
+		return "not found"
+	default:
+		return "io"
+	}
 }
 
 // healthcheck asks the loopback /healthz. It is the binary's own HEALTHCHECK in the distroless image, where
@@ -170,14 +221,68 @@ func loopbackHealthURL(addr string) (string, error) {
 	return "http://" + net.JoinHostPort(host, port) + "/healthz", nil
 }
 
-// runSnapshot is deliberately a no-op in S1: there is no database to snapshot yet. S3 replaces this with
-// VACUUM INTO. The watcher in S9 can already call it and succeed.
-func runSnapshot(args []string, stdout, stderr io.Writer) int {
+// dataDirFromEnv is the default data directory for the CLI subcommands: INK_DATA_DIR, or ./data.
+func dataDirFromEnv() string {
+	if v := strings.TrimSpace(os.Getenv("INK_DATA_DIR")); v != "" {
+		return v
+	}
+	return "./data"
+}
+
+// runSnapshot writes a consistent database copy with VACUUM INTO to data/backups/pre-update.db, the file
+// the update watcher restores on a failed update (docs/UPDATE.md). While no database exists it is a
+// successful no-op, which is what lets the S9 watcher call it before the data layer has ever run.
+func runSnapshot(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("snapshot", flag.ContinueOnError)
 	fs.SetOutput(stderr)
+	dataDir := fs.String("data", dataDirFromEnv(), "data directory (default from INK_DATA_DIR or ./data)")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
-	fmt.Fprintln(stdout, "snapshot: no database yet; nothing to snapshot")
+	if _, err := os.Stat(store.DBPath(*dataDir)); errors.Is(err, os.ErrNotExist) {
+		fmt.Fprintln(stdout, "snapshot: no database yet; nothing to snapshot")
+		return 0
+	} else if err != nil {
+		fmt.Fprintf(stderr, "ink: snapshot: %v\n", err)
+		return 1
+	}
+	st, err := store.Open(ctx, *dataDir)
+	if err != nil {
+		fmt.Fprintf(stderr, "ink: snapshot: %v\n", err)
+		return 1
+	}
+	defer func() { _ = st.Close() }()
+	dest := filepath.Join(store.BackupDir(*dataDir), "pre-update.db")
+	if err := st.Snapshot(ctx, dest); err != nil {
+		fmt.Fprintf(stderr, "ink: snapshot: %v\n", err)
+		return 1
+	}
+	fmt.Fprintf(stdout, "snapshot: wrote %s\n", dest)
+	return 0
+}
+
+// runReindex rebuilds the index and heads from the vault directory (docs/BUILD.md §8 S3): every .md file
+// on disk is applied as device "reindex" (content identical to the head mints nothing), live notes gone
+// from the disk are tombstoned, and every link is re-resolved.
+func runReindex(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("reindex", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	dataDir := fs.String("data", dataDirFromEnv(), "data directory (default from INK_DATA_DIR or ./data)")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	st, err := store.Open(ctx, *dataDir)
+	if err != nil {
+		fmt.Fprintf(stderr, "ink: reindex: %v\n", err)
+		return 1
+	}
+	defer func() { _ = st.Close() }()
+	res, err := st.Reindex(ctx, sync.New(st))
+	if err != nil {
+		fmt.Fprintf(stderr, "ink: reindex: %v\n", err)
+		return 1
+	}
+	fmt.Fprintf(stdout, "reindex: %d files, %d tombstoned, %d versions minted\n",
+		res.Files, res.Tombstoned, res.Versions)
 	return 0
 }
