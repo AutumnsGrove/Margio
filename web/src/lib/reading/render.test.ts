@@ -153,6 +153,13 @@ describe('renderReading: extras', () => {
     expect(el.textContent).not.toContain('[ ]');
   });
 
+  it('numbers task checkboxes by the line in the whole note, frontmatter included', async () => {
+    const el = await render('---\ntags: [x]\n---\n\nintro\n\n- [ ] one\n');
+    const box = el.querySelector<HTMLInputElement>('input.task-box')!;
+    // Lines: 0 ---, 1 tags, 2 ---, 3 blank, 4 intro, 5 blank, 6 task.
+    expect(box.getAttribute('data-task-line')).toBe('6');
+  });
+
   it('renders a mermaid fence as an unhighlighted pre.mermaid for the shell to draw', async () => {
     const el = await render('```mermaid\ngraph TD; A-->B;\n```\n');
     const pre = el.querySelector('pre.mermaid')!;

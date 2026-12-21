@@ -1,0 +1,110 @@
+<script lang="ts">
+  import { renderReading } from '../reading/render';
+  import type { InkSession } from '../app/session.svelte';
+
+  let { session }: { session: InkSession } = $props();
+  let host: HTMLDivElement;
+  let html = $state('');
+
+  // Render (async: lazily loaded code grammars) and draw Mermaid after the HTML lands.
+  $effect(() => {
+    const content = session.content;
+    let cancelled = false;
+    void renderReading(content).then((out) => {
+      if (cancelled) return;
+      html = out;
+    });
+    return () => {
+      cancelled = true;
+    };
+  });
+
+  $effect(() => {
+    if (!host || !html) return;
+    for (const pre of host.querySelectorAll('pre.mermaid')) {
+      const code = pre.textContent ?? '';
+      pre.classList.add('mermaid-block');
+      void import('mermaid').then(async ({ default: mermaid }) => {
+        mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', theme: 'dark' });
+        try {
+          const { svg } = await mermaid.render(
+            `ink-read-${Math.random().toString(36).slice(2)}`,
+            code,
+          );
+          pre.innerHTML = svg;
+          const drawn = pre.querySelector('svg');
+          if (drawn) {
+            drawn.setAttribute('role', 'img');
+            drawn.setAttribute('aria-label', 'Mermaid diagram');
+          }
+        } catch {
+          pre.textContent = 'Mermaid diagram could not be drawn';
+        }
+      });
+    }
+  });
+
+  async function openTarget(target: string): Promise<void> {
+    const wanted = target.replace(/\.md$/i, '').toLowerCase();
+    const match = session.notes.find(
+      (n) => n.path.toLowerCase() === `${wanted}.md` || n.title.toLowerCase() === wanted,
+    );
+    if (!match) {
+      session.toast = { message: `No note called ${target} yet` };
+      return;
+    }
+    await session.openNote(match.path);
+  }
+
+  function onClick(event: MouseEvent): void {
+    const el = event.target as HTMLElement;
+    const note = el.closest<HTMLElement>('[data-note]');
+    if (note) {
+      event.preventDefault();
+      void openTarget(note.dataset.note ?? '');
+      return;
+    }
+    const load = el.closest<HTMLElement>('.rimg-load');
+    if (load) {
+      const box = load.closest<HTMLElement>('.rimg');
+      const src = box?.dataset.src;
+      if (box && src) {
+        const img = document.createElement('img');
+        img.src = src;
+        img.alt = box.querySelector('.rimg-alt')?.textContent ?? '';
+        img.referrerPolicy = 'no-referrer';
+        box.replaceChildren(img);
+      }
+    }
+  }
+
+  function onChange(event: Event): void {
+    const box = event.target as HTMLInputElement;
+    if (!box.classList.contains('task-box')) return;
+    const line = Number(box.dataset.taskLine ?? '-1');
+    if (line < 0) return;
+    const lines = session.content.split('\n');
+    const current = lines[line];
+    if (current === undefined) return;
+    lines[line] = current.replace(
+      /^(\s*(?:[-*+]\s+)?)\[([ xX])\]/,
+      (_m, pre: string) => `${pre}[${box.checked ? 'x' : ' '}]`,
+    );
+    session.onEdit(lines.join('\n'));
+  }
+</script>
+
+<!-- The rendered note is one delegated click/change target: links open notes, Load buttons fetch images and
+     task boxes flip their source line. The events are on the container, not on interactive elements. -->
+<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
+<div
+  class="reading"
+  bind:this={host}
+  role="article"
+  aria-label="Reading mode"
+  onclick={onClick}
+  onchange={onChange}
+>
+  <!-- eslint-disable-next-line svelte/no-at-html-tags -- renderReading sanitises with DOMPurify (G13) -->
+  {@html html}
+</div>

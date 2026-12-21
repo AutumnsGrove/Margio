@@ -53,7 +53,7 @@ function wikilinkHtml(link: Omit<WikiLink, 'start' | 'end'>): string {
   return `<a class="wikilink" href="${noteHref(link.target)}" data-note="${escapeHtml(link.target)}">${title}</a>`;
 }
 
-function buildRenderer(highlights: Map<string, string>): MarkdownItInstance {
+function buildRenderer(highlights: Map<string, string>, lineOffset = 0): MarkdownItInstance {
   const md = new MarkdownIt({ html: false, linkify: false, typographer: false, breaks: false });
   md.use(footnote);
 
@@ -245,7 +245,7 @@ function buildRenderer(highlights: Map<string, string>): MarkdownItInstance {
       const m = /^\[([ xX])\][ \t]+/.exec(tok.content);
       if (!m) continue;
       const checked = m[1].toLowerCase() === 'x';
-      const line = tok.map ? tok.map[0] : 0;
+      const line = (tok.map ? tok.map[0] : 0) + lineOffset;
       tok.content = tok.content.slice(m[0].length);
       tok.children = [];
       const box = new state.Token('ink_task', '', 0);
@@ -264,9 +264,9 @@ function buildRenderer(highlights: Map<string, string>): MarkdownItInstance {
   return md;
 }
 
-function frontmatterHtml(text: string): { html: string; body: string } {
+function frontmatterHtml(text: string): { html: string; body: string; lineOffset: number } {
   const fm = parseFrontmatter(text);
-  if (fm.properties.length === 0) return { html: '', body: text };
+  if (fm.properties.length === 0) return { html: '', body: text, lineOffset: 0 };
   const rows = fm.properties
     .map(
       (p) =>
@@ -276,6 +276,8 @@ function frontmatterHtml(text: string): { html: string; body: string } {
   return {
     html: `<dl class="props" aria-label="Properties">${rows}</dl>`,
     body: text.slice(fm.bodyStart),
+    // Task checkboxes carry the line in the whole note so the shell can flip that exact line.
+    lineOffset: text.slice(0, fm.bodyStart).split('\n').length - 1,
   };
 }
 
@@ -293,9 +295,9 @@ export async function renderReading(
   markdown: string,
   options: RenderOptions = {},
 ): Promise<string> {
-  const { html: propsHtml, body } = frontmatterHtml(markdown);
+  const { html: propsHtml, body, lineOffset } = frontmatterHtml(markdown);
   const highlights = await preHighlight(body);
-  const md = buildRenderer(highlights);
+  const md = buildRenderer(highlights, lineOffset);
   const rendered = md.render(body);
   const sanitize = options.sanitize ?? defaultSanitize;
   return sanitize(`${propsHtml}${rendered}`);
