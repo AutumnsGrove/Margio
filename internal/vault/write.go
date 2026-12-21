@@ -174,8 +174,20 @@ func Rename(dir, oldName, newName string) error {
 		return err
 	}
 	defer func() { _ = root.Close() }()
-	if err := root.Rename(filepath.FromSlash(oldName), filepath.FromSlash(newName)); err != nil {
+	oldPath := filepath.FromSlash(oldName)
+	newPath := filepath.FromSlash(newName)
+	// A non-NFC folder component becomes a different folder in NFC (Café/ -> Café/ on Linux), so the
+	// destination's parent may not exist yet: create it before renaming into it.
+	newParent := filepath.Dir(newPath)
+	if mkErr := root.MkdirAll(newParent, 0o750); mkErr != nil {
+		return fmt.Errorf("vault: create folder: %w", mkErr)
+	}
+	if err := root.Rename(oldPath, newPath); err != nil {
 		return fmt.Errorf("vault: rename: %w", err)
+	}
+	// Tidy up a now-empty source folder (folders are implicit in paths; Remove only removes an empty one).
+	if oldParent := filepath.Dir(oldPath); oldParent != "." && oldParent != newParent {
+		_ = root.Remove(oldParent)
 	}
 	return nil
 }

@@ -171,9 +171,15 @@ func TestReadNameExistsSameFileRename(t *testing.T) {
 			t.Errorf("SameFile(%q) succeeded", bad)
 		}
 	}
-	// Rename moves a file; a missing source is an error.
-	if err := Rename(dir, "a.md", "moved/b.md"); err == nil {
-		t.Fatal("Rename into a missing folder succeeded")
+	// Rename moves a file and creates the destination folder when it does not exist yet.
+	if err := Rename(dir, "a.md", "moved/b.md"); err != nil {
+		t.Fatalf("Rename into a new folder: %v", err)
+	}
+	if ok, _ := Exists(dir, "moved/b.md"); !ok {
+		t.Fatal("moved/b.md is missing after Rename")
+	}
+	if err := AtomicWrite(dir, "a.md", []byte("x\n")); err != nil {
+		t.Fatalf("rewrite a.md: %v", err)
 	}
 	if err := Rename(dir, "a.md", "b.md"); err != nil {
 		t.Fatalf("Rename: %v", err)
@@ -225,5 +231,34 @@ func TestNameProblemAllowsNonNFC(t *testing.T) {
 	}
 	if got := NameProblem(string([]byte{0xff})+".md", true); got != "not_utf8" {
 		t.Errorf("NameProblem(invalid utf8) = %q, want not_utf8", got)
+	}
+}
+
+// A note inside an NFD-named folder is renamed into the NFC folder: the destination folder does not exist
+// yet and must be created, and the emptied source folder is removed.
+func TestRenameCreatesNFCFolder(t *testing.T) {
+	dir := t.TempDir()
+	oldPath := "Cafe\u0301/note.md"
+	newPath := "Caf\u00e9/note.md"
+	if err := os.MkdirAll(filepath.Join(dir, "Cafe\u0301"), 0o750); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, filepath.FromSlash(oldPath)), []byte("note\n"), 0o600); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+	if same, err := SameFile(dir, oldPath, newPath); err == nil && same {
+		t.Skip("filesystem normalises NFD and NFC folder names to one")
+	}
+	if err := Rename(dir, oldPath, newPath); err != nil {
+		t.Fatalf("Rename: %v", err)
+	}
+	if got, err := Read(dir, newPath); err != nil || string(got) != "note\n" {
+		t.Fatalf("Read after Rename = %q, %v", got, err)
+	}
+	if ok, _ := Exists(dir, oldPath); ok {
+		t.Error("old NFD path still exists after Rename")
+	}
+	if ok, _ := Exists(dir, "Cafe\u0301"); ok {
+		t.Error("emptied NFD folder was left behind")
 	}
 }

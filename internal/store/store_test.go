@@ -985,3 +985,70 @@ func TestReconcileRefusesNFDCollision(t *testing.T) {
 		t.Errorf("dropped file changed: %q, %v", got, readErr)
 	}
 }
+
+// A note inside an NFD-named folder is found, brought to the NFC folder and indexed (D62). Regression: the
+// NFC parent folder does not exist yet, so the rename must create it.
+func TestReconcileIndexesNoteInNFDFolder(t *testing.T) {
+	s := newTestStore(t)
+	eng, _ := newTestEngine(s)
+	ctx := context.Background()
+
+	oldPath := "Cafe\u0301/note.md"
+	newPath := "Caf\u00e9/note.md"
+	if mkErr := os.MkdirAll(filepath.Join(s.VaultDir(), "Cafe\u0301"), 0o750); mkErr != nil {
+		t.Fatalf("mkdir: %v", mkErr)
+	}
+	if writeErr := os.WriteFile(filepath.Join(s.VaultDir(), filepath.FromSlash(oldPath)), []byte("in a folder\n"), 0o600); writeErr != nil {
+		t.Fatalf("write: %v", writeErr)
+	}
+	if same, sameErr := vault.SameFile(s.VaultDir(), oldPath, newPath); sameErr == nil && same {
+		t.Skip("filesystem normalises NFD and NFC folder names to one")
+	}
+	if recErr := s.ReconcilePath(ctx, eng, oldPath); recErr != nil {
+		t.Fatalf("ReconcilePath: %v", recErr)
+	}
+	note, err := s.NoteByPath(ctx, newPath)
+	if err != nil || note.Content != "in a folder\n" {
+		t.Fatalf("note at NFC path = %+v, %v", note, err)
+	}
+	if exists, err := vault.Exists(s.VaultDir(), oldPath); err != nil || exists {
+		t.Errorf("NFD path still on disk: exists=%v err=%v", exists, err)
+	}
+}
+
+func TestReindexRenamesNoteInNFDFolder(t *testing.T) {
+	dir := t.TempDir()
+	s, err := Open(context.Background(), dir)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer func() { _ = s.Close() }()
+	eng, _ := newTestEngine(s)
+	ctx := context.Background()
+
+	oldPath := "Cafe\u0301/note.md"
+	newPath := "Caf\u00e9/note.md"
+	if mkErr := os.MkdirAll(filepath.Join(s.VaultDir(), "Cafe\u0301"), 0o750); mkErr != nil {
+		t.Fatalf("mkdir: %v", mkErr)
+	}
+	if writeErr := os.WriteFile(filepath.Join(s.VaultDir(), filepath.FromSlash(oldPath)), []byte("in a folder\n"), 0o600); writeErr != nil {
+		t.Fatalf("write: %v", writeErr)
+	}
+	if same, sameErr := vault.SameFile(s.VaultDir(), oldPath, newPath); sameErr == nil && same {
+		t.Skip("filesystem normalises NFD and NFC folder names to one")
+	}
+	res, err := s.Reindex(ctx, eng)
+	if err != nil {
+		t.Fatalf("Reindex: %v", err)
+	}
+	if res.Files != 1 {
+		t.Fatalf("Reindex files = %d, want 1", res.Files)
+	}
+	note, err := s.NoteByPath(ctx, newPath)
+	if err != nil || note.Content != "in a folder\n" {
+		t.Fatalf("note at NFC path = %+v, %v", note, err)
+	}
+	if exists, existsErr := vault.Exists(s.VaultDir(), oldPath); existsErr != nil || exists {
+		t.Errorf("NFD path still on disk: exists=%v err=%v", exists, existsErr)
+	}
+}
