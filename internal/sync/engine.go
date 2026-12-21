@@ -753,54 +753,77 @@ func (e *Engine) Content(ctx context.Context, hash string) (string, error) {
 // anything else becomes one version and one log row attributed to device. exists=false means the file is
 // gone from the directory, which tombstones a live note.
 func (e *Engine) ApplyLocal(ctx context.Context, device, path string, content []byte, exists bool) error {
+	return e.ApplyLocalSource(ctx, device, path, func() ([]byte, bool, bool, error) {
+		return content, exists, true, nil
+	})
+}
+
+// LocalSource reports a vault path's on-disk state: the bytes, whether a file exists, and whether there
+// is anything to apply at all. It runs inside the store's write transaction, so a disk read can never
+// race an in-app write that is moving the file away in the same transaction.
+type LocalSource func() (content []byte, exists, apply bool, err error)
+
+// ApplyLocalSource is ApplyLocal with the on-disk read taken inside the write lock (see LocalSource).
+func (e *Engine) ApplyLocalSource(ctx context.Context, device, path string, source LocalSource) error {
 	path = vault.Normalize(path)
 	if p := PathProblem(path, true); p != "" {
 		return wrapInvalid(p)
 	}
 	return e.store.Update(ctx, func(tx Tx) error {
-		ts := e.stamp()
-		cur, err := tx.File(ctx, path)
+		content, exists, apply, err := source()
 		if err != nil {
 			return err
 		}
-		if !exists {
-			if cur == nil || cur.Deleted {
-				return nil
-			}
-			cur.Deleted = true
-			cur.UpdatedAt = ts
-			if err = tx.SaveFile(ctx, *cur); err != nil {
-				return err
-			}
-			if err = tx.AddVersion(ctx, Version{
-				FileID: cur.ID, Hash: cur.HeadHash, Size: cur.Size, TS: ts, Device: device,
-				ParentHash: cur.HeadHash, Kind: LogDelete,
-			}); err != nil {
-				return err
-			}
-			_, err = tx.AppendLog(ctx, LogEntry{TS: ts, Device: device, Path: path, Kind: LogDelete, Deleted: true})
-			return err
+		if !apply {
+			return nil
 		}
-		text := string(content)
-		hash := Hash(text)
-		if cur != nil && !cur.Deleted && cur.HeadHash == hash {
-			return nil // the app's own write: already the head, nothing to version
-		}
-		other, err := tx.FileFold(ctx, vault.Fold(path))
-		if err != nil {
-			return err
-		}
-		if other != nil && other.Path != path {
-			return wrapInvalid("case_fold_collision")
-		}
-		op := Op{Kind: KindCreate, Path: path, Content: text}
-		kind, parent := LogCreate, ""
-		if cur != nil && !cur.Deleted {
-			kind, parent = LogUpdate, cur.HeadHash
-		}
-		// D61: fs updates coalesce like any device; reindex versions never do.
-		coalesce := device == DeviceFS && kind == LogUpdate
-		_, err = e.acceptNote(ctx, tx, device, ts, op, text, kind, parent, coalesce)
-		return err
+		return e.applyLocalInTx(ctx, tx, device, path, content, exists)
 	})
+}
+
+func (e *Engine) applyLocalInTx(ctx context.Context, tx Tx, device, path string, content []byte, exists bool) error {
+	ts := e.stamp()
+	cur, err := tx.File(ctx, path)
+	if err != nil {
+		return err
+	}
+	if !exists {
+		if cur == nil || cur.Deleted {
+			return nil
+		}
+		cur.Deleted = true
+		cur.UpdatedAt = ts
+		if err = tx.SaveFile(ctx, *cur); err != nil {
+			return err
+		}
+		if err = tx.AddVersion(ctx, Version{
+			FileID: cur.ID, Hash: cur.HeadHash, Size: cur.Size, TS: ts, Device: device,
+			ParentHash: cur.HeadHash, Kind: LogDelete,
+		}); err != nil {
+			return err
+		}
+		_, err = tx.AppendLog(ctx, LogEntry{TS: ts, Device: device, Path: path, Kind: LogDelete, Deleted: true})
+		return err
+	}
+	text := string(content)
+	hash := Hash(text)
+	if cur != nil && !cur.Deleted && cur.HeadHash == hash {
+		return nil // the app's own write: already the head, nothing to version
+	}
+	other, err := tx.FileFold(ctx, vault.Fold(path))
+	if err != nil {
+		return err
+	}
+	if other != nil && other.Path != path {
+		return wrapInvalid("case_fold_collision")
+	}
+	op := Op{Kind: KindCreate, Path: path, Content: text}
+	kind, parent := LogCreate, ""
+	if cur != nil && !cur.Deleted {
+		kind, parent = LogUpdate, cur.HeadHash
+	}
+	// D61: fs updates coalesce like any device; reindex versions never do.
+	coalesce := device == DeviceFS && kind == LogUpdate
+	_, err = e.acceptNote(ctx, tx, device, ts, op, text, kind, parent, coalesce)
+	return err
 }

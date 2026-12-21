@@ -160,29 +160,34 @@ func (s *Store) ReconcilePath(ctx context.Context, eng *sync.Engine, raw string)
 		return fmt.Errorf("%w: %s", sync.ErrInvalid, problem)
 	}
 	norm := vault.Normalize(raw)
-	content, err := vault.ReadName(s.vaultDir, raw)
-	if errors.Is(err, os.ErrNotExist) {
-		// The file is gone under the name reported. It was indexed under its NFC name, so tombstone that —
-		// unless the NFC name exists on disk too, in which case it is a different file and nothing is deleted.
+	// The disk read is taken inside the writer transaction (D75): reading before the lock let a queued
+	// watcher event for an update-then-move in one push resurrect the note at its old path.
+	return eng.ApplyLocalSource(ctx, sync.DeviceFS, norm, func() ([]byte, bool, bool, error) {
+		content, err := vault.ReadName(s.vaultDir, raw)
+		if errors.Is(err, os.ErrNotExist) {
+			// The file is gone under the name reported. It was indexed under its NFC name, so tombstone
+			// that, unless the NFC name exists on disk too: then it is a different file and nothing is
+			// deleted.
+			if norm != raw {
+				if exists, statErr := vault.Exists(s.vaultDir, norm); statErr == nil && exists {
+					return nil, false, false, nil
+				}
+			}
+			return nil, false, true, nil
+		}
+		if err != nil {
+			return nil, false, false, err
+		}
 		if norm != raw {
-			if exists, statErr := vault.Exists(s.vaultDir, norm); statErr == nil && exists {
-				return nil
+			if colErr := s.ensureNoCollision(ctx, raw, norm); colErr != nil {
+				return nil, false, false, colErr
+			}
+			if renErr := vault.Rename(s.vaultDir, raw, norm); renErr != nil {
+				return nil, false, false, renErr
 			}
 		}
-		return eng.ApplyLocal(ctx, sync.DeviceFS, norm, nil, false)
-	}
-	if err != nil {
-		return err
-	}
-	if norm != raw {
-		if colErr := s.ensureNoCollision(ctx, raw, norm); colErr != nil {
-			return colErr
-		}
-		if renErr := vault.Rename(s.vaultDir, raw, norm); renErr != nil {
-			return renErr
-		}
-	}
-	return eng.ApplyLocal(ctx, sync.DeviceFS, norm, content, true)
+		return []byte(content), true, true, nil
+	})
 }
 
 // ensureNoCollision refuses to bring raw to norm when norm already exists on disk as a different file, or a
