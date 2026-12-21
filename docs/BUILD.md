@@ -196,10 +196,26 @@ Rules that ride with the schema:
   same folder, then the shortest path, then lexicographic order; unresolved is a dangling link (kept in the
   index with `dst_path NULL` and shown as a "create this note" affordance). A basename-changing move rewrites
   incoming basename-only links in the touched notes (one version per touched note, recorded in the log).
+- **Link syntax the real vault uses (G6 audit, 2026-12-21, read-only, 2,107 notes)**: `[[Note]]` 5,669
+  (1,114 with `|display`, 61 with `#Heading`), `![[...]]` 1,390 (1,235 `.png`; 822 with a `|size`; 4 with
+  `#Heading`; 27 with no extension = note transclusion), markdown links 1,161 (1,100 external, 61 internal),
+  footnote refs 724 (354 defs), inline `#tags` about 626, frontmatter in 1,819 notes (`tags:` 1,723,
+  `aliases:` 1,674, `type:` 1,721 — the vault's own key, never app-owned), callouts 274, tasks 1,274, inline
+  math about 304 and one `$$` block, Mermaid fences 21, `==highlights==` 11, raw HTML lines 963, tables 777
+  rows. **Block refs `[[Note^block]]`: zero.** Rules that follow: `[[Note#Heading]]` resolves the note and
+  keeps the heading as an anchor (display strips it unless `|display` is given); `[[Note^block]]` is not
+  implemented in v1 and falls back to the note with the rest as text; `aliases:` entries resolve as link
+  targets and `tags:` count as tags; `![[file.png|300]]` embeds the attachment at width 300, `![[Note]]`
+  transcludes (S5); three notes have an unclosed fence and the parser reads a fence to end of file, never an
+  error. Raw HTML is escaped by the renderer (HTML off); Mermaid `securityLevel: 'strict'`, KaTeX
+  `trust: false`, remote images one tap each (D65).
 - **Tags**: `#tag`, nested `#a/b`, letters/digits/`_`/`-`/`/` only; never inside code fences or inline code;
   normalised to lowercase for the index.
 - **Frontmatter**: a leading `---` YAML block is parsed for the properties editor and stored byte-for-byte
-  when not edited (no re-serialisation). A malformed block is shown as text, not an error.
+  when not edited (no re-serialisation). A malformed block is shown as text, not an error. The app owns
+  exactly four keys — `created`, `updated`, `tags`, `aliases` — and may maintain them in a sorted key
+  order; every other key and its position stays verbatim, and an automatic rewrite is a version she can undo
+  (D35, D65).
 - **Daily notes**: `Journal/YYYY/YYYY-MM-DD.md`; created on first write through a normal outbox mutation.
 - **Delete then re-create**: a tombstoned path may be re-created with `note.create` (`base_hash` absent).
   `update`/`move` against a tombstoned file is refused with a deleted conflict — never a silent resurrection.

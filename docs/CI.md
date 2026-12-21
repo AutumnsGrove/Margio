@@ -61,8 +61,9 @@ history that leaves rebase as the only PR merge method.
 
 ## Public-repo rules that apply to every run
 
-- No real note content or note paths in a fixture, a test, a log, a job summary or a screenshot. Synthetic
-  notes only ("Synthetic note 1: the quick brown fox…").
+- No real note content or note paths in a fixture, a test, CI output, a job summary or a screenshot.
+  Synthetic notes only ("Synthetic note 1: the quick brown fox…"). The server's own log on the box may name
+  a note path (D65, G13).
 - No secrets in the repo or in CI output; `gitleaks` on the diff is the backstop.
 - No test or CI step reaches a live model provider or the internet beyond module/package downloads.
 - Action versions pinned by full commit SHA (the one exception is the pi-review caller, documented under

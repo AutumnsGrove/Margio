@@ -927,3 +927,33 @@ Settled 2026-12-21 from the pi-review pass on S3 (PR #16), each with a regressio
   found), refuses a collision with an existing note or fold-equal live path, renames to NFC and applies.
   On a normalisation-insensitive filesystem (macOS) the NFD and NFC names are one file (`vault.SameFile`) and
   that is not a collision.
+
+## D65 — The S4 gate calls (settled)
+
+Settled 2026-12-21 from Q&A round 9, before any S4 UI code. Each unblocks a gate named in `docs/BUILD.md` §7.
+
+- **Mockups approved as the UI spec; the rail icon set is kept as drawn** (`notes`, `search`, `daily`,
+  `inbox`, `book`, `graph`, `plus`, `prefs`; logo on top). The `ask` captions for screens after S4 stay open
+  until their slice.
+- **G22, a note's title is its filename** (basename without `.md`), as D63 provisionally set. One definition
+  feeds the FTS `title` column, `/api/notes`, the graph and the UI.
+- **G13, note paths may appear in the server's own logs on the box.** This supersedes the "route templates,
+  statuses and counts only" sentence in `CLAUDE.md` and `docs/STANDARDS.md`: a log line may name a note path,
+  never note content and never a secret, and fixtures, tests, CI logs and screenshots stay synthetic-only
+  (the public repo rule is unchanged).
+- **G13, remote images load one at a time**: each remote image needs its own tap; no remember-the-site
+  allow. `img-src 'self' blob: data:` stays the CSP, `referrerpolicy="no-referrer"` on external links, raw
+  HTML in notes is escaped (HTML off in the renderer), and any rendered output is sanitised regardless.
+- **D35, the app owns four frontmatter keys: `created`, `updated`, `tags`, `aliases`.** It may add or
+  maintain them in a sorted key order; every other key and its position is left verbatim, and a malformed
+  block is shown as text. An automatic rewrite is a version she can undo, never a silent in-place rewrite.
+- **Editor calls:** property values edit in place (one line rewritten); removing a property is Undo, not a
+  confirm; deleting a margin note renumbers the rest (`[^3]` → `[^2]`); the format bar is on desktop and
+  phone; suggestion chips appear only while typing is paused; tasks stay tickable in Reading mode; the note
+  list keeps bookmarks above three tabs (Notes, Folders, Tags).
+- **Update screen:** its own page under Settings > App; Update now is one tap (the server snapshots first and
+  rolls back on its own); an available update shows only on that page (no dot elsewhere); the build is named
+  by its image name (`r74.4e8c9f1`), also in the settings footer, the phone More page and the logo tooltip.
+- **S4 ships as one PR**, not split.
+- **G6 audit ran read-only over AutumnsGarden** (2,107 notes) on 2026-12-21; the counts and the link rules
+  they settle are in `docs/BUILD.md` §3.
