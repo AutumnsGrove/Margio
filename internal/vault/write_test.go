@@ -20,12 +20,12 @@ func TestAtomicWriteAndRead(t *testing.T) {
 		t.Fatalf("Read = %q", got)
 	}
 	// Overwriting replaces the whole file.
-	if err := AtomicWrite(dir, "Journal/2026/2026-12-21.md", []byte("second")); err != nil {
-		t.Fatalf("AtomicWrite overwrite: %v", err)
+	if writeErr := AtomicWrite(dir, "Journal/2026/2026-12-21.md", []byte("second")); writeErr != nil {
+		t.Fatalf("AtomicWrite overwrite: %v", writeErr)
 	}
-	got, err = Read(dir, "Journal/2026/2026-12-21.md")
-	if err != nil || string(got) != "second" {
-		t.Fatalf("Read after overwrite = %q, %v", got, err)
+	got, readErr := Read(dir, "Journal/2026/2026-12-21.md")
+	if readErr != nil || string(got) != "second" {
+		t.Fatalf("Read after overwrite = %q, %v", got, readErr)
 	}
 	// No temp files are left behind.
 	entries, err := os.ReadDir(filepath.Join(dir, "Journal", "2026"))

@@ -34,8 +34,8 @@ func AtomicWrite(dir, relPath string, data []byte) error {
 		return err
 	}
 	parent := filepath.Dir(abs)
-	if err := os.MkdirAll(parent, 0o755); err != nil {
-		return fmt.Errorf("vault: create folder: %w", err)
+	if mkErr := os.MkdirAll(parent, 0o750); mkErr != nil {
+		return fmt.Errorf("vault: create folder: %w", mkErr)
 	}
 	tmp, err := os.CreateTemp(parent, tempPrefix+"*")
 	if err != nil {

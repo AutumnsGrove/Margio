@@ -88,11 +88,11 @@ func TestPathProblemAttachmentAllowsAnyExtension(t *testing.T) {
 
 func TestTitle(t *testing.T) {
 	cases := map[string]string{
-		"ideas.md":                    "ideas",
-		"Journal/2026/2026-12-18.md":  "2026-12-18",
-		"projects/ink/sync.md":        "sync",
-		"deep/a/b/c.md":               "c",
-		"weird.name.md":               "weird.name",
+		"ideas.md":                   "ideas",
+		"Journal/2026/2026-12-18.md": "2026-12-18",
+		"projects/ink/sync.md":       "sync",
+		"deep/a/b/c.md":              "c",
+		"weird.name.md":              "weird.name",
 	}
 	for path, want := range cases {
 		if got := Title(path); got != want {
@@ -103,8 +103,8 @@ func TestTitle(t *testing.T) {
 
 func TestFolder(t *testing.T) {
 	cases := map[string]string{
-		"ideas.md":            "",
-		"Journal/2026/a.md":   "Journal/2026",
+		"ideas.md":             "",
+		"Journal/2026/a.md":    "Journal/2026",
 		"projects/ink/sync.md": "projects/ink",
 	}
 	for path, want := range cases {
