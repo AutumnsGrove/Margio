@@ -30,8 +30,8 @@ newest". The watcher only accepts `ghcr.io/autumnsgrove/ink@sha256:<64 hex>`; th
 3. Waits up to 60 s for `GET /api/busy` to report `{"busy":false}`. The route is behind the identity lock,
    so the watcher sends `Tailscale-User-Login` from `.env`; it is not an exempt route (D49).
 4. Takes a pre-update database snapshot through the running container: `docker compose exec -T ink /ink
-   snapshot`, which writes `data/backups/pre-update.db`. In S9 the command is a no-op because there is no
-   database yet; S3 makes it a real `VACUUM INTO`.
+   snapshot`, which writes `data/backups/pre-update.db` with `VACUUM INTO` (it is a successful no-op while
+   no database exists yet); S3 makes it a real `VACUUM INTO`.
 5. Pins the new digest in `.env` (`INK_IMAGE=…`), pulls only that service, and recreates it.
 6. Polls `docker inspect` health up to 120 s. On failure it restores the previous pin, restores the database
    snapshot (when one exists) and recreates the previous image.

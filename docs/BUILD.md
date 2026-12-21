@@ -81,8 +81,9 @@ web/src/routes/           SvelteKit routes: capture, note, search, graph, confli
 Import rules the architecture test enforces: each `cmd/<name>` imports only its matching internal package
 (`cmd/ink` → `internal/cli`, `cmd/covercheck` → `internal/covercheck`); nothing outside `internal/cli` imports
 `internal/webui`; no `os.Exit` outside `cmd/`; no `database/sql` outside `internal/store`; no `net/http` route
-handling outside `internal/server`; `internal/sync` imports only the standard library and `internal/store`
-types it is given; `web/src/lib/sync` imports no Svelte/DOM module.
+handling outside `internal/server`; `internal/sync` imports only the standard library, `golang.org/x/text` for
+NFC (D62) and `internal/vault` for the shared path rules; `internal/vault` is a leaf (no store, sync, HTTP or
+SQL); `web/src/lib/sync` imports no Svelte/DOM module.
 
 ## 3. Data model (sketch — final columns at S3, rules stay)
 
@@ -233,8 +234,8 @@ vault-relative with `/` separators, each segment URL-escaped.
 | `GET /api/contents/{hash}` | identity | Raw bytes of any stored note version (`text/markdown; charset=utf-8`) — the merge base/head/incoming. |
 | `POST /api/contents/batch` | identity + Origin | `{hashes:[...]}` (at most 100) → `{contents:[{hash, content}], missing:[hash]}`. Many note bodies in one gzipped response, for first sync and the phone's catch-up. A malformed hash is `invalid`; the response is capped at 8 MiB and a request that would exceed it returns what fits, with the rest in `missing`. Read-only. |
 | `GET /api/blobs/{hash}` | identity | Raw attachment bytes with `blobs.media_type`; `Cache-Control: private, no-store` — the IndexedDB replica is the offline store, never the browser HTTP cache (D49). |
-| `GET /api/sync/since?seq=N&limit=` | identity | `{head_seq, ops:[{seq, ts, device, path, from_path?, kind, head_hash, deleted}], more}`; `410 resync_required` if `N` is below the retained floor. `limit` default 200, max 1000. |
-| `GET /api/sync/snapshot?device=` | identity | `{head_seq, files:[{path, kind, head_hash, size, deleted, updated_at}], next_mutation_id?}` — full live state for bootstrap/resync; `device` adds the id that device's next new op must carry (D59), so a client that detected an instance mismatch can renumber its pending outbox. |
+| `GET /api/sync/since?seq=N&limit=` | identity | `{epoch, head_seq, ops:[{seq, ts, device, path, from_path?, kind, head_hash, deleted}], more}`; `410 resync_required` if `N` is below the retained floor. `limit` default 200, max 1000. The `epoch` body field mirrors `X-Ink-Epoch` (D58; the client reads the body). |
+| `GET /api/sync/snapshot?device=` | identity | `{epoch, head_seq, files:[{path, kind, head_hash, size, deleted, updated_at}], next_mutation_id?}` — full live state for bootstrap/resync; `device` adds the id that device's next new op must carry (D59), so a client that detected an instance mismatch can renumber its pending outbox. |
 | `POST /api/sync/push` | identity + Origin | A batch of outbox ops from one device (below). |
 | `PUT /api/blobs/{hash}` | identity + Origin | Raw attachment bytes, idempotent by hash; size and media type checked; hash mismatch → `invalid`. |
 | `POST /api/ingest` | service bearer token | `{path?, title, body, metadata?}` → writes/overwrites the service's canonical note (S12). Allowlisted Host; no identity header; absent Origin accepted, mismatched refused (D49). |
@@ -256,8 +257,8 @@ vault-relative with `/` separators, each segment URL-escaped.
 - The server walks the batch in order (D57, G11): a non-ok result blocks **only that path**. A `conflict`
   (or `not_found`, `invalid`, `too_large`) is recorded in `mutations` so the device's id counter stays
   contiguous; later ops in the batch on the same path come back `blocked` without being applied; ops on other
-  paths are applied and `ok`. The response is `200` with `{results:[{mutation_id, result, …}]}`, one entry
-  per op in order. `note.create` on a live path → `conflict` (`exists`). `update`/`delete`/`move` with a
+  paths are applied and `ok`. The response is `200` with `{epoch, results:[{mutation_id, result, …}]}`, one
+  entry per op in order. `note.create` on a live path → `conflict` (`exists`). `update`/`delete`/`move` with a
   stale `base_hash` → `conflict`; against a tombstoned file → `conflict` (`deleted`). `blob.put` with no
   matching uploaded bytes → `invalid`. A `conflict` carries `{path, base_hash, head_hash, head_deleted}`.
   `note.append` (D56, G5) has **no `base_hash`**: the server appends `content` verbatim to the current head

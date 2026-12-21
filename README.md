@@ -22,7 +22,7 @@ The display name is **Inky Letters**; the repo, module, binary and service names
   [`docs/CI.md`](docs/CI.md)
 - **Dependencies:** [`STACK.md`](STACK.md)
 
-Status: planning complete through Q&A round 7, the build brief, the buildout phases and the house-sheet alignment pass (2026-12-20); stage-0 skeleton landed 2026-12-18, S1 (a way in) landed 2026-12-20, and S9 (release cycle, Meridian, homelab) deployed the shell on the potato on 2026-12-20 at `r56.f4815be` on port **8902** (`homelab/docs/ink.md`). The vault, editor, sync engine and PWA are next (Phase 2+). pi-review is installed on the repo.
+Status: planning complete through Q&A round 7, the build brief, the buildout phases and the house-sheet alignment pass (2026-12-20); stage-0 skeleton landed 2026-12-18, S1 (a way in) landed 2026-12-20, S9 (release cycle, Meridian, homelab) deployed the shell on the potato on 2026-12-20 on port **8902** (`homelab/docs/ink.md`), X1 (the sync spike) landed 2026-12-20, and S3 (the data layer: SQLite store, vault, fs watcher, real sync API, `snapshot`/`doctor`/`reindex`) landed 2026-12-21. The editor, capture, replica and PWA are next (Phase 3). pi-review is installed on the repo.
 
 ## How to run it
 

@@ -75,6 +75,33 @@ docker stats --no-stream ink
 
 Record the measured memory baseline and the two caps in `homelab/docs/ink.md` (house §2.17).
 
+## The data layer (S3)
+
+The container keeps everything under `/data`, which is the host's `~/ink/data`:
+
+| Path | What it is |
+|---|---|
+| `vault/` | The vault directory: the `.md` files in their folders. **This is the truth** — deleting `ink.db` and running `ink reindex` rebuilds the index and heads from it (history is the only thing lost) |
+| `ink.db` (+ `-wal`, `-shm`) | SQLite (WAL, mode `0600`): the index (FTS5, links, tags) plus the version and sync history |
+| `blobs/` | Attachment bytes by content hash until S3c decides the vault layout (D63) |
+| `backups/` | `pre-update.db` (written by `ink snapshot`, the file the watcher restores on a failed update) and, from S10, the backup heartbeat |
+
+```bash
+docker compose -f ~/ink/docker-compose.yml exec ink /ink doctor     # config, data dir, .env, db, heartbeat
+docker compose -f ~/ink/docker-compose.yml exec ink /ink snapshot   # VACUUM INTO /data/backups/pre-update.db
+docker compose -f ~/ink/docker-compose.yml exec ink /ink reindex    # rebuild from /data/vault (no-op if unchanged)
+```
+
+`ink doctor` names each check and prints an actionable sentence for every failure; it never prints an `.env`
+value, only key names. A missing backup heartbeat is a warning until S10 lands the nightly job; a stale one
+is a failure. `ink snapshot` is a successful no-op while no database exists, which is what lets the S9
+watcher call it.
+
+The server writes a note's bytes to `vault/` inside the same transaction that records its version and log
+row, and the filesystem watcher turns outside edits (a `.md` dropped into `vault/`) into `fs` versions
+within a second. The app's own writes do not echo back as `fs` versions: the watcher compares the file's
+hash with the recorded head.
+
 ## Meridian and the homelab
 
 Add the snippets in `deploy/meridian/` to `~/Meridian/config.yaml`, `/etc/meridian/targets.json` and

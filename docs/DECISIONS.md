@@ -871,3 +871,32 @@ macOS filesystem and macOS hands out NFD names, so a path has to mean one thing 
 
 Reason: G16. Normalising only (or allowing case variants) would let two notes share one file on the Mac
 replica and lose words the first time it synced.
+
+## D63 — The S3 data-layer calls
+
+Settled 2026-12-21 while landing S3, each a small call the spec left open; all are reversible in a later
+slice without touching the schema.
+
+- **A note's title is its filename** (basename without `.md`) until G22 is settled at S4. One definition
+  (`vault.Title`) feeds the FTS `title` column, `/api/notes` and `/api/graph`.
+- **Attachment bytes live under `<data>/blobs/<hash>`**, not in the vault directory, until S3c decides the
+  attachments layout (G15): `PUT /api/blobs/{hash}` arrives before the `blob.put` op names a path, so the
+  blob store is hash-addressed; `blobs.path` is that relative path and `GET /api/blobs/{hash}` serves it.
+- **`doctor`'s backup heartbeat is a warning until S10.** No backup job exists yet, so an absent
+  `data/backups/heartbeat` is reported `warn` and does not fail the run; a heartbeat that exists and is more
+  than 48 hours old is a failure, because that means backups stopped. Every other check (config, data dir,
+  `.env` mode/owner/keys, database mode and readability) fails with an actionable sentence.
+- **Reindex attributes versions to `reindex`** and mints nothing when a file's bytes equal the recorded
+  head, so a second run is a no-op and deleting `ink.db` then reindexing restores the same heads. Live notes
+  missing from the disk are tombstoned as `reindex`. A file on disk whose name is not NFC is renamed to its
+  NFC form on the way in (D62).
+- **Links are resolved at write time** against the live files (D10's ranking: exact path, same folder,
+  shortest, lexicographic) and re-resolved when a note is created, deleted or re-created and at the end of
+  reindex; backlinks are deduplicated per (source, kind). S5 owns the full link syntax and incremental
+  resolution.
+- **Sync JSON bodies carry `epoch`** beside the `X-Ink-Epoch` header on push, since and snapshot: the header
+  is the contract (D58), the body field is what the TS client in `web/src/lib/sync` already reads.
+- **FTS5 is compiled into `modernc.org/sqlite` v1.64.0 by default** (`-DSQLITE_ENABLE_FTS5` in the generated
+  library, pinned by the store's FTS5 test), so no `sqlite_fts5` build tag is needed in the Makefile or CI.
+  The guard's STACK-row check covers direct `require`s; transitive `// indirect` modules ride with the
+  direct row (`modernc.org/sqlite` pulls nine).
