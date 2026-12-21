@@ -49,7 +49,10 @@ jobs:
           HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
           set -euo pipefail
-          tip="$(git ls-remote origin refs/heads/main | awk '{print $1}')"
+          # Fetch main's current tip rather than diffing a sha from ls-remote that the clone may not have:
+          # a commit landing between the checkout and this step is compared against, not a failed diff.
+          git fetch --no-tags --quiet origin +refs/heads/main:refs/remotes/origin/main
+          tip="$(git rev-parse refs/remotes/origin/main)"
           current=true
           if [ "$tip" != "$HEAD_SHA" ]; then
             # A docs-only merge on top of the tested commit changes nothing in the image (docs/, mockups/,
@@ -57,7 +60,9 @@ jobs:
             # only the binary), and a docs-only push never runs ci, so nothing else would publish this commit.
             # Publish the tested commit when every file changed between the two is one of those.
             changed="$(git diff --name-only "$HEAD_SHA" "$tip")"
-            if [ -n "$changed" ] && ! printf '%s\n' "$changed" | grep -qvE '^(docs/|mockups/|PLAN\.md$|README\.md$|SECURITY\.md$|LICENSE$)'; then
+            # grep reads all of its input (no -q): an early exit would SIGPIPE the here-string under pipefail.
+            non_docs="$(grep -vE '^(docs/|mockups/|PLAN\.md$|README\.md$|SECURITY\.md$|LICENSE$)' <<< "$changed" || true)"
+            if [ -n "$changed" ] && [ -z "$non_docs" ]; then
               echo "::notice::publishing tested $HEAD_SHA: $tip adds only docs-only commits since"
             else
               current=false
