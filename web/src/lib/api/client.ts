@@ -3,6 +3,7 @@
  * route in docs/BUILD.md §4 plus the update mailbox (D66), and the sync Transport the sync client pushes
  * through. No DOM, no Svelte.
  */
+import type { TodayInfo } from '../app/daily';
 import { SyncError } from '../sync/types';
 import type {
   PushRequest,
@@ -102,6 +103,7 @@ export interface ListNotesQuery {
 
 export interface InkApi {
   status(): Promise<Status>;
+  today(): Promise<TodayInfo>;
   listNotes(q?: ListNotesQuery): Promise<{ notes: NoteSummary[]; next_cursor?: string }>;
   getNote(path: string): Promise<NoteHead>;
   links(path: string): Promise<LinkInfo>;
@@ -175,6 +177,7 @@ export function createApi(fetchFn: FetchFn = fetch): InkApi {
 
   return {
     status: () => call<Status>('GET', '/api/status'),
+    today: () => call<TodayInfo>('GET', '/api/today'),
     listNotes: (q: ListNotesQuery = {}) => {
       const params = new URLSearchParams();
       if (q.folder) params.set('folder', q.folder);
