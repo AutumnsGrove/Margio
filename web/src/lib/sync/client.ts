@@ -477,17 +477,13 @@ export class SyncClient {
     bodies: Map<string, string>,
     busyPaths: Set<string>,
   ): Promise<void> {
-    if (busyPaths.has(entry.path)) return;
-    switch (entry.kind) {
-      case 'delete': {
-        const local = await tx.getNote(entry.path);
-        if (local) await tx.putNote({ ...local, deleted: true, content: '', updatedAt: entry.ts });
-        return;
-      }
-      case 'move': {
-        const from = entry.from_path ?? '';
-        if (busyPaths.has(from)) return;
-        const local = await tx.getNote(from);
+    // A move is handled before the busy check: when only the destination is busy, the source still has
+    // to be tombstoned, or the moved-from note would stay live in the replica for good.
+    if (entry.kind === 'move') {
+      const from = entry.from_path ?? '';
+      if (busyPaths.has(from)) return;
+      const local = await tx.getNote(from);
+      if (!busyPaths.has(entry.path)) {
         await tx.putNote({
           path: entry.path,
           hash: entry.head_hash ?? local?.hash ?? '',
@@ -495,6 +491,14 @@ export class SyncClient {
           updatedAt: entry.ts,
           deleted: false,
         });
+      }
+      if (local) await tx.putNote({ ...local, deleted: true, content: '', updatedAt: entry.ts });
+      return;
+    }
+    if (busyPaths.has(entry.path)) return;
+    switch (entry.kind) {
+      case 'delete': {
+        const local = await tx.getNote(entry.path);
         if (local) await tx.putNote({ ...local, deleted: true, content: '', updatedAt: entry.ts });
         return;
       }
@@ -584,6 +588,21 @@ export class SyncClient {
 
     await this.replica.transaction(async (tx) => {
       const m = this.requireMeta(await tx.getMeta());
+      // A conflict that survived the restore keeps its answer options honest: its stored head now comes
+      // from the snapshot, not the server that is gone (mine pushes onto this head; theirs fetches it).
+      for (const entry of await tx.outbox()) {
+        if (entry.status !== 'conflict') continue;
+        const file = snapByPath.get(entry.op.path);
+        await tx.putOutbox({
+          ...entry,
+          conflict: {
+            base_hash: entry.conflict?.base_hash ?? '',
+            head_hash: file ? file.head_hash : '',
+            head_deleted: !file,
+            reason: entry.conflict?.reason,
+          },
+        });
+      }
       for (const file of snap.files) {
         if (file.kind !== 'note' || !snapshotWins(file.path, file.head_hash)) continue;
         await tx.putNote({
@@ -673,7 +692,19 @@ function touchedPaths(entries: OutboxEntry[]): Set<string> {
   return out;
 }
 
-/** The fingerprint of one log entry: what the device remembers about the seq it last applied. */
+/**
+ * The fingerprint of one log entry: what the device remembers about the seq it last applied (D60). It
+ * covers the whole entry — seq, kind, paths, hash, device and time — so two different ops at the same seq
+ * (a delete and a delete, or equal-content updates of different notes) can never pass for each other.
+ */
 function markOf(entry: LogEntry): string {
-  return `${entry.kind}:${entry.head_hash ?? ''}`;
+  return [
+    entry.seq,
+    entry.kind,
+    entry.path,
+    entry.from_path ?? '',
+    entry.head_hash ?? '',
+    entry.device,
+    entry.ts,
+  ].join('|');
 }

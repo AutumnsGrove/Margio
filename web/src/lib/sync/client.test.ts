@@ -765,4 +765,104 @@ describe('the sync client', () => {
     expect(a.replica.note('a.md')?.content).toBe('v2\n');
     expect(a.replica.note('b.md')?.content).toBe('b2\n');
   });
+
+  it('tombstones the moved-from note even when the destination path is busy', async () => {
+    const server = new FakeServer();
+    const a = makeClient('dev-a', server);
+    const b = makeClient('dev-b', server);
+    await a.ready;
+    await b.ready;
+
+    await a.client.create('src.md', 's1\n');
+    await a.client.sync();
+    await b.client.sync();
+
+    await b.client.create('dst.md', 'local dst\n'); // pending on the destination
+    await a.client.move('src.md', 'dst.md');
+    await a.client.sync(); // server: dst.md live (from src), src.md tombstoned
+
+    await b.client.sync(); // push create dst.md -> conflict exists; pull the move
+    expect(b.replica.note('dst.md')?.content).toBe('local dst\n'); // own words intact
+    expect(b.replica.note('src.md')?.deleted).toBe(true); // the source was tombstoned
+  });
+
+  it('refreshes a conflicted entry head from the snapshot across a restore', async () => {
+    const server = new FakeServer();
+    const a = makeClient('dev-a', server);
+    const b = makeClient('dev-b', server);
+    await a.ready;
+    await b.ready;
+
+    await a.client.create('note.md', 'v1\n');
+    await a.client.sync();
+    await b.client.sync();
+    const backup = server.clone(); // head_seq 1, only v1 exists
+
+    await a.client.update('note.md', 'v2\n');
+    await a.client.sync();
+    await b.client.sync(); // b pulls v2
+    await a.client.update('note.md', 'v3\n');
+    await a.client.sync();
+    await b.client.update('note.md', 'b3\n');
+    await b.client.sync(); // conflict, head stored = hash(v3), which the backup does not have
+    const conflict = b.replica.outbox().find((e) => e.status === 'conflict');
+    expect(conflict?.conflict?.head_hash).toBe(await hashHex('v3\n'));
+
+    // Restore to the backup: v2 does not exist on the restored server at all.
+    const restored = backup.clone();
+    const b2 = makeClient('dev-b', restored, b.replica);
+    await b2.ready;
+    const report = await b2.client.sync();
+    expect(report.resynced).toBe(true);
+
+    const refreshed = b.replica.outbox().find((e) => e.status === 'conflict');
+    expect(refreshed?.conflict?.head_hash).toBe(await hashHex('v1\n'));
+
+    // keep-mine now pushes onto the refreshed head and applies.
+    await b2.client.resolve(refreshed!.seq, { choice: 'mine' });
+    await b2.client.sync();
+    expect(restored.live()['note.md']).toBe('b3\n');
+  });
+
+  it('spots a reused seq even when the op kind and hash collide (two deletes)', async () => {
+    const server = new FakeServer();
+    const a = makeClient('dev-a', server);
+    const c = makeClient('dev-c', server);
+    const d = makeClient('dev-d', server);
+    await a.ready;
+    await c.ready;
+    await d.ready;
+
+    await a.client.create('x.md', 'x\n'); // seq 1
+    await c.client.create('z.md', 'z\n'); // seq 2
+    await d.client.create('w.md', 'w\n'); // seq 3
+    await a.client.sync();
+    await c.client.sync();
+    await d.client.sync();
+    const backup = server.clone(); // head_seq 3
+
+    await c.client.remove('z.md');
+    await c.client.sync(); // seq 4: delete z.md
+
+    const b = makeClient('dev-b', server);
+    await b.ready;
+    await b.client.sync(); // cursor 4; the last entry it applied is delete z.md
+    expect(b.replica.meta?.cursor).toBe(4);
+
+    // Restore to the backup; d's pending delete of w.md (id 2 = restored counter + 1) lands on seq 4.
+    const restored = backup.clone();
+    const d2 = makeClient('dev-d', restored, d.replica);
+    await d2.ready;
+    await d2.client.remove('w.md');
+    await d2.client.sync();
+    expect(restored.live()).toEqual({ 'x.md': 'x\n', 'z.md': 'z\n' });
+
+    // b reconnects: head_seq is 4 again, not below b's cursor, and seq 4 is now a different delete.
+    const b2 = makeClient('dev-b', restored, b.replica);
+    await b2.ready;
+    const report = await b2.client.sync();
+    expect(report.resynced).toBe(true);
+    expect(b.replica.note('w.md')?.deleted).toBe(true);
+    expect(b.replica.note('z.md')?.content).toBe('z\n');
+  });
 });

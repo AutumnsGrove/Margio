@@ -307,7 +307,7 @@ nicety and must not change the sync contract.
   (D60). A `deleted` conflict says "deleted on another device" and offers keep as a new note or discard —
   never a silent resurrection.
 - **Instance mismatch** (D58, D59, D60): remember the `X-Ink-Epoch`, the cursor and `cursorMark` (the
-  `${kind}:${head_hash}` of the log entry at the cursor). On an initialised device every `sync()` starts with
+  `seq|kind|path|from_path|head_hash|device|ts` fingerprint of the log entry at the cursor). On an initialised device every `sync()` starts with
   one preflight `Since(cursor-1, 2)` before pushing: a different epoch, a `head_seq` below the cursor, or an
   entry at the cursor that does not match `cursorMark` means the server was restored or rebuilt. Then the
   device fetches `/api/sync/snapshot?device=<id>`, adopts snapshot bodies for paths with no unresolved outbox
@@ -315,7 +315,9 @@ nicety and must not change the sync contract.
   pending outbox from `next_mutation_id` (D59), re-pushes local notes only when `cursor > snapshot head_seq`
   (the server lost rows the device applied), and pulls what it lacks; never wipe the replica or the outbox.
   Per-op results from a push are recorded before any resync, and a path with an unresolved outbox entry is
-  never overwritten by a pull or duplicated by the snapshot diff.
+  never overwritten by a pull or duplicated by the snapshot diff. A move whose destination is busy still
+  tombstones its source, and a conflict carried across a restore has its stored head refreshed from the
+  snapshot.
 - **Replica size is per device (D39, D44)**: the desktop keeps every note body. The phone's default is medium:
   the whole title and path index, today, recents, bookmarks and pinned notes, plus a rolling history of the last
   200 opened notes or a size cap, whichever is reached first, with least recently used evicted. Unsent outbox

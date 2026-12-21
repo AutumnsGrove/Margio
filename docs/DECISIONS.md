@@ -794,8 +794,10 @@ family — each one let a client act on a server whose log no longer said what t
   pushes before it pulls, and a push raises `head_seq` — so a device whose pending op was accepted (or a
   device that reconnects after another device has already re-pushed) sees `head_seq >= cursor` and silently
   misses the ops the restored server is reusing those seq numbers for. So:
-  - `meta` gains `cursorMark`: the fingerprint `${kind}:${head_hash}` of the log entry at `cursor`, written
-    whenever a page is applied or a resync adopts a snapshot head.
+  - `meta` gains `cursorMark`: the fingerprint `seq|kind|path|from_path|head_hash|device|ts` of the log
+    entry at `cursor`, written whenever a page is applied or a resync adopts a snapshot head. The whole
+    entry is in it so two different ops at the same seq — two deletes, or equal-content updates of two
+    notes — can never pass for one another.
   - Every `sync()` on an initialised device (epoch known) starts with **one preflight `Since(cursor-1, 2)`**
     before any push: an epoch change, a `head_seq` below the cursor, or an entry at the cursor whose
     fingerprint differs from `cursorMark` are all an instance mismatch → resync. No contract change: it uses
