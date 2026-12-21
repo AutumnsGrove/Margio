@@ -118,8 +118,14 @@ class FakeServer implements Transport {
   versions: { path: string; hash: string; device: string; kind: string }[] = [];
   ts = 0;
   loseNextPushResponse = false;
+  /** Test hook: the epoch changes right after the next since() answer (a server swapped mid-sync). */
+  rotateEpochAfterNextSince: string | undefined;
 
-  constructor(readonly epoch = 'epoch-1') {}
+  constructor(epoch = 'epoch-1') {
+    this.epoch = epoch;
+  }
+
+  epoch: string;
 
   clone(): FakeServer {
     const c = new FakeServer(this.epoch);
@@ -321,12 +327,17 @@ class FakeServer implements Transport {
   async since(after: number, limit = 200): Promise<SinceResponse> {
     const rest = this.log.filter((e) => e.seq > after);
     const ops = rest.slice(0, limit);
-    return {
+    const response: SinceResponse = {
       epoch: this.epoch,
       head_seq: this.log.length === 0 ? 0 : this.log[this.log.length - 1].seq,
       ops,
       more: rest.length > limit,
     };
+    if (this.rotateEpochAfterNextSince) {
+      this.epoch = this.rotateEpochAfterNextSince;
+      this.rotateEpochAfterNextSince = undefined;
+    }
+    return response;
   }
 
   async snapshot(deviceId: string): Promise<SnapshotResponse> {
@@ -635,5 +646,123 @@ describe('the sync client', () => {
     await b.client.sync();
     expect(b.replica.note('ideas.md')?.content).toBe('ONE\ntwo\nTHREE\nmine\n');
     expect(b.replica.outbox()).toHaveLength(0);
+  });
+
+  it('keeps a conflicted edit safe from a pull, and keep-mine with no content keeps the device words', async () => {
+    const server = new FakeServer();
+    const a = makeClient('dev-a', server);
+    const b = makeClient('dev-b', server);
+    await a.ready;
+    await b.ready;
+
+    await a.client.create('ideas.md', 'base\n');
+    await a.client.sync();
+    await b.client.sync();
+
+    await a.client.update('ideas.md', 'A1\n');
+    await a.client.sync();
+    await b.client.update('ideas.md', "B's edit\n");
+    await b.client.sync();
+    const conflict = b.replica.outbox().find((e) => e.status === 'conflict');
+    expect(conflict).toBeDefined();
+
+    // A keeps editing while B's conflict is unresolved; the next pull must not overwrite B's replica.
+    await a.client.update('ideas.md', 'A2\n');
+    await a.client.sync();
+    await b.client.sync();
+    expect(b.replica.note('ideas.md')?.content).toBe("B's edit\n");
+
+    // keep-mine with no explicit content reads the conflicted op's words, not the server's.
+    await b.client.resolve(conflict!.seq, { choice: 'mine' });
+    await b.client.sync();
+    expect(server.live()['ideas.md']).toBe("B's edit\n");
+    expect(b.replica.outbox()).toHaveLength(0);
+  });
+
+  it('re-pushes pending offline edits once across a restore, with no spurious conflict', async () => {
+    const server = new FakeServer();
+    const a = makeClient('dev-a', server);
+    const b = makeClient('dev-b', server);
+    await a.ready;
+    await b.ready;
+
+    await a.client.create('a.md', 'v1\n');
+    await b.client.create('b.md', 'b1\n');
+    await a.client.sync();
+    await b.client.sync();
+    const backup = server.clone(); // head_seq 2, a's counter 1, b's counter 1
+
+    await a.client.update('a.md', 'v2\n');
+    await a.client.sync();
+    await b.client.sync(); // b pulls a's edit (cursor 3), then works offline
+
+    await b.client.update('b.md', 'b2\n'); // pending, base b1
+
+    const restored = backup.clone();
+    const b2 = makeClient('dev-b', restored, b.replica);
+    await b2.ready;
+    const report = await b2.client.sync();
+
+    expect(report.resynced).toBe(true);
+    expect(report.conflicts).toBe(0);
+    expect(restored.live()).toEqual({ 'a.md': 'v2\n', 'b.md': 'b2\n' });
+    expect(restored.versions.filter((v) => v.path === 'a.md')).toHaveLength(2);
+    expect(restored.versions.filter((v) => v.path === 'b.md')).toHaveLength(2);
+    expect(b.replica.outbox()).toHaveLength(0);
+  });
+
+  it('records a push answered under a new epoch before resyncing', async () => {
+    const server = new FakeServer('epoch-1');
+    const a = makeClient('dev-a', server);
+    await a.ready;
+    await a.client.create('one.md', 'one\n');
+    await a.client.sync();
+
+    // A pending create whose id the answering server accepts, while the epoch changes after the peek.
+    await a.client.create('two.md', 'two\n');
+    server.rotateEpochAfterNextSince = 'epoch-2';
+    const report = await a.client.sync();
+
+    expect(report.resynced).toBe(true);
+    expect(report.conflicts).toBe(0);
+    expect(report.pushed).toBe(1);
+    expect(server.live()).toEqual({ 'one.md': 'one\n', 'two.md': 'two\n' });
+    expect(server.versions.filter((v) => v.path === 'two.md')).toHaveLength(1);
+    expect(a.replica.outbox()).toHaveLength(0);
+  });
+
+  it('detects a restored server after another device raised the head past the cursor again (D60)', async () => {
+    const server = new FakeServer();
+    const a = makeClient('dev-a', server);
+    const b = makeClient('dev-b', server);
+    await a.ready;
+    await b.ready;
+
+    await a.client.create('a.md', 'v1\n');
+    await b.client.create('b.md', 'b1\n');
+    await a.client.sync();
+    await b.client.sync();
+    const backup = server.clone();
+
+    await a.client.update('a.md', 'v2\n');
+    await a.client.sync();
+    await b.client.sync();
+
+    await b.client.update('b.md', 'b2\n');
+    await b.client.sync(); // the old server: head_seq 4, b at seq 4
+
+    // Restore to the backup, then let B reconnect first: B's re-push raises head_seq to 4 again while
+    // reusing seq 3 and 4 for different ops than A applied there.
+    const restored = backup.clone();
+    const b2 = makeClient('dev-b', restored, b.replica);
+    await b2.ready;
+    await b2.client.sync();
+    const a2 = makeClient('dev-a', restored, a.replica);
+    await a2.ready;
+    const reportA = await a2.client.sync();
+
+    expect(reportA.resynced).toBe(true);
+    expect(a.replica.note('a.md')?.content).toBe('v2\n');
+    expect(a.replica.note('b.md')?.content).toBe('b2\n');
   });
 });

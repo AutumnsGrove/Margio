@@ -127,6 +127,9 @@ export interface Meta {
   lastMutationId: number;
   cursor: number;
   epoch: string;
+  /** Fingerprint of the log entry at `cursor` (D60): a restored server can reuse seq numbers for
+   *  different ops, and this is what tells the device its cursor still means what it applied. */
+  cursorMark?: string;
 }
 
 /**

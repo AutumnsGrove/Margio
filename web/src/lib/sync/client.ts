@@ -185,6 +185,26 @@ export class SyncClient {
       failed: 0,
       resynced: false,
     };
+    // Preflight (D60): a server restored from a backup keeps its epoch, so the only signals are a
+    // head_seq below this device's cursor and — because a re-push can raise the head back past the
+    // cursor while reusing seq numbers for different ops — the entry at the cursor not matching the
+    // fingerprint this device stored when it applied it. One small Since before pushing settles both,
+    // and a push cannot mask them by moving the head first.
+    const meta = await this.meta();
+    if (meta.epoch !== '') {
+      const peek = await this.transport.since(Math.max(meta.cursor - 1, 0), 2);
+      if (this.mismatch(meta, peek.epoch, peek.head_seq)) {
+        await this.resync(report);
+        return report;
+      }
+      if (meta.cursor > 0 && meta.cursorMark !== undefined) {
+        const at = peek.ops.find((op) => op.seq === meta.cursor);
+        if (!at || markOf(at) !== meta.cursorMark) {
+          await this.resync(report);
+          return report;
+        }
+      }
+    }
     try {
       const pushed = await this.pushPending(report);
       if (pushed) {
@@ -246,8 +266,11 @@ export class SyncClient {
       return;
     }
 
+    // The conflicted op's own content is the device's words; the replica may have been refreshed by a
+    // pull in the meantime, so it is only the fallback.
     const content =
       resolution.content ??
+      entry.op.content ??
       (await this.replica.read(async (tx) => (await tx.getNote(entry.op.path))?.content ?? ''));
 
     await this.replica.transaction(async (tx) => {
@@ -316,8 +339,10 @@ export class SyncClient {
         device: { id: meta.deviceId, name: meta.deviceName },
         ops: batch.map((e) => e.op),
       });
-      if (this.mismatch(meta, resp.epoch)) return true;
-
+      // The per-op results are valid for the epoch that answered them, so they are recorded into the
+      // outbox even when that epoch turns out to be a mismatch: ops the server already applied are
+      // removed rather than left pending to be renumbered and re-pushed into a conflict.
+      const mismatch = this.mismatch(meta, resp.epoch);
       let progressed = false;
       await this.replica.transaction(async (tx) => {
         const m = this.requireMeta(await tx.getMeta());
@@ -333,6 +358,7 @@ export class SyncClient {
           if (step) progressed = true;
         }
       });
+      if (mismatch) return true;
       if (!progressed) return false;
     }
     throw new Error('sync: push did not quiesce');
@@ -404,11 +430,16 @@ export class SyncClient {
       await this.replica.transaction(async (tx) => {
         const m = this.requireMeta(await tx.getMeta());
         if (m.epoch === '') m.epoch = page.epoch;
-        const pendingPaths = new Set(
-          (await tx.outbox()).filter((e) => e.status === 'pending').map((e) => e.op.path),
-        );
-        for (const entry of page.ops) await this.applyLogEntry(tx, entry, bodies, pendingPaths);
-        m.cursor = page.ops[page.ops.length - 1].seq;
+        const busyPaths = touchedPaths(await tx.outbox());
+        for (const entry of page.ops) {
+          // A skipped path is still watched: a conflict waiting for the person keeps its head current, so
+          // answering mine/merge pushes onto the head as it is now instead of bouncing into a new conflict.
+          await this.refreshConflictHead(tx, entry);
+          await this.applyLogEntry(tx, entry, bodies, busyPaths);
+        }
+        const last = page.ops[page.ops.length - 1];
+        m.cursor = last.seq;
+        m.cursorMark = markOf(last);
         await tx.putMeta(m);
       });
       report.pulled += page.ops.length;
@@ -417,12 +448,36 @@ export class SyncClient {
     return true;
   }
 
+  /** Keeps any conflicted outbox entry on this path pointed at the server's latest head for it. */
+  private async refreshConflictHead(tx: ReplicaTx, entry: LogEntry): Promise<void> {
+    const entries = await tx.outbox();
+    const live = entry.kind !== 'delete' && entry.kind !== 'blob';
+    for (const e of entries) {
+      if (e.status !== 'conflict' || e.op.path !== entry.path) continue;
+      await tx.putOutbox({
+        ...e,
+        conflict: {
+          base_hash: e.conflict?.base_hash ?? '',
+          head_hash: live ? (entry.head_hash ?? '') : '',
+          head_deleted: !live,
+          reason: e.conflict?.reason,
+        },
+      });
+    }
+  }
+
+  /**
+   * Applies one pulled op to the replica. Any path with an unresolved outbox entry — pending, conflicted
+   * or failed — is left alone: those are the device's own words, they live in the outbox, and overwriting
+   * the replica would make a later resolve() read the server's text instead of the device's.
+   */
   private async applyLogEntry(
     tx: ReplicaTx,
     entry: LogEntry,
     bodies: Map<string, string>,
-    pendingPaths: Set<string>,
+    busyPaths: Set<string>,
   ): Promise<void> {
+    if (busyPaths.has(entry.path)) return;
     switch (entry.kind) {
       case 'delete': {
         const local = await tx.getNote(entry.path);
@@ -431,16 +486,15 @@ export class SyncClient {
       }
       case 'move': {
         const from = entry.from_path ?? '';
+        if (busyPaths.has(from)) return;
         const local = await tx.getNote(from);
-        if (!pendingPaths.has(entry.path)) {
-          await tx.putNote({
-            path: entry.path,
-            hash: entry.head_hash ?? local?.hash ?? '',
-            content: (entry.head_hash && bodies.get(entry.head_hash)) ?? local?.content ?? '',
-            updatedAt: entry.ts,
-            deleted: false,
-          });
-        }
+        await tx.putNote({
+          path: entry.path,
+          hash: entry.head_hash ?? local?.hash ?? '',
+          content: (entry.head_hash && bodies.get(entry.head_hash)) ?? local?.content ?? '',
+          updatedAt: entry.ts,
+          deleted: false,
+        });
         if (local) await tx.putNote({ ...local, deleted: true, content: '', updatedAt: entry.ts });
         return;
       }
@@ -448,7 +502,6 @@ export class SyncClient {
         return;
       default: {
         // create, update, restore
-        if (pendingPaths.has(entry.path)) return; // local words wait for their own conflict to resolve
         const hash = entry.head_hash ?? '';
         await tx.putNote({
           path: entry.path,
@@ -472,44 +525,67 @@ export class SyncClient {
       outbox: await tx.outbox(),
     }));
     const snapByPath = new Map(snap.files.map((f) => [f.path, f]));
+    const localByPath = new Map(local.notes.map((n) => [n.path, n]));
+    // Every path with an unresolved outbox entry is the device's own words in flight: the pending ops are
+    // renumbered and re-pushed, the conflicts stay for the person to answer, and none of them is also
+    // queued as a snapshot diff or overwritten by a snapshot body.
+    const busyPaths = touchedPaths(local.outbox);
+    // Did the server lose log rows this device had already applied? Then the device can hold newer words
+    // (a restore from an older backup). Otherwise the snapshot is the truth and nothing is re-pushed.
+    const serverBehind = meta.cursor > snap.head_seq;
 
-    // Snapshot bodies that differ from what this device already holds.
+    // The fingerprint of the log entry at the snapshot's head, for the next preflight (D60).
+    let tailMark: string | undefined;
+    if (snap.head_seq > 0) {
+      const tail = await this.transport.since(snap.head_seq - 1, 1);
+      const at = tail.ops.find((op) => op.seq === snap.head_seq);
+      if (at) tailMark = markOf(at);
+    }
+
+    const snapshotWins = (path: string, head: string): boolean => {
+      if (busyPaths.has(path)) return false;
+      const mine = localByPath.get(path);
+      if (!mine) return true;
+      if (mine.deleted) return !serverBehind; // restored-older: the local tombstone is the newer fact
+      if (mine.hash === head) return false;
+      return !serverBehind; // restored-older: the local copy is the newer one and is re-pushed below
+    };
+
     const bodies = new Map<string, string>();
     for (const file of snap.files) {
-      if (file.kind !== 'note') continue;
-      const mine = local.notes.find((n) => n.path === file.path);
-      if (mine && !mine.deleted && mine.hash === file.head_hash) continue;
+      if (file.kind !== 'note' || !snapshotWins(file.path, file.head_hash)) continue;
       bodies.set(file.head_hash, await this.transport.content(file.head_hash));
     }
 
-    // What this device holds that is newer than, or missing from, the snapshot: re-pushed as normal ops.
+    // Restored-older only: what this device holds that is newer than, or missing from, the snapshot.
     const repush: Omit<Op, 'mutation_id'>[] = [];
-    for (const note of local.notes) {
-      const server = snapByPath.get(note.path);
-      if (note.deleted) {
-        if (server)
-          repush.push({ kind: 'note.delete', path: note.path, base_hash: server.head_hash });
-        continue;
-      }
-      if (!server) {
-        repush.push({ kind: 'note.create', path: note.path, content: note.content });
-      } else if (server.head_hash !== note.hash) {
-        repush.push({
-          kind: 'note.update',
-          path: note.path,
-          base_hash: server.head_hash,
-          content: note.content,
-        });
+    if (serverBehind) {
+      for (const note of local.notes) {
+        if (busyPaths.has(note.path)) continue;
+        const server = snapByPath.get(note.path);
+        if (note.deleted) {
+          if (server) {
+            repush.push({ kind: 'note.delete', path: note.path, base_hash: server.head_hash });
+          }
+          continue;
+        }
+        if (!server) {
+          repush.push({ kind: 'note.create', path: note.path, content: note.content });
+        } else if (server.head_hash !== note.hash) {
+          repush.push({
+            kind: 'note.update',
+            path: note.path,
+            base_hash: server.head_hash,
+            content: note.content,
+          });
+        }
       }
     }
 
     await this.replica.transaction(async (tx) => {
       const m = this.requireMeta(await tx.getMeta());
-      const pendingPaths = new Set(
-        local.outbox.filter((e) => e.status === 'pending').map((e) => e.op.path),
-      );
       for (const file of snap.files) {
-        if (file.kind !== 'note' || pendingPaths.has(file.path)) continue;
+        if (file.kind !== 'note' || !snapshotWins(file.path, file.head_hash)) continue;
         await tx.putNote({
           path: file.path,
           hash: file.head_hash,
@@ -517,6 +593,13 @@ export class SyncClient {
           updatedAt: file.updated_at,
           deleted: false,
         });
+      }
+      if (!serverBehind) {
+        // The snapshot is the whole truth (a rebuilt instance): a local note absent from it is a tombstone.
+        for (const note of local.notes) {
+          if (note.deleted || busyPaths.has(note.path) || snapByPath.has(note.path)) continue;
+          await tx.putNote({ ...note, deleted: true, content: '', updatedAt: this.clock.now() });
+        }
       }
       // Renumber the pending outbox from the server's counter (D59): the restored ledger rolled back, so
       // the device's old ids would be a gap.
@@ -530,6 +613,7 @@ export class SyncClient {
       }
       m.epoch = snap.epoch;
       m.cursor = snap.head_seq;
+      m.cursorMark = tailMark;
       m.lastMutationId = next - 1;
       await tx.putMeta(m);
     });
@@ -577,4 +661,19 @@ export class SyncClient {
     const seq = entries.length === 0 ? 1 : entries[entries.length - 1].seq + 1;
     await tx.putOutbox({ seq, op, status: 'pending' });
   }
+}
+
+/** Every path with an unresolved outbox entry — both ends of a move. */
+function touchedPaths(entries: OutboxEntry[]): Set<string> {
+  const out = new Set<string>();
+  for (const entry of entries) {
+    out.add(entry.op.path);
+    if (entry.op.to_path) out.add(entry.op.to_path);
+  }
+  return out;
+}
+
+/** The fingerprint of one log entry: what the device remembers about the seq it last applied. */
+function markOf(entry: LogEntry): string {
+  return `${entry.kind}:${entry.head_hash ?? ''}`;
 }

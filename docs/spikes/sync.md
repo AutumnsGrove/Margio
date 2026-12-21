@@ -63,6 +63,22 @@ S3 wires the Go core to SQLite and HTTP.
   header copied by value commit half a transaction if the tx holds a struct rather than a pointer. Found by
   the scenario-3 test; `memTx` holds a pointer to its work copy.
 
+## From the pi-review pass
+
+pi-review found three client holes, all around the conflict and restore paths, and the regression test for
+the second one surfaced a fourth of the same family. All are fixed, tested and recorded as D60:
+
+1. A pull overwrote a conflicted path's local replica (the skip set only covered `pending`), so keep-mine
+   with no explicit content pushed the server's text back. The skip set is every unresolved outbox entry,
+   the conflict head is kept current from skipped ops, and `resolve` defaults to the conflicted op's content.
+2. Resync queued pending edits twice (renumbered outbox entry *and* a snapshot diff op). Unresolved paths are
+   skipped by the diff, and the diff only re-pushes when the server is behind.
+3. A push answered under a new epoch discarded its per-op results before resyncing, turning accepted creates
+   into `conflict: exists`. Results are now recorded before the resync.
+4. (Surfaced by the tests) a restored server's `head_seq` can rise back past a device's cursor after another
+   device re-pushes, masking the `head_seq < cursor` check while seq numbers are reused for different ops.
+   The client now keeps `cursorMark` and does a preflight `Since(cursor-1, 2)` before pushing.
+
 ## Left for the next slices
 
 - **S3** — the SQLite store behind the same `Store`/`Tx` interface, `PUT /api/blobs/{hash}` and the upload

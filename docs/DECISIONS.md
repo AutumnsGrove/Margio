@@ -783,3 +783,38 @@ restored server they are a gap (`409`), and the device cannot learn the server's
 
 This is the rule the spike found to be missing, not a change to D58's behaviour: restore diffs and re-pushes,
 never wipes.
+
+## D60 — The client reads the log before it pushes, and remembers the entry at its cursor
+
+Settled 2026-12-20 from the pi-review pass on X1 (PR #14). D58/D59's restore path had three gaps of the same
+family — each one let a client act on a server whose log no longer said what the device thought:
+
+- **A restored server keeps its epoch, and a push can hide the mismatch.** A server restored from a backup is
+  the same database with the same epoch; D58's signal is `head_seq` below the device's cursor. But the client
+  pushes before it pulls, and a push raises `head_seq` — so a device whose pending op was accepted (or a
+  device that reconnects after another device has already re-pushed) sees `head_seq >= cursor` and silently
+  misses the ops the restored server is reusing those seq numbers for. So:
+  - `meta` gains `cursorMark`: the fingerprint `${kind}:${head_hash}` of the log entry at `cursor`, written
+    whenever a page is applied or a resync adopts a snapshot head.
+  - Every `sync()` on an initialised device (epoch known) starts with **one preflight `Since(cursor-1, 2)`**
+    before any push: an epoch change, a `head_seq` below the cursor, or an entry at the cursor whose
+    fingerprint differs from `cursorMark` are all an instance mismatch → resync. No contract change: it uses
+    the `Since` endpoint that exists.
+- **Results from the answering server are recorded even on a mismatch.** If the epoch changes between the
+  preflight and the push (or a gap is otherwise not visible until push), the per-op results are applied to
+  the outbox first — the ops the server already applied are removed — and only then does the resync run.
+  Otherwise a create the new-epoch server accepted would stay pending, be renumbered past its counter and
+  re-pushed into `conflict: exists`.
+- **Resync never queues a path twice, and only re-pushes what is actually newer.** Paths with an unresolved
+  outbox entry (pending, conflict or failed) are carried by their outbox entries and are neither re-queued by
+  the snapshot diff nor overwritten by snapshot bodies. The diff re-pushes local notes only when the server
+  is behind (`cursor > snapshot head_seq`, a restore from an older backup); otherwise the snapshot is the
+  truth (a rebuilt database) and local notes absent from it become tombstones unless they have an unresolved
+  outbox entry.
+- **A pull never overwrites a path the device has unresolved words on.** The skip set is every path with an
+  outbox entry in any status, not only `pending` — after a conflict is recorded the path's local content must
+  still be the device's own. While skipping, the pull keeps that conflict's `head_hash`/`head_deleted`
+  current from the ops it saw, so `resolve` pushes onto the head as it is now; and `resolve` with no
+  explicit content defaults to the **conflicted op's own content**, then the replica.
+
+All four are client rules in `web/src/lib/sync/client.ts`; the wire contract is unchanged.

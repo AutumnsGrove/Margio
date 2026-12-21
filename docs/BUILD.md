@@ -302,11 +302,20 @@ nicety and must not change the sync contract.
   `{base_hash, head_hash, head_deleted}`. The UI offers base / ours / theirs (fetched by hash),
   keep mine (push with `base_hash` = current head), keep theirs (drop the op and take the head), or merge
   (`merge3` against the base, then push with `base_hash` = current head). A resolution is a new outbox entry
-  with a new `mutation_id` at the tail (D57), never a rewrite of the conflicted one. A `deleted` conflict
-  says "deleted on another device" and offers keep as a new note or discard — never a silent resurrection.
-- **Instance mismatch** (D58): remember the `X-Ink-Epoch` of the last sync and the cursor. A different epoch
-  or a server `head_seq` below the cursor means the server was restored or rebuilt: diff the replica against
-  `/api/sync/snapshot` and re-push what is newer as normal ops; never wipe the replica or the outbox.
+  with a new `mutation_id` at the tail (D57), never a rewrite of the conflicted one; it defaults to the
+  conflicted op's own content, and the conflict's stored head is refreshed from pulls that skip its path
+  (D60). A `deleted` conflict says "deleted on another device" and offers keep as a new note or discard —
+  never a silent resurrection.
+- **Instance mismatch** (D58, D59, D60): remember the `X-Ink-Epoch`, the cursor and `cursorMark` (the
+  `${kind}:${head_hash}` of the log entry at the cursor). On an initialised device every `sync()` starts with
+  one preflight `Since(cursor-1, 2)` before pushing: a different epoch, a `head_seq` below the cursor, or an
+  entry at the cursor that does not match `cursorMark` means the server was restored or rebuilt. Then the
+  device fetches `/api/sync/snapshot?device=<id>`, adopts snapshot bodies for paths with no unresolved outbox
+  entry, tombstones local notes absent from the snapshot when the server is not behind, renumbers its
+  pending outbox from `next_mutation_id` (D59), re-pushes local notes only when `cursor > snapshot head_seq`
+  (the server lost rows the device applied), and pulls what it lacks; never wipe the replica or the outbox.
+  Per-op results from a push are recorded before any resync, and a path with an unresolved outbox entry is
+  never overwritten by a pull or duplicated by the snapshot diff.
 - **Replica size is per device (D39, D44)**: the desktop keeps every note body. The phone's default is medium:
   the whole title and path index, today, recents, bookmarks and pinned notes, plus a rolling history of the last
   200 opened notes or a size cap, whichever is reached first, with least recently used evicted. Unsent outbox
