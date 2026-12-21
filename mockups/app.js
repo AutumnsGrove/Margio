@@ -87,6 +87,14 @@ const S = {
   firstPct: 57,
   linked: {},
   tweaks: { accent: '#d9a066', prose: 'serif', col: 680, fs: 17, lh: 1.7 },
+  demo: 'none',
+  persist: true,
+  upd: 'uptodate',
+  rimg: false,
+  pe: null,
+  pa: null,
+  pnote: '',
+  pundo: null,
 };
 try { Object.assign(S.tweaks, JSON.parse(localStorage.getItem('ink-tweaks') || '{}')); } catch (e) { /* storage may be blocked */ }
 
@@ -124,24 +132,39 @@ function kind(raw) {
   if (/^```/.test(raw)) return 'code';
   if (/^\$\$/.test(raw)) return 'math';
   if (/^\|/.test(raw)) return 'table';
+  if (/^!\[[^\]]*\]\(https?:\/\//.test(raw)) return 'rimage';
   if (/^!\[\[.*\.(png|jpe?g|webp|gif)\]\]$/i.test(raw)) return 'image';
   if (/^!\[\[/.test(raw)) return 'embed';
   if (/^---$/.test(raw)) return 'hr';
   return 'p';
 }
 
+function fmLine(l) {
+  const m = /^([\w-]+):\s*(.*)$/.exec(l);
+  if (!m) return null;
+  const list = /^\[(.*)\]$/.exec(m[2]);
+  return { key: m[1], raw: m[2], list: !!list, items: list ? list[1].split(',').map((x) => x.trim()).filter(Boolean) : null };
+}
 function fmHTML(raw) {
-  const rows = raw.split('\n').slice(1, -1).map((l) => {
-    const m = /^([\w-]+):\s*(.*)$/.exec(l);
-    if (!m) return '';
-    const list = /^\[(.*)\]$/.exec(m[2]);
-    const vals = list ? list[1].split(',').map((x) => x.trim()).filter(Boolean) : [m[2]];
-    const html = list
-      ? vals.map((v) => `<span class="tg">${m[1] === 'tags' ? '#' : ''}${esc(v)}</span>`).join('')
-      : `<span>${esc(vals[0])}</span>`;
-    return `<div class="row"><span class="k">${esc(m[1])}</span><span class="vals">${html}</span></div>`;
+  const ro = S.screen === 'reading';
+  const rows = raw.split('\n').map((l, idx) => {
+    const f = idx > 0 && fmLine(l);
+    if (!f) return '';
+    const k = esc(f.key);
+    if (S.pe && S.pe.i === idx && !ro) {
+      return `<div class="row edit"><span class="k">${k}</span><span class="pedit"><input data-in="pv" aria-label="Value of ${k}" value="${esc(S.pe.val)}" autocomplete="off" spellcheck="false">${S.pe.list ? '<span class="note">Separate with commas.</span>' : ''}<span class="row2">${abtn('psave', '', ic('check', 'sm') + ' Save', 'btn pri sm')}${abtn('pcancel', '', 'Cancel', 'btn sm')}</span></span></div>`;
+    }
+    const html = f.list
+      ? f.items.map((v) => `<span class="tg">${f.key === 'tags' ? '#' : ''}${esc(v)}</span>`).join('')
+      : `<span>${esc(f.raw)}</span>`;
+    const ctl = ro ? '' : `<span class="pctl">${abtn('pedit', idx, ic('pen', 'sm'), 'ibtn sm', 'Edit ' + f.key)}${abtn('pdel', idx, ic('x', 'sm'), 'ibtn sm', 'Remove ' + f.key)}</span>`;
+    return `<div class="row"><span class="k">${k}</span><span class="vals">${html}</span>${ctl}</div>`;
   }).join('');
-  return `<div class="props"><div class="head">${ic('doc', 'sm')} Properties</div>${rows}</div>`;
+  const add = ro ? '' : S.pa
+    ? `<div class="padd"><span class="pedit"><input data-in="pak" aria-label="New property name" placeholder="name" value="${esc(S.pa.key)}" autocomplete="off" spellcheck="false"><input data-in="pav" aria-label="New property value" placeholder="value" value="${esc(S.pa.val)}" autocomplete="off" spellcheck="false">${S.pa.err ? `<span class="perr" role="alert">${esc(S.pa.err)}</span>` : ''}<span class="row2">${abtn('paddsave', '', ic('check', 'sm') + ' Add', 'btn pri sm')}${abtn('pcancel', '', 'Cancel', 'btn sm')}</span></span></div>`
+    : `<div class="padd">${abtn('padd', '', ic('plus', 'sm') + ' Add property', 'btn sm')}</div>`;
+  const foot = ro ? '' : `<div class="pnote note"><span>${S.pnote ? esc(S.pnote) : 'Only the line you change is rewritten. Every other line stays exactly as written.'}</span>${S.pnote ? abtn('go', 'history', 'See History', 'btn sm') : ''}</div>`;
+  return `<div class="props"><div class="head">${ic('doc', 'sm')} Properties</div>${rows}${add}${foot}</div>`;
 }
 
 function hl(code) {
@@ -261,6 +284,7 @@ function renderBlock(raw, i) {
     }
     case 'math': return mathHTML(raw);
     case 'table': return tableHTML(raw);
+    case 'rimage': return rimageHTML(raw);
     case 'image': { const f = /!\[\[(.*)\]\]/.exec(raw)[1]; return `<figure class="imgfig">${trailSVG()}<figcaption>${esc(f)}</figcaption></figure>`; }
     case 'embed': {
       const t = /!\[\[([^\]|]*)/.exec(raw)[1];
@@ -270,6 +294,14 @@ function renderBlock(raw, i) {
     case 'hr': return '<hr>';
     default: return raw.trim() ? `<p>${inline(raw)}</p>` : '<p>&nbsp;</p>';
   }
+}
+
+/* A remote image never loads on its own (G13): no request leaves the device until you tap Load. */
+function rimageHTML(raw) {
+  const m = /^!\[([^\]]*)\]\(https?:\/\/([^/)\s]+)[^)]*\)$/.exec(raw);
+  const alt = m ? m[1] : 'Image', host = m ? m[2] : 'example.test';
+  if (S.rimg) return `<figure class="imgfig">${trailSVG()}<figcaption><span>${esc(alt)}, from ${esc(host)}</span>${abtn('rimg', '', 'Block again', 'btn sm')}</figcaption></figure>`;
+  return `<div class="rimg" role="group" aria-label="Image not loaded">${ic('image')}<div class="rtxt"><b>${esc(alt)}</b><span>Image from ${esc(host)}. It has not loaded, so that site cannot tell you opened this note.</span></div>${abtn('rimg', '', 'Load image from ' + esc(host), 'btn sm')}</div>`;
 }
 
 function blockInner(i, dev) {
@@ -282,17 +314,17 @@ function blockInner(i, dev) {
 
 /* ------------------------------------------------------------ chrome pieces */
 function chip(p) {
-  const m = { synced: 'Synced', syncing: 'Syncing', offline: 'Offline, 3 changes waiting', conflict: '1 conflict to resolve' }[S.sync];
+  const m = { synced: 'Synced', syncing: 'Syncing', offline: 'Offline, 3 changes waiting', conflict: '1 conflict to resolve', failed: 'Could not send 2 changes, will retry', stuck: 'A change has waited 2 days to send' }[S.sync];
   return `<button class="sdot ${syncDot()}" data-act="go" data-arg="${S.sync === 'conflict' ? 'conflict' : 'prefs'}" aria-label="Sync status: ${m}" title="${m}"><i></i></button>`;
 }
 
-function syncDot() { return { synced: '', syncing: 'sync', offline: 'off', conflict: 'conf' }[S.sync]; }
+function syncDot() { return { synced: '', syncing: 'sync', offline: 'off', conflict: 'conf', failed: 'conf', stuck: 'conf' }[S.sync]; }
 
 function rail() {
   const cur = (ids) => (ids.includes(S.screen) && !S.sheet ? 'true' : 'false');
   const n = inboxList().length;
   return `<nav class="rail" aria-label="Main">
-    ${abtn('go', 'editor', 'I', 'logo', 'Inky Letters, back to the note', 'style="width:44px;height:36px"')}
+    ${abtn('go', 'editor', 'I', 'logo', 'Inky Letters, back to the note', `style="width:44px;height:36px" title="Inky Letters ${BUILD}"`)}
     <button class="rbtn" data-act="go" data-arg="notes" aria-label="Notes" aria-current="${cur(['notes'])}">${ic('notes')}</button>
     <button class="rbtn" data-act="go" data-arg="search" aria-label="Search" aria-current="${cur(['search'])}">${ic('search')}</button>
     <button class="rbtn" data-act="go" data-arg="daily" aria-label="Today" aria-current="${cur(['daily'])}">${ic('daily')}</button>
@@ -415,6 +447,7 @@ function strip(p) {
 /* ------------------------------------------------------------ document view */
 const markersIn = (raw) => (['p', 'li', 'task', 'quote'].includes(kind(raw)) ? [...raw.replace(/\$[^$]*\$/g, '').matchAll(/\[\^(\d+)\]/g)].map((m) => +m[1]) : []);
 function docView(p, dev) {
+  if (S.demo === 'first-run') return { top: pageTop('Inky Letters', p), body: `<div class="page empty"><h1>No notes yet</h1><p class="lead">Your vault is empty. Write a note and it is saved on this device first, then sent to your server. Markdown files you drop into the vault folder on the server show up here too.</p>${abtn('capnew', '', ic('plus', 'sm') + ' Write the first note', 'btn pri')}<p class="note">Bringing in an old folder of markdown comes later ${flag('S3b', 'Import, after the editor')}</p></div>` };
   const reading = S.screen === 'reading';
   const defOf = (n) => S.doc.findIndex((r) => new RegExp('^\\[\\^' + n + '\\]: ').test(r));
   const attached = new Set();
@@ -435,7 +468,10 @@ function docView(p, dev) {
     ? `${abtn('go', 'notes', ic('chevL'), 'ibtn', 'Notes')}<div class="ttlbox"><span class="pth">Projects /</span><span class="ttl3">${esc(DOC_TITLE)}</span></div><div class="cluster">${cluster}</div>`
     : `<div class="ttlbox"><span class="pth">Projects /</span><span class="ttl3">${esc(DOC_TITLE)}</span></div><div class="cluster">${cluster}</div>`;
   const bar = S.opt.editorBar && !p && !reading ? fmtbar() : '';
-  return { top, body: `${S.listen ? player() : ''}${bar}<article class="doc${reading ? ' reading' : ''}${S.opt.vines ? ' vines' : ''}">${blocks}</article>`, foot: (reading ? '' : smartRow(p)) + strip(p), tall: true };
+  const notice = S.sync === 'stuck'
+    ? `<div class="notice">${ic('alert', 'sm')}<span>1 change has waited 2 days to reach your server.</span>${abtn('goset', 'sync', 'Details', 'btn sm')}</div>`
+    : S.persist === false ? `<div class="notice">${ic('alert', 'sm')}<span>This browser may clear what is stored here.</span>${abtn('goset', 'device', 'Details', 'btn sm')}</div>` : '';
+  return { top, body: `${notice}${S.listen ? player() : ''}${bar}<article class="doc${reading ? ' reading' : ''}${S.opt.vines ? ' vines' : ''}">${blocks}</article>`, foot: (reading ? '' : smartRow(p)) + strip(p), tall: true };
 }
 
 function menuHTML(p) {
@@ -449,18 +485,20 @@ function menuHTML(p) {
 }
 
 /* ------------------------------------------------------------ overlays */
-function inboxList() { return S.inbox.filter((x) => !x.lit || S.opt.litTo === 'slip'); }
-function allNotes() { return NOTES.concat(S.extra); }
+function inboxList() { if (S.demo === 'empty-slip' || S.demo === 'first-run') return []; return S.inbox.filter((x) => !x.lit || S.opt.litTo === 'slip'); }
+function allNotes() { return S.demo === 'first-run' ? [] : NOTES.concat(S.extra); }
 function fcount(f) { return allNotes().filter((n) => inFolder(n, f)).length; }
+const foldersNow = () => (S.demo === 'empty-folder' ? FOLDERS.concat('Notes/Reading queue') : FOLDERS);
 function folderTree(parent = null) {
-  const kids = FOLDERS.filter((f) => (parent === null ? !f.includes('/') : f.startsWith(parent + '/') && depth(f) === depth(parent) + 1));
+  if (S.demo === 'first-run') return '';
+  const kids = foldersNow().filter((f) => (parent === null ? !f.includes('/') : f.startsWith(parent + '/') && depth(f) === depth(parent) + 1));
   return kids.map((f) => {
     const open = S.openFolders[f];
     const direct = allNotes().filter((n) => n[1] === f);
-    const sub = FOLDERS.some((g) => g.startsWith(f + '/'));
+    const sub = foldersNow().some((g) => g.startsWith(f + '/'));
     const pad = `style="padding-left:${10 + depth(f) * 18}px"`;
     const row = `<div class="treef" ${pad}>${abtn('fold', f, `${ic(open ? 'chevD' : 'chevR', 'sm')}${ic(open ? 'folderopen' : 'folder', 'sm')}<span>${esc(f.split('/').pop())}</span><span class="n">${fcount(f)}</span>`, 'tfmain', open ? 'Collapse ' + f : 'Expand ' + f)}${abtn('newin', f, ic('plus', 'sm'), 'ibtn sm', 'New note in ' + f)}</div>`;
-    const inner = open ? folderTree(f) + direct.map((n) => `<button class="nrow cur0 ${n[0] === CUR ? 'cur' : ''}" style="padding-left:${34 + depth(f) * 18}px" data-act="open" data-arg="${esc(n[0])}"><span class="t">${esc(n[0])}</span><span class="m">${n[5]}</span></button>`).join('') : '';
+    const inner = open ? folderTree(f) + (!direct.length && !sub ? `<p class="note" style="padding:6px 10px 10px ${34 + depth(f) * 18}px">No notes here yet. The plus makes the first one. A folder with no notes stays on this device.</p>` : '') + direct.map((n) => `<button class="nrow cur0 ${n[0] === CUR ? 'cur' : ''}" style="padding-left:${34 + depth(f) * 18}px" data-act="open" data-arg="${esc(n[0])}"><span class="t">${esc(n[0])}</span><span class="m">${n[5]}</span></button>`).join('') : '';
     return row + inner;
   }).join('');
 }
@@ -484,8 +522,9 @@ function ovNotes(p) {
     list = `<div class="tagrow">${Object.entries(counts).sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).map(([t, c]) => abtn('tagq', t, `#${esc(t)} <span>${c}</span>`, 'tagpill')).join('')}</div>
       <p class="note" style="padding:4px 10px 10px">Nested tags such as writing/essays are kept whole. Tap one to search it.</p>`;
   }
+  if (S.demo === 'first-run') list = '<p class="note" style="padding:14px 12px">No notes yet. The plus makes the first one.</p>';
   const head = `<div class="ph"><h2>Notes</h2>${abtn('newnote', '', ic('plus', 'sm') + ' New note', 'btn sm', 'New note')}${abtn('close', '', ic('x'), 'ibtn', 'Close')}</div>`;
-  const foot = `<div class="pfoot">${abtn('go', 'trash', ic('trash', 'sm') + ` Trash (${S.trash.length})`, 'btn sm')}<span style="flex:1"></span><span>${allNotes().length} notes</span></div>`;
+  const foot = `<div class="pfoot">${abtn('go', 'trash', ic('trash', 'sm') + ` Trash (${S.demo === 'first-run' ? 0 : S.trash.length})`, 'btn sm')}<span style="flex:1"></span><span>${allNotes().length} notes</span></div>`;
   const cls = p ? 'panel full' : 'panel left';
   return (p ? '' : '<div class="scrim" data-act="close"></div>') + `<aside class="${cls}" aria-label="Notes">${head}${tabsH}<div class="pbody">${list}</div>${foot}</aside>`;
 }
@@ -650,9 +689,10 @@ function markq(text) {
   return h;
 }
 function resultsHTML() {
+  if (!allNotes().length) return '<p class="note">No notes to search yet. Write one and it shows up here.</p>';
   const r = searchResults();
   if (!S.query.trim() && !S.qFolder && !S.qTag) return '<p class="note">Type to search every note on this device.</p>';
-  if (!r.length) return `<p class="note">Nothing matches "${esc(S.query)}". Try fewer words or clear the filters.</p>`;
+  if (!r.length) return `<div class="nores"><p class="note">Nothing matches "${esc(S.query)}". Try fewer words or clear the filters.</p>${abtn('qclear', '', 'Clear search', 'btn sm')}</div>`;
   return `<p class="note" style="padding:2px 10px">${r.length} ${r.length === 1 ? 'result' : 'results'}</p>` + r.map((n) =>
     `<button class="nrow" data-act="open" data-arg="${esc(n[0])}"><span class="t">${markq(n[0])}</span><span class="m">${n[5]}</span><span class="p">${esc(pathShow(n[1]))}${n[2].length ? ' · ' + n[2].map((t) => '#' + esc(t)).join(' ') : ''}</span><span class="sn">${markq(n[4])}</span></button>`).join('') + relatedHTML(r);
 }
@@ -668,7 +708,7 @@ function searchView(p) {
   const cnt = {};
   allNotes().forEach((n) => n[2].forEach((t) => { cnt[t] = (cnt[t] || 0) + 1; }));
   const tags = Object.entries(cnt).filter(([t]) => !['daily', 'person'].includes(t)).sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).slice(0, 7).map(([t]) => t);
-  const fch = TOPS.map((f) => abtn('qfolder', f, esc(f), 'fchip', '', `aria-pressed="${S.qFolder === f}"`)).join('');
+  const fch = S.demo === 'first-run' ? '' : TOPS.map((f) => abtn('qfolder', f, esc(f), 'fchip', '', `aria-pressed="${S.qFolder === f}"`)).join('');
   const tch = tags.map((t) => abtn('qtag', t, '#' + esc(t), 'fchip', '', `aria-pressed="${S.qTag === t}"`)).join('');
   return {
     top: pageTop('Search', p),
@@ -749,7 +789,13 @@ const GRAPH = (() => {
   return { N, E, idx, deg, P: forceLayout(N, E) };
 })();
 
+function oneNoteGraph(p) {
+  const none = S.demo === 'first-run';
+  const lamp = none ? '' : `<svg class="g1" viewBox="0 0 320 130" role="img" aria-label="One note, no links yet"><circle cx="160" cy="46" r="26" fill="none" stroke="var(--accent-line)"/><circle cx="160" cy="46" r="8" fill="var(--accent)"/><text x="160" y="100" text-anchor="middle" fill="var(--ink-dim)" font-size="13">${esc(CUR)}</text></svg>`;
+  return { top: pageTop('Graph', p), body: `<div class="page empty"><h1>Graph</h1>${lamp}<p class="lead">${none ? 'Nothing to draw yet.' : 'One note so far, and nothing links to it.'} Links between notes show up here. Type [[ in a note to link another.</p>${none ? abtn('capnew', '', ic('plus', 'sm') + ' Write the first note', 'btn pri') : abtn('go', 'editor', 'Back to the note', 'btn')}</div>` };
+}
 function graphView(p) {
+  if (S.demo === 'one-note-graph' || S.demo === 'first-run') return oneNoteGraph(p);
   const { N, E, deg, idx } = GRAPH;
   const sel = S.gSel;
   let nodes = N.map((n, i) => i), edges = E, P = GRAPH.P;
@@ -820,7 +866,7 @@ function dailyView(p) {
 
 /* ---- slip box */
 function inboxView(p) {
-  const cards = S.inbox.map((x, i) => {
+  const cards = (S.demo === 'empty-slip' || S.demo === 'first-run' ? [] : S.inbox).map((x, i) => {
     if (x.lit && S.opt.litTo !== 'slip') return '';
     const note = allNotes().find((n) => n[0] === x.title);
     const text = note ? note[4] : x.title;
@@ -862,7 +908,8 @@ function moreView(p) {
   return { top: pageTop('More', p), body: `<div class="page setpage">
     <div class="slist">${row('inbox', 'inbox', 'Slip box', 'Quick thoughts to sort when you like')}${row('literature', 'book', 'Literature', S.lit.length + ' sources from Harbor and Glimmer')}${row('graph', 'graph', 'Graph', 'How your notes connect')}</div>
     <div class="slist">${row('trash', 'trash', 'Trash', S.trash.length + ' deleted notes, kept 30 days')}${row('prefs', 'prefs', 'Settings', 'Sync, capture, editor, reading')}</div>
-    <div class="slist">${row('palette', 'command', 'Command palette', 'Everything the app can do')}</div></div>` };
+    <div class="slist">${row('palette', 'command', 'Command palette', 'Everything the app can do')}</div>
+    <p class="note">Inky Letters ${BUILD} · API v1</p></div>` };
 }
 /* ---- literature and the Glimmer player */
 function player() {
@@ -889,27 +936,71 @@ function literatureView(p) {
     body: `${S.listen ? player() : ''}<div class="page"><h1>${esc(s.title)}</h1><p class="note">${s.src} · ${esc(s.by)} · ${esc(s.when)} · saved as <code class="inl">Literature/${esc(s.title)}.md</code></p><p class="lead">${esc(s.text)}</p><div class="sect"><span>Highlights</span><span>${s.quotes.length}</span></div>${qs}</div>` };
 }
 
+/* ---- updates: only what the watcher's files can say (docs/UPDATE.md): available.json, result, heartbeat */
+const UPD_STATES = [['uptodate', 'Up to date'], ['checking', 'Checking'], ['available', 'Update available'], ['updating', 'Updating'], ['ok', 'Updated'], ['failed', 'Failed'], ['skipped', 'Already newest'], ['nobeat', 'Not installed']];
+function updatesHTML() {
+  const u = S.upd;
+  const H = {
+    uptodate: ['check', '', 'Inky Letters is up to date', `This server runs ${BUILD}. Nothing newer was found.`],
+    checking: ['sync', 'accent', 'Looking for a new version', 'Asking the image registry what is newest. This takes a few seconds.'],
+    available: ['download', 'accent', `Version ${NEXT_BUILD} is available`, `This server runs ${BUILD}. Updating restarts the server for a moment. Your notes are not touched.`],
+    updating: ['sync', 'accent', 'Update requested', 'The server finishes any writes in progress, saves a snapshot, then starts the new version. This page may not answer for a moment.'],
+    ok: ['check', '', `Now running ${NEXT_BUILD}`, 'The new version started and reported healthy.'],
+    failed: ['alert', 'alert', 'The update did not finish', `The server is still on ${BUILD}. The new version started but never reported healthy, so the server went back by itself and restored the snapshot taken just before.`],
+    skipped: ['check', '', 'Already on the newest version', 'Nothing to install.'],
+    nobeat: ['alert', 'alert', 'The updater is not installed', 'The server has not heard from the updater, so this page cannot check or start an update. The install notes say how to add it.'],
+  }[u];
+  const act = {
+    uptodate: abtn('upd', 'checking', 'Check now', 'btn sm'),
+    available: abtn('upd', 'updating', ic('download', 'sm') + ' Update now', 'btn pri sm'),
+    ok: abtn('upd', 'checking', 'Check again', 'btn sm'),
+    failed: abtn('upd', 'updating', 'Try again', 'btn pri sm') + abtn('upd', 'checking', 'Check now', 'btn sm'),
+    skipped: abtn('upd', 'checking', 'Check again', 'btn sm'),
+  }[u] || '';
+  const running = u === 'ok' ? NEXT_BUILD : BUILD;
+  const newest = ['available', 'updating', 'failed', 'ok'].includes(u) ? NEXT_BUILD : u === 'nobeat' ? 'Not known' : BUILD;
+  const checked = { uptodate: '2 minutes ago', checking: 'Now', available: '1 minute ago', updating: '1 minute ago', ok: '3 minutes ago', failed: '6 minutes ago', skipped: '4 minutes ago', nobeat: 'Never' }[u];
+  const last = { ok: 'Succeeded, ' + NEXT_BUILD, failed: 'Failed, rolled back to ' + BUILD, nobeat: 'None' }[u] || 'Skipped, already newest';
+  const beat = u === 'nobeat' ? 'No signal yet' : '2 minutes ago, every 10 minutes';
+  const detail = u === 'failed' ? `<div class="card"><h3>From the updater</h3><pre class="detail">the new version started but never reported healthy\nrolled back to ${BUILD}\ndatabase snapshot restored</pre><p class="note">The updater's own message, shown as written.</p></div>` : '';
+  const win = u === 'ok'
+    ? `<span>Build</span><b>${BUILD} · API v1</b><span>Reload</span><b class="rl">This window is older than the server. ${abtn('toast', 'Reloading (mockup)', 'Reload to use ' + NEXT_BUILD, 'btn sm')}</b>`
+    : `<span>Build</span><b>${BUILD} · API v1</b><span>Reload</span><b>Not needed, this window matches the server.</b>`;
+  return `<div class="mockctl" role="group" aria-label="Mockup control, not part of the app"><span>Show</span><div class="seg">${UPD_STATES.map(([id, l]) => abtn('upd', id, l, '', '', `aria-pressed="${u === id}"`)).join('')}</div></div>
+    <div class="banner ${H[1]}">${ic(H[0])}<div class="grow"><b>${H[2]}</b><span>${H[3]} ${flag('S4', 'Reads available.json, result and heartbeat; writes requested or check')}</span></div></div>
+    ${act ? `<div class="row2">${act}</div>` : ''}${detail}
+    <div class="card"><h3>This server</h3><div class="kv"><span>Running</span><b>${running}</b><span>Newest</span><b>${newest}</b><span>Last checked</span><b>${checked}</b><span>Updater heartbeat</span><b>${beat}</b><span>Last result</span><b>${last}</b></div></div>
+    <div class="card"><h3>This window</h3><div class="kv">${win}</div></div>`;
+}
+
 /* ---- settings */
-const SECS = [['sync', 'Sync', 'sync'], ['device', 'This device', 'phone'], ['capture', 'Capture', 'plus'], ['editor', 'Editor', 'pen'], ['vines', 'Margin notes', 'sup'], ['suggest', 'Suggestions', 'sparkles'], ['contacts', 'Contacts', 'users'], ['widgets', 'Widgets', 'widget'], ['bookmarks', 'Bookmarks', 'bookmark'], ['reading', 'Reading', 'book'], ['daily', 'Daily notes', 'daily'], ['look', 'Appearance', 'eye'], ['local', 'Local copy', 'laptop'], ['data', 'Your data', 'download']];
+const SECS = [['sync', 'Sync', 'sync'], ['device', 'This device', 'phone'], ['capture', 'Capture', 'plus'], ['editor', 'Editor', 'pen'], ['vines', 'Margin notes', 'sup'], ['suggest', 'Suggestions', 'sparkles'], ['contacts', 'Contacts', 'users'], ['widgets', 'Widgets', 'widget'], ['bookmarks', 'Bookmarks', 'bookmark'], ['reading', 'Reading', 'book'], ['daily', 'Daily notes', 'daily'], ['look', 'Appearance', 'eye'], ['updates', 'Updates', 'download'], ['local', 'Local copy', 'laptop'], ['data', 'Your data', 'download']];
 function prefsView(p) {
   const st = {
     synced: { cls: '', t: 'Everything is on this device and on the server.', d: 'Last synced 12 seconds ago. Nothing is waiting.' },
     syncing: { cls: 'accent', t: 'Sending 2 of 5 changes.', d: 'You can keep writing. The cursor never waits for the network.' },
     offline: { cls: '', t: 'You are offline. Writing still works.', d: '3 changes are saved on this device and will send when the connection returns.' },
     conflict: { cls: 'alert', t: 'One note needs you.', d: 'Weekend workshop changed on two devices. Nothing was overwritten.' },
+    failed: { cls: 'alert', t: '2 changes could not be sent.', d: 'The server did not take them yet. Your words are safe on this device. Trying again in 30 seconds.' },
+    stuck: { cls: 'alert', t: 'A change has waited 2 days to reach your server.', d: 'Slow software exists only on this device until it sends. Connect to your server soon, or export the note now.' },
   }[S.sync];
+  const persistBanner = S.persist === false ? `<div class="banner accent">${ic('alert')}<div class="grow"><b>This browser has not agreed to keep your notes here</b><span>Notes on your server are safe. A change not yet sent could be lost if the browser clears its storage. Adding Inky Letters to the Home Screen usually makes it agree. ${flag('G4', 'navigator.storage.persist() was denied')}</span></div>${abtn('toast', 'Asked again, the browser said no (mockup)', 'Ask again', 'btn sm')}</div>` : '';
   const sw = (key, label, desc = '') => `<div class="srow">${abtn('opt', key, '', 'switch', label, `aria-pressed="${!!S.opt[key]}"`)}<span class="sl"><b>${label}</b>${desc ? `<span>${desc}</span>` : ''}</span></div>`;
   const pick = (key, label, opts, desc = '') => `<div class="srow col"><span class="sl"><b>${label}</b>${desc ? `<span>${desc}</span>` : ''}</span><div class="seg" role="group" aria-label="${label}">${opts.map(([v, l]) => abtn('optv', key + ':' + v, l, '', '', `aria-pressed="${S.opt[key] === v}"`)).join('')}</div></div>`;
   const code = (t) => `<code class="inl">${esc(t)}</code>`;
   const sec = S.setSec;
   let c = '';
   if (sec === 'sync') {
-    const outbox = S.sync === 'offline' || S.sync === 'syncing' ? `<div class="card"><h3>Waiting to send</h3>${['Slow software, edited 09:41', 'Journal/2026/2026-12-19, capture 09:44', 'Weekend workshop, edited 09:52'].map((t) => `<div class="row2">${ic('doc', 'sm')}<span>${t}</span></div>`).join('')}</div>` : '';
-    c = `<div class="banner ${st.cls}">${ic(S.sync === 'offline' ? 'cloudoff' : S.sync === 'conflict' ? 'alert' : 'sync')}<div class="grow"><b>${st.t}</b><span>${st.d}</span></div>${S.sync === 'conflict' ? abtn('go', 'conflict', 'Review', 'btn pri sm') : abtn('toast', 'Sync started (mockup)', 'Sync now', 'btn sm')}</div>${outbox}
+    const base = [['Slow software, edited 09:41'], ['Journal/2026/2026-12-19, capture 09:44'], ['Weekend workshop, edited 09:52']];
+    const ob = { offline: base, syncing: base, failed: [['Slow software, edited 09:41', 'Trying again in 30 s'], ['Sourdough starter log, edited 09:52', 'Too large for the server (413). Kept on this device.']], stuck: [['Slow software, edited Dec 19', 'Waiting 2 days']] }[S.sync];
+    const outbox = ob ? `<div class="card"><h3>Waiting to send</h3>${ob.map(([t, n]) => `<div class="row2">${ic('doc', 'sm')}<span>${t}</span>${n ? `<span class="note" style="flex-basis:100%;padding-left:26px">${n}</span>` : ''}</div>`).join('')}</div>` : '';
+    const syncBtn = { conflict: abtn('go', 'conflict', 'Review', 'btn pri sm'), failed: abtn('retry', '', 'Try again now', 'btn pri sm'), stuck: abtn('toast', 'Markdown file exported (mockup)', 'Export note', 'btn sm') + abtn('retry', '', 'Sync now', 'btn pri sm') }[S.sync] || abtn('toast', 'Sync started (mockup)', 'Sync now', 'btn sm');
+    c = `<div class="banner ${st.cls}">${ic(S.sync === 'offline' ? 'cloudoff' : ['conflict', 'failed', 'stuck'].includes(S.sync) ? 'alert' : 'sync')}<div class="grow"><b>${st.t}</b><span>${st.d}</span></div>${syncBtn}</div>${outbox}
     <div class="banner accent">${ic('download')}<div class="grow"><b>A new version is ready</b><span>Reload to use it. Your open note stays as it is. ${flag('G10', 'Client and server version skew')}</span></div>${abtn('toast', 'Reloading (mockup)', 'Reload', 'btn sm')}</div>
     <div class="card"><h3>Devices</h3>${DEVICES.map((d) => `<div class="row2">${ic(d.kind, 'sm')}<b style="font-weight:500">${esc(d.name)}</b><span class="note">${esc(d.seen)}</span></div>`).join('')}</div>`;
   } else if (sec === 'device') {
-    c = `<div class="card"><h3>This device</h3><div class="kv"><span>Name</span><b>Autumn's iPhone</b><span>Notes on this device</span><b>${allNotes().length} of ${allNotes().length}</b><span>Attachments</span><b>Load when opened</b><span>Storage is kept</span><b style="display:flex;gap:8px;align-items:center">${ic('check', 'sm')} Persistent ${flag('G4', 'Ask the browser not to evict the replica')}</b></div>
+    c = `<div class="card"><h3>This device</h3><div class="kv"><span>Name</span><b>Autumn's iPhone</b><span>Notes on this device</span><b>${allNotes().length} of ${allNotes().length}</b><span>Attachments</span><b>Load when opened</b><span>Storage is kept</span><b style="display:flex;gap:8px;align-items:center">${S.persist === false ? ic('alert', 'sm') + ' Not kept' : ic('check', 'sm') + ' Persistent'} ${flag('G4', 'Ask the browser not to evict the replica')}</b></div>
+      ${persistBanner}
       <p class="note">Notes live on this device first. If the browser ever clears its storage, unsent changes would be lost, so this app asks it not to and warns you when something has waited too long.</p></div>`;
   } else if (sec === 'capture') {
     c = `<div class="card"><h3>Quick capture ${flag('R5')}</h3>
@@ -947,16 +1038,18 @@ function prefsView(p) {
     <p class="note">Now: ${esc(zoneName)}. Saved in ${code('_ink/settings.md')} in your vault, so it syncs and survives a restore.</p></div>`;
   } else if (sec === 'look') {
     c = `<div class="card"><h3>Appearance</h3><div class="kv"><span>Theme</span><b>Estate, dark</b><span>Accent</span><b>Amber (try others under Tweaks)</b><span>Icons</span><b>Lucide, bundled</b></div></div>`;
+  } else if (sec === 'updates') {
+    c = updatesHTML();
   } else if (sec === 'local') {
     c = `<div class="card"><h3>Local copy on this Mac ${flag('D15', 'A later item, not a build slice')}</h3><div class="srow">${abtn('toast', 'Later, with the desktop app (mockup)', '', 'switch', 'Keep a copy of the vault on this Mac', 'aria-pressed="false"')}<span class="sl"><b>Keep a copy of the vault on this Mac</b><span>A desktop app would keep real files on the MacBooks and the Mac mini, so reads are instant. Still one writer: the server.</span></span></div><p class="note">Not built yet. Shown so the settings have room for it.</p></div>`;
   } else {
-    c = `<div class="card"><h3>Your data</h3><div class="row2">${abtn('toast', 'Zip made from this device (mockup)', ic('download', 'sm') + ' Export all notes', 'btn')}${flag('G8', 'Works even if the server is down')}${abtn('go', 'trash', ic('trash', 'sm') + ` Trash (${S.trash.length})`, 'btn')}${abtn('go', 'firstsync', 'See first sync', 'btn')}</div><p class="note">The vault is plain markdown on the server. This export is a second copy from what is on this device.</p></div><p class="note">Inky Letters v0.1.0 · build 46c7171 · API v1</p>`;
+    c = `<div class="card"><h3>Your data</h3><div class="row2">${abtn('toast', 'Zip made from this device (mockup)', ic('download', 'sm') + ' Export all notes', 'btn')}${flag('G8', 'Works even if the server is down')}${abtn('go', 'trash', ic('trash', 'sm') + ` Trash (${S.trash.length})`, 'btn')}${abtn('go', 'firstsync', 'See first sync', 'btn')}</div><p class="note">The vault is plain markdown on the server. This export is a second copy from what is on this device.</p></div><p class="note">Inky Letters ${BUILD} · API v1</p>`;
   }
   if (!sec) {
-    const sum = { sync: st.t, device: "Autumn's iPhone, storage kept", capture: S.opt.defDest === 'note' ? 'Starts a new note' : S.opt.defDest === 'fleeting' ? 'Starts a fleeting note' : 'Starts a journal line', editor: 'Format bar ' + (S.opt.editorBar ? 'on' : 'off'), vines: S.opt.vines ? 'On' : 'Off', suggest: S.opt.suggest ? 'On' : 'Off', contacts: PEOPLE.length + ' people', widgets: S.opt.widgets ? 'On' : 'Off', bookmarks: S.bookmarks.length + ' saved', daily: 'Journal/YYYY, day starts ' + (S.opt.dayStart === '0' ? 'at midnight' : 'at ' + S.opt.dayStart + ' am'), look: 'Estate, dark, amber', local: 'Not built yet', data: 'Export, trash, first sync' };
-    const G = [['Sync', ['sync', 'device']], ['Writing', ['capture', 'editor', 'vines']], ['Smart help', ['suggest', 'contacts', 'widgets', 'bookmarks']], ['Reading', ['reading']], ['Notes', ['daily']], ['App', ['look', 'local', 'data']]];
+    const sum = { sync: st.t, device: "Autumn's iPhone, storage kept", capture: S.opt.defDest === 'note' ? 'Starts a new note' : S.opt.defDest === 'fleeting' ? 'Starts a fleeting note' : 'Starts a journal line', editor: 'Format bar ' + (S.opt.editorBar ? 'on' : 'off'), vines: S.opt.vines ? 'On' : 'Off', suggest: S.opt.suggest ? 'On' : 'Off', contacts: PEOPLE.length + ' people', widgets: S.opt.widgets ? 'On' : 'Off', bookmarks: S.bookmarks.length + ' saved', daily: 'Journal/YYYY, day starts ' + (S.opt.dayStart === '0' ? 'at midnight' : 'at ' + S.opt.dayStart + ' am'), look: 'Estate, dark, amber', updates: { uptodate: 'Up to date', checking: 'Checking now', available: 'A newer version is available', updating: 'Updating', ok: 'Updated to ' + NEXT_BUILD, failed: 'The last update did not finish', skipped: 'Already the newest', nobeat: 'The updater is not installed' }[S.upd], local: 'Not built yet', data: 'Export, trash, first sync' };
+    const G = [['Sync', ['sync', 'device']], ['Writing', ['capture', 'editor', 'vines']], ['Smart help', ['suggest', 'contacts', 'widgets', 'bookmarks']], ['Reading', ['reading']], ['Notes', ['daily']], ['App', ['updates', 'look', 'local', 'data']]];
     const row = (id) => { const [, l, ico] = SECS.find((x) => x[0] === id); return abtn('setsec', id, `<span class="si">${ic(ico, 'sm')}</span><span class="sl"><b>${l}</b><span>${esc(sum[id])}</span></span>${ic('chevR', 'sm')}`, 'srowl'); };
-    return { top: pageTop('Settings', p), body: `<div class="page setpage">${G.map(([g, ids]) => `<div><div class="sect" style="padding-left:4px">${g}</div><div class="slist">${ids.map(row).join('')}</div></div>`).join('')}<p class="note">Inky Letters v0.1.0 · build 46c7171 · API v1</p></div>` };
+    return { top: pageTop('Settings', p), body: `<div class="page setpage">${G.map(([g, ids]) => `<div><div class="sect" style="padding-left:4px">${g}</div><div class="slist">${ids.map(row).join('')}</div></div>`).join('')}<p class="note">Inky Letters ${BUILD} · API v1</p></div>` };
   }
   const title = SECS.find((x) => x[0] === sec)[1];
   return { top: `${abtn('setback', '', ic('chevL') + '<span class="bk">Settings</span>', 'backbtn', 'Back to settings')}<div class="ttl">${esc(title)}</div><span class="grow"></span>${chip(p)}`, body: `<div class="page setpage">${c}</div>` };
@@ -964,12 +1057,14 @@ function prefsView(p) {
 
 function firstSyncView(p) {
   const pct = S.firstPct, n = Math.round(NOTES.length * pct / 100);
+  const intr = S.demo === 'first-sync-interrupted' && pct < 100;
   return {
     top: pageTop('Setting up this device', p),
     body: `<div class="page"><h1>Bringing your notes here</h1><p class="lead">Notes arrive first. You can open one and start writing now. Attachments load the first time you open a note that uses them.</p>
+    ${intr ? `<div class="banner alert">${ic('cloudoff')}<div class="grow"><b>Stopped at ${n} of ${NOTES.length} notes</b><span>The connection dropped. What arrived is already here and nothing was lost. It picks up where it stopped once the connection is back.</span></div>${abtn('firstretry', '', 'Try again', 'btn pri sm')}</div>` : ''}
     <div class="card progress"><div class="big">${n} <span style="color:var(--ink-faint);font-size:20px">of ${NOTES.length} notes</span></div><div class="bar" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"><i style="width:${pct}%"></i></div>
     <ul class="checks"><li>${ic('check')} List of notes</li><li class="${pct > 50 ? '' : 'wait'}">${ic('check')} Note text</li><li class="${pct >= 100 ? '' : 'wait'}">${ic('check')} Links and tags</li><li class="${pct >= 100 ? '' : 'wait'}">${ic('check')} Search index on this device ${flag('G1')}</li></ul>
-    <div class="row2">${abtn('adv', '', pct >= 100 ? 'Start over' : 'Simulate more progress', 'btn')}${abtn('go', 'editor', 'Open a note now', 'btn pri')}</div></div>
+    <div class="row2">${intr ? '' : abtn('adv', '', pct >= 100 ? 'Start over' : 'Simulate more progress', 'btn')}${abtn('go', 'editor', 'Open a note now', 'btn pri')}</div></div>
     <p class="note">Stored on this device only. It asks the browser to keep it. ${flag('G4')}</p></div>`,
   };
 }
@@ -1059,17 +1154,21 @@ function render() {
   chrome();
   fit();
   if (S.focusNext) { S.focusNext = false; focusRaw(); }
+  if (S.focusProp) { S.focusProp = false; const f = $('[data-in="pv"], [data-in="pak"]'); if (f) { f.focus(); const n = f.value.length; try { f.setSelectionRange(n, n); } catch (e) { /* ok */ } } }
 }
 
 function chrome() {
   const groups = [];
   SCREENS.forEach((s) => { let g = groups.find((x) => x.name === s.group); if (!g) { g = { name: s.group, items: [] }; groups.push(g); } g.items.push(s); });
-  const curId = S.sheet === 'switcher' && isPal() ? 'palette' : (S.sheet || S.screen);
+  const curId = here();
   $('#tabs').innerHTML = groups.map((g) => `<div class="grp"><span class="gl">${g.name}</span>${g.items.map((s) => `<button class="tab" data-act="go" data-arg="${s.id}" aria-current="${curId === s.id ? 'page' : 'false'}">${s.label}</button>`).join('')}</div>`).join('');
   const sc = SCREENS.find((s) => s.id === curId) || SCREENS[0];
-  $('#caption').innerHTML = `<div><h2>What you are looking at</h2><p>${esc(sc.what)}</p></div><div><h2>Worth deciding</h2><ul>${sc.ask.map((a) => `<li>${esc(a)}</li>`).join('')}</ul></div>`;
+  const stl = (sc.states || []).map((id) => (DEMOS.find((d) => d[0] === id) || [id, id])[1]);
+  const done = sc.done || [];
+  $('#caption').innerHTML = `<div><h2>What you are looking at</h2><p>${esc(sc.what)}</p>${stl.length ? `<p class="stl">Named states on this screen, under Show state: ${stl.map(esc).join(', ')}.</p>` : ''}</div><div><h2>Worth deciding</h2>${sc.ask.length ? `<ul>${sc.ask.map((a) => `<li>${esc(a)}</li>`).join('')}</ul>` : '<p>Nothing open on this screen.</p>'}${done.length ? `<h2 class="done">Already settled</h2><ul class="done">${done.map((a) => `<li>${esc(a)}</li>`).join('')}</ul>` : ''}</div>`;
   $$('[data-dev-btn]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.devBtn === S.device)));
   $('#syncsel').value = S.sync;
+  $('#demosel').value = S.demo;
   $('#flagbtn').setAttribute('aria-pressed', String(S.flags));
   $('#kbbtn').setAttribute('aria-pressed', String(S.kb));
   $('#kbbtn').hidden = S.device === 'desktop';
@@ -1117,7 +1216,10 @@ function toast(msg, undoAct) {
   });
 }
 
+function here() { return S.sheet === 'switcher' && isPal() ? 'palette' : (S.sheet || (S.screen === 'prefs' && S.setSec === 'updates' ? 'updates' : S.screen)); }
 function go(id) {
+  const sec = id === 'updates' ? 'updates' : null;
+  if (sec) id = 'prefs';
   S.active = null; S.menu = false; S.folderMenu = false;
   if (id === 'capture' || id === 'switcher' || id === 'palette') {
     S.sheet = id === 'capture' ? 'capture' : 'switcher';
@@ -1125,11 +1227,11 @@ function go(id) {
     S.swi = 0;
     S.focusNext = false;
   } else {
-    if (id === 'prefs' && S.screen !== 'prefs') S.setSec = null;
+    if (id === 'prefs' && (S.screen !== 'prefs' || sec)) S.setSec = sec;
     S.sheet = null; S.screen = id; S.restoreAsk = false;
     if (id === 'links') S.panelTab = S.panelTab === 'outline' ? 'outline' : 'links';
   }
-  try { history.replaceState(null, '', '#' + (S.sheet || S.screen)); } catch (e) { /* sandboxed */ }
+  try { history.replaceState(null, '', '#' + here()); } catch (e) { /* sandboxed */ }
   render();
   const input = $('[data-in="sw"], [data-in="cap"]');
   if (input && S.sheet) { input.focus(); const n = input.value.length; try { input.setSelectionRange(n, n); } catch (e) { /* textarea ok */ } }
@@ -1141,7 +1243,7 @@ function close() {
   S.restoreAsk = false;
   go2();
 }
-function go2() { try { history.replaceState(null, '', '#' + (S.sheet || S.screen)); } catch (e) { /* ignore */ } render(); }
+function go2() { try { history.replaceState(null, '', '#' + here()); } catch (e) { /* ignore */ } render(); }
 
 function updateResults() {
   $$('[data-slot="results"]').forEach((e) => { e.innerHTML = resultsHTML(); });
@@ -1260,8 +1362,8 @@ const ACT = {
   playpause: () => { S.playing = !S.playing; render(); },
   litopen: (a) => { S.litOpen = a || null; render(); },
   litsend: (a) => { const [id, i] = a.split(':'); const q = S.lit.find((x) => x.id === id).quotes[+i]; q.sent = true; S.inbox.push({ title: q.q.slice(0, 40), age: 'now', lit: S.lit.find((x) => x.id === id).src, kind: 'new', why: 'A highlight you sent.' }); toast('Sent to the slip box'); render(); },
-  setsec: (a) => { S.setSec = a; render(); },
-  setback: () => { S.setSec = null; render(); },
+  setsec: (a) => { S.setSec = a; go2(); },
+  setback: () => { S.setSec = null; go2(); },
   opt: (a) => { S.opt[a] = !S.opt[a]; if (a === 'capLog') S.capLog = S.opt.capLog; render(); },
   optm: (a) => { S.opt[a] = !S.opt[a]; S.menu = false; render(); },
   optv: (a) => { const [k, v] = a.split(':'); S.opt[k] = v; render(); },
@@ -1295,7 +1397,63 @@ const ACT = {
   untrash: (a) => { const [t] = S.trash.splice(+a, 1); render(); toast('Restored "' + t.title + '"'); },
   adv: () => { S.firstPct = S.firstPct >= 100 ? 12 : Math.min(100, S.firstPct + 21); render(); },
   kb: () => { S.kb = !S.kb; render(); },
+  retry: () => { S.sync = 'syncing'; render(); toast('Trying again. The cursor never waits for the network.'); },
+  goset: (a) => { go('prefs'); S.setSec = a; render(); },
+  upd: (a) => { S.upd = a; render(); },
+  firstretry: () => { S.demo = 'none'; S.firstPct = Math.min(100, S.firstPct + 21); render(); toast('Picked up where it stopped'); },
+  rimg: () => { S.rimg = !S.rimg; render(); toast(S.rimg ? 'Loaded one image from example.test' : 'Blocked again'); },
+  padd: () => { S.pa = { key: '', val: '', err: '' }; S.pe = null; S.focusProp = true; render(); },
+  pcancel: () => { S.pe = null; S.pa = null; render(); },
+  pedit: (a) => {
+    const i = +a, f = fmLine(S.doc[0].split('\n')[i]);
+    if (!f) return;
+    const val = f.list ? f.items.join(', ') : f.raw;
+    S.pe = { i, key: f.key, list: f.list, val, orig: val }; S.pa = null; S.focusProp = true; render();
+  },
+  psave: () => {
+    const e = S.pe; if (!e) return;
+    const val = e.list ? e.val.split(',').map((x) => x.trim()).filter(Boolean).join(', ') : e.val.trim();
+    if (val !== e.orig) {
+      const ls = S.doc[0].split('\n');
+      ls[e.i] = `${e.key}: ${e.list ? '[' + val + ']' : val}`;
+      S.doc[0] = ls.join('\n');
+      S.pnote = 'Saved ' + e.key + '. This rewrite is a version you can restore.';
+    }
+    S.pe = null; render();
+  },
+  pdel: (a) => {
+    const ls = S.doc[0].split('\n'), i = +a, f = fmLine(ls[i]);
+    if (!f) return;
+    S.pundo = S.doc[0]; ls.splice(i, 1); S.doc[0] = ls.join('\n'); S.pe = null; S.pa = null;
+    S.pnote = 'Removed ' + f.key + '. This rewrite is a version you can restore.';
+    render(); toast('Removed "' + f.key + '"', 'pundo');
+  },
+  pundo: () => { if (!S.pundo) return; S.doc[0] = S.pundo; S.pundo = null; S.pnote = ''; render(); toast('Undone'); },
+  paddsave: () => {
+    const a = S.pa; if (!a) return;
+    const key = a.key.trim(), ls = S.doc[0].split('\n');
+    if (!/^[\w-]+$/.test(key)) a.err = 'Use letters, numbers, - or _ for the name.';
+    else if (ls.some((l) => l.startsWith(key + ':'))) a.err = '"' + key + '" is already there. Edit it instead.';
+    if (a.err) { S.focusProp = true; render(); return; }
+    ls.splice(ls.length - 1, 0, `${key}: ${a.val.trim()}`);
+    S.doc[0] = ls.join('\n'); S.pa = null; S.pnote = 'Added ' + key + '. This rewrite is a version you can restore.'; render();
+  },
 };
+
+/* "Show state": jump to a named state (each id is an S4 Playwright state). */
+function showState(id) {
+  const d = DEMOS.find((x) => x[0] === id) || DEMOS[0];
+  if (S.query === 'zzq') S.query = 'slow';
+  S.demo = d[0]; S.persist = d[0] !== 'storage-not-kept';
+  S.sheet = null; S.menu = false; S.active = null; S.focusNext = false;
+  if (d[0] === 'none') { go2(); return; }
+  if (d[0] === 'no-results') { S.query = 'zzq'; S.qFolder = null; S.qTag = null; }
+  if (d[0] === 'empty-folder') { S.listTab = 'folders'; S.openFolders['Notes/Reading queue'] = true; }
+  if (d[0] === 'first-sync-interrupted') S.firstPct = 57;
+  if (d[0] === 'update-failed') S.upd = 'failed';
+  if (d[0] === 'storage-not-kept') { S.screen = 'prefs'; S.setSec = 'device'; go2(); return; }
+  go(d[2]);
+}
 
 /* ---- block editing */
 function focusRaw() {
@@ -1323,7 +1481,7 @@ document.addEventListener('click', (e) => {
 document.addEventListener('mousedown', (e) => {
   if (e.target.closest('[data-act="fmt"]')) { e.preventDefault(); return; }
   const b = e.target.closest('.blk');
-  if (!b || e.target.closest('[data-act]') || S.screen === 'reading' || S.sheet) return;
+  if (!b || e.target.closest('[data-act], input') || S.screen === 'reading' || S.sheet) return;
   const dev = b.closest('.app').classList.contains('phn') ? 'phone' : 'desktop';
   const i = +b.dataset.i;
   if (S.active === i && S.activeDev === dev) return;
@@ -1361,6 +1519,12 @@ document.addEventListener('input', (e) => {
   if (k === 'q') { S.query = t.value; $$('[data-in="q"]').forEach((i) => { if (i !== t) i.value = S.query; }); updateResults(); }
   if (k === 'sw') { S.palMenu = null; S.swq = t.value; S.swi = 0; $$('[data-slot="sw"]').forEach((e2) => { e2.innerHTML = swHTML(); }); $$('[data-in="sw"]').forEach((i) => { if (i !== t) i.value = S.swq; }); }
   if (k === 'captitle') { S.capTitle = t.value; }
+  if (['pv', 'pak', 'pav'].includes(k)) {
+    if (k === 'pv' && S.pe) S.pe.val = t.value;
+    if (k === 'pak' && S.pa) { S.pa.key = t.value; S.pa.err = ''; }
+    if (k === 'pav' && S.pa) S.pa.val = t.value;
+    $$(`[data-in="${k}"]`).forEach((i) => { if (i !== t) i.value = t.value; });
+  }
   if (k === 'cap') { S.capText = t.value; updateCapSuggest(); $$('[data-in="cap"]').forEach((i) => { if (i !== t) i.value = S.capText; }); $$('[data-in="capbtn"]').forEach((b) => { b.disabled = !S.capText.trim(); }); }
 });
 
@@ -1368,6 +1532,10 @@ document.addEventListener('keydown', (e) => {
   const t = e.target;
   if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'p') { e.preventDefault(); go(S.sheet === 'switcher' ? S.screen : 'palette'); return; }
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); go(S.sheet === 'switcher' ? S.screen : 'switcher'); return; }
+  if (t.dataset && ['pv', 'pak', 'pav'].includes(t.dataset.in)) {
+    if (e.key === 'Enter') { e.preventDefault(); (S.pe ? ACT.psave : ACT.paddsave)(); return; }
+    if (e.key === 'Escape') { e.preventDefault(); ACT.pcancel(); return; }
+  }
   if (e.key === 'Escape') {
     if (S.menu) { S.menu = false; render(); return; }
     if (S.folderMenu) { S.folderMenu = false; render(); return; }
@@ -1433,6 +1601,7 @@ document.addEventListener('click', (e) => {
 });
 document.addEventListener('change', (e) => {
   if (e.target.id === 'syncsel') { S.sync = e.target.value; render(); }
+  if (e.target.id === 'demosel') showState(e.target.value);
 });
 document.addEventListener('input', (e) => {
   const id = e.target.id;
@@ -1445,13 +1614,14 @@ document.addEventListener('input', (e) => {
 window.addEventListener('resize', fit);
 window.addEventListener('hashchange', () => {
   const h = location.hash.slice(1);
-  if (SCREENS.some((x) => x.id === h) && h !== (S.sheet === 'switcher' && isPal() ? 'palette' : (S.sheet || S.screen))) go(h);
+  if (SCREENS.some((x) => x.id === h) && h !== here()) go(h);
 });
 
 (function boot() {
   const h = location.hash.slice(1);
   const known = SCREENS.map((s) => s.id);
-  if (known.includes(h)) { if (h === 'capture') S.sheet = h; else if (h === 'switcher' || h === 'palette') { S.sheet = 'switcher'; S.swq = h === 'palette' ? '>' : ''; } else S.screen = h; }
+  if (known.includes(h)) { if (h === 'capture') S.sheet = h; else if (h === 'switcher' || h === 'palette') { S.sheet = 'switcher'; S.swq = h === 'palette' ? '>' : ''; } else if (h === 'updates') { S.screen = 'prefs'; S.setSec = 'updates'; } else S.screen = h; }
+  $('#demosel').innerHTML = DEMOS.map(([id, l]) => `<option value="${id}">${l}</option>`).join('');
   if (window.innerWidth < 820) S.device = 'phone';
   if (S.device === 'phone' && !h) S.sheet = 'capture';
   applyTweaks();
