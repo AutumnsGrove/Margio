@@ -63,8 +63,10 @@ func Parse(content string) Parsed {
 	}
 
 	fenceChar, fenceLen := byte(0), 0
-	for _, line := range strings.Split(body, "\n") {
-		trimmed := strings.TrimRight(line, "\r")
+	// Normalise line endings first so a stray CR can never end up inside a link target or a tag.
+	body = strings.ReplaceAll(body, "\r\n", "\n")
+	body = strings.ReplaceAll(body, "\r", "\n")
+	for _, trimmed := range strings.Split(body, "\n") {
 		if c, n, ok := fenceOpen(trimmed); ok {
 			switch {
 			case fenceChar == 0:
@@ -228,7 +230,9 @@ func mdlinkTarget(line string, from int) (string, int, bool) {
 		strings.HasPrefix(dest, "mailto:") {
 		return "", next, false
 	}
-	if decoded, err := url.PathUnescape(dest); err == nil {
+	// A percent-encoded target is decoded so [x](My%20Note.md) resolves like [x](My Note.md), but a
+	// target that decodes to a control character (a %0A newline, a NUL) is not a path: keep it as written.
+	if decoded, err := url.PathUnescape(dest); err == nil && !hasControl(decoded) {
 		dest = decoded
 	}
 	return dest, next, dest != ""
@@ -249,7 +253,7 @@ func tagAt(line string, i int) (string, int, bool) {
 		return "", 0, false
 	}
 	first := rune(line[j])
-	if !(unicode.IsLetter(first) || first == '_') {
+	if !unicode.IsLetter(first) && first != '_' {
 		return "", 0, false
 	}
 	for j < len(line) {
@@ -339,6 +343,16 @@ func normaliseTag(raw string) string {
 		return ""
 	}
 	return strings.ToLower(raw)
+}
+
+// hasControl reports whether s contains an ASCII control character or DEL.
+func hasControl(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] < 0x20 || s[i] == 0x7f {
+			return true
+		}
+	}
+	return false
 }
 
 func dedupeStrings(in []string) []string {
