@@ -890,8 +890,8 @@ function inboxView(p) {
   return {
     top: pageTop('Slip box', p, abtn('capnew', '', ic('plus', 'sm') + (p ? '' : ' Capture'), 'btn sm')),
     body: `<div class="page"><h1>Slip box</h1><p class="lead">Quick thoughts wait here until you know what they are. Come when you like; nothing is due. Letting one go moves it to Archive, where search still finds it.</p>
-      ${cards || `<div class="card"><h3>${ic('check', 'sm')} Nothing is waiting</h3><p class="note">New fleeting notes from the + button land here.</p></div>`}
-      <p class="note">Suggestions are computed on the server from meaning and shown here. Without the server, a plain word match does the same job offline.</p></div>`,
+      ${cards || `<p class="note empty-slip">Nothing waiting here.</p>`}
+      ${cards ? '<p class="note">Suggestions are computed on the server from meaning and shown here. Without the server, a plain word match does the same job offline.</p>' : ''}</div>`,
   };
 }
 function runInbox(arg) {
