@@ -126,6 +126,18 @@ describe('renderReading: remote images (G13, D65)', () => {
     expect(el.querySelector('.rimg')?.getAttribute('data-host')).toBe('tracker.example');
   });
 
+  it('blocks the single-slash off-origin spellings too', async () => {
+    for (const src of [
+      'https:/tracker.example/p.png',
+      'https:tracker.example/p.png',
+      '///tracker.example/p.png',
+    ]) {
+      const el2 = await render(`![x](${src})`);
+      expect(el2.querySelector('img'), src).toBeNull();
+      expect(el2.querySelector('.rimg')?.getAttribute('data-host'), src).toBe('tracker.example');
+    }
+  });
+
   it('leaves a local image as a plain img', async () => {
     const el = await render('![alt](/api/blobs/abc)');
     expect(el.querySelector('img')?.getAttribute('src')).toBe('/api/blobs/abc');

@@ -81,10 +81,13 @@ describe('remote images', () => {
     // The browser resolves each of these to https://tracker.example/p.png on an https page.
     expect(remoteImageHost('///tracker.example/p.png')).toBe('tracker.example');
     expect(remoteImageHost('\\\\tracker.example\\p.png')).toBe('tracker.example');
-    // Same-origin paths and the CSP's allowed URL kinds stay local.
+    // Single-slash scheme forms resolve off-origin on one page scheme; either one counts.
+    expect(remoteImageHost('https:/tracker.example/p.png')).toBe('tracker.example');
+    expect(remoteImageHost('https:tracker.example/p.png')).toBe('tracker.example');
+    expect(remoteImageHost('http:/tracker.example/p.png')).toBe('tracker.example');
+    // Same-origin paths and the CSP's allowed URL kinds stay local under both schemes.
     expect(remoteImageHost('/api/blobs/abc')).toBeUndefined();
     expect(remoteImageHost('files/trail.png')).toBeUndefined();
-    expect(remoteImageHost('https:/tracker.example/p.png')).toBeUndefined();
     expect(remoteImageHost('data:image/png;base64,AAAA')).toBeUndefined();
     expect(remoteImageHost('blob:https://ink.invalid/x')).toBeUndefined();
     // Any other scheme is gated rather than loaded.

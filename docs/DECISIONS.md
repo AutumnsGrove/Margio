@@ -1035,3 +1035,14 @@ Settled 2026-12-21 from the second pi-review pass on S4 (PR #18), each with a re
   that label to `deleteFootnote`, which deletes that label wherever it appears and renumbers numeric labels
   after it (a named label is removed without renumbering), so notes with gaps or out-of-order references
   delete the right margin note.
+
+## D69 — Remote image resolution under both page schemes
+
+Settled 2026-12-21 from the third pi-review pass on S4 (PR #18); supersedes D68's single-base sentence.
+
+- `remoteImageHost` resolves the src against **both** `https://ink.invalid/` and `http://ink.invalid/`: the app
+  is served over https behind `tailscale serve` and over http on loopback, in dev and in the e2e suite, and a
+  single-slash form like `https:/host/p.png` resolves off-origin on an http page while staying same-origin on
+  an https page. A src is remote if it resolves off-origin under either scheme (`http(s)://`, `//`, `///`,
+  backslash forms, the single-slash spellings) or to a non-http(s) scheme; same-origin paths and the
+  CSP-allowed `blob:`/`data:` URLs stay local. Tests cover each spelling and the Reading-mode gate.

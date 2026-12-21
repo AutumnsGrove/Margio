@@ -86,29 +86,34 @@ export function scanWikiLinks(text: string): WikiLink[] {
 
 /**
  * The host of a remote image URL, for the "load from <host>" control (never the full URL in copy). The
- * src is resolved against a fixed placeholder origin exactly as a browser would resolve it on the page, so
- * every spelling the browser would send off-origin counts as remote: `https://`, `//`, `///`, backslashes,
- * and the odd-scheme forms. Anything that resolves to the same origin (a vault path, `/api/blobs/...`) and
- * the `blob:`/`data:` URLs the CSP allows are local; any other scheme is gated too.
+ * src is resolved against placeholder origins exactly as a browser would resolve it on the page, under
+ * both page schemes: the app runs over `https:` behind `tailscale serve` and over `http:` on the loopback
+ * server, dev and the e2e suite, and forms like `https:/host/...` resolve off-origin on one and same-origin
+ * on the other. A src is remote if it resolves off-origin under either scheme (`http(s)://`, `//`, `///`,
+ * backslash forms), or to any non-http(s) scheme. Same-origin paths and the CSP-allowed `blob:`/`data:`
+ * URLs stay local.
  */
-const LOCAL_ORIGIN = 'https://ink.invalid/';
+const LOCAL_BASES = ['https://ink.invalid/', 'http://ink.invalid/'];
 
 export function remoteImageHost(src: string): string | undefined {
   const s = src.trim();
   if (s === '') return undefined;
   if (/^(blob|data):/i.test(s)) return undefined;
-  let url: URL;
-  try {
-    url = new URL(s, LOCAL_ORIGIN);
-  } catch {
-    return undefined;
+  let gated: string | undefined;
+  for (const base of LOCAL_BASES) {
+    let url: URL;
+    try {
+      url = new URL(s, base);
+    } catch {
+      continue;
+    }
+    if (url.protocol === 'http:' || url.protocol === 'https:') {
+      if (url.origin === new URL(base).origin) continue;
+      return url.host || 'the web';
+    }
+    gated = url.protocol.replace(/:$/, '') || 'the web';
   }
-  if (url.protocol === 'http:' || url.protocol === 'https:') {
-    if (url.origin === new URL(LOCAL_ORIGIN).origin) return undefined;
-    return url.host || 'the web';
-  }
-  // Any other scheme (javascript:, file:, ...) is never loaded on its own either.
-  return url.protocol.replace(/:$/, '') || 'the web';
+  return gated;
 }
 
 /** True for an `http(s)://` image source: these never load on their own (G13, D65). */
