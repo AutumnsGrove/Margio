@@ -1,0 +1,710 @@
+/**
+ * The sync client core: local writes through an outbox, push-then-pull, the conflict flow, and the
+ * restore diff. Plain TypeScript with no DOM or Svelte dependency so the PWA and the future desktop agent
+ * share it (D4).
+ *
+ * The rules it implements are docs/BUILD.md §4–§5 and D56–D59: one transaction per local write (note +
+ * outbox entry + id), order per path (a conflict blocks only its own path), idempotent retries under the
+ * same mutation id, a resolution is a new outbox entry at the tail, and an instance mismatch diffs against
+ * the snapshot and re-pushes — never wipes.
+ */
+
+import { SyncError } from './types';
+import type {
+  LogEntry,
+  Meta,
+  Op,
+  OpResult,
+  OutboxEntry,
+  Replica,
+  ReplicaTx,
+  Transport,
+} from './types';
+
+export type HashFn = (text: string) => Promise<string>;
+
+export interface Clock {
+  now(): number;
+}
+
+/** What one sync() call did. */
+export interface ClientSyncReport {
+  pushed: number;
+  pulled: number;
+  conflicts: number;
+  failed: number;
+  resynced: boolean;
+}
+
+export type ResolutionChoice = 'mine' | 'theirs' | 'merge' | 'new-note' | 'discard';
+
+export interface Resolution {
+  choice: ResolutionChoice;
+  /** The text to push for mine / merge / new-note. Defaults to the local replica's content. */
+  content?: string;
+}
+
+const BATCH_OPS = 200;
+
+export class SyncClient {
+  constructor(
+    private readonly replica: Replica,
+    private readonly transport: Transport,
+    private readonly hash: HashFn,
+    private readonly clock: Clock = { now: () => Date.now() },
+  ) {}
+
+  /** Creates the device identity and cursor on first run; returns the stored meta afterwards. */
+  async init(deviceId: string, deviceName: string): Promise<Meta> {
+    return this.replica.transaction(async (tx) => {
+      const existing = await tx.getMeta();
+      if (existing) return existing;
+      const meta: Meta = { deviceId, deviceName, lastMutationId: 0, cursor: 0, epoch: '' };
+      await tx.putMeta(meta);
+      return meta;
+    });
+  }
+
+  // --- local writes: one replica transaction each (note + outbox entry + id, all or nothing) -----------
+
+  async create(path: string, content: string): Promise<void> {
+    await this.replica.transaction(async (tx) => {
+      const meta = this.requireMeta(await tx.getMeta());
+      const existing = await tx.getNote(path);
+      if (existing && !existing.deleted) throw new Error(`sync: ${path} already exists`);
+      const op = await this.assignId(tx, meta, { kind: 'note.create', path, content });
+      await tx.putNote({
+        path,
+        hash: await this.hash(content),
+        content,
+        updatedAt: this.clock.now(),
+        deleted: false,
+      });
+      await this.appendOutbox(tx, op);
+    });
+  }
+
+  async update(path: string, content: string): Promise<void> {
+    await this.replica.transaction(async (tx) => {
+      const meta = this.requireMeta(await tx.getMeta());
+      const existing = await tx.getNote(path);
+      if (!existing || existing.deleted) throw new Error(`sync: ${path} is missing`);
+      const op = await this.assignId(tx, meta, {
+        kind: 'note.update',
+        path,
+        base_hash: existing.hash,
+        content,
+      });
+      await tx.putNote({
+        ...existing,
+        hash: await this.hash(content),
+        content,
+        updatedAt: this.clock.now(),
+      });
+      await this.appendOutbox(tx, op);
+    });
+  }
+
+  /**
+   * Append text to a note (G5, D56). The op carries no base_hash — the server appends to the current head —
+   * and create_if_absent creates today's note on the first capture of the day. The local replica shows the
+   * appended text at once; the server's ordering may differ if another device appended meanwhile, which
+   * the next pull corrects.
+   */
+  async append(path: string, text: string, createIfAbsent = false): Promise<void> {
+    await this.replica.transaction(async (tx) => {
+      const meta = this.requireMeta(await tx.getMeta());
+      const existing = await tx.getNote(path);
+      const live = existing && !existing.deleted ? existing : undefined;
+      if (!live && !createIfAbsent) throw new Error(`sync: ${path} is missing`);
+      const op = await this.assignId(tx, meta, {
+        kind: 'note.append',
+        path,
+        content: text,
+        create_if_absent: createIfAbsent,
+      });
+      const content = (live?.content ?? '') + text;
+      await tx.putNote({
+        path,
+        hash: await this.hash(content),
+        content,
+        updatedAt: this.clock.now(),
+        deleted: false,
+      });
+      await this.appendOutbox(tx, op);
+    });
+  }
+
+  async remove(path: string): Promise<void> {
+    await this.replica.transaction(async (tx) => {
+      const meta = this.requireMeta(await tx.getMeta());
+      const existing = await tx.getNote(path);
+      if (!existing || existing.deleted) throw new Error(`sync: ${path} is missing`);
+      const op = await this.assignId(tx, meta, {
+        kind: 'note.delete',
+        path,
+        base_hash: existing.hash,
+      });
+      // Keep the row as a tombstone: the restore diff needs to see it (D58).
+      await tx.putNote({ ...existing, deleted: true, content: '', updatedAt: this.clock.now() });
+      await this.appendOutbox(tx, op);
+    });
+  }
+
+  async move(path: string, toPath: string): Promise<void> {
+    await this.replica.transaction(async (tx) => {
+      const meta = this.requireMeta(await tx.getMeta());
+      const existing = await tx.getNote(path);
+      if (!existing || existing.deleted) throw new Error(`sync: ${path} is missing`);
+      const op = await this.assignId(tx, meta, {
+        kind: 'note.move',
+        path,
+        to_path: toPath,
+        base_hash: existing.hash,
+      });
+      await tx.putNote({ ...existing, deleted: true, content: '', updatedAt: this.clock.now() });
+      await tx.putNote({
+        path: toPath,
+        hash: existing.hash,
+        content: existing.content,
+        updatedAt: this.clock.now(),
+        deleted: false,
+      });
+      await this.appendOutbox(tx, op);
+    });
+  }
+
+  // --- the sync loop ------------------------------------------------------------------------------------
+
+  /** Push pending ops, then pull the log. A mismatch (D58) resyncs by diff instead of wiping. */
+  async sync(): Promise<ClientSyncReport> {
+    const report: ClientSyncReport = {
+      pushed: 0,
+      pulled: 0,
+      conflicts: 0,
+      failed: 0,
+      resynced: false,
+    };
+    // Preflight (D60): a server restored from a backup keeps its epoch, so the only signals are a
+    // head_seq below this device's cursor and — because a re-push can raise the head back past the
+    // cursor while reusing seq numbers for different ops — the entry at the cursor not matching the
+    // fingerprint this device stored when it applied it. One small Since before pushing settles both,
+    // and a push cannot mask them by moving the head first.
+    const meta = await this.meta();
+    if (meta.epoch !== '') {
+      const peek = await this.transport.since(Math.max(meta.cursor - 1, 0), 2);
+      if (this.mismatch(meta, peek.epoch, peek.head_seq)) {
+        await this.resync(report);
+        return report;
+      }
+      if (meta.cursor > 0 && meta.cursorMark !== undefined) {
+        const at = peek.ops.find((op) => op.seq === meta.cursor);
+        if (!at || markOf(at) !== meta.cursorMark) {
+          await this.resync(report);
+          return report;
+        }
+      }
+    }
+    try {
+      const pushed = await this.pushPending(report);
+      if (pushed) {
+        await this.resync(report);
+        return report;
+      }
+    } catch (err) {
+      if (err instanceof SyncError && err.code === 'gap') {
+        // A restored server's ledger is behind this device's counter (D59): only a mismatch explains
+        // a gap the outbox did not create.
+        await this.resync(report);
+        return report;
+      }
+      throw err;
+    }
+    const pulled = await this.pull(report);
+    if (!pulled) await this.resync(report);
+    return report;
+  }
+
+  /**
+   * Answer one conflict in the outbox. keep theirs / discard close the conflict; mine, merge and
+   * new-note append a NEW outbox entry with a new mutation id at the tail (D57) — the conflicted entry is
+   * removed, never rewritten in place.
+   */
+  async resolve(seq: number, resolution: Resolution): Promise<void> {
+    const entries = await this.replica.read((tx) => tx.outbox());
+    const entry = entries.find((e) => e.seq === seq);
+    if (!entry || entry.status !== 'conflict') throw new Error(`sync: no conflict at seq ${seq}`);
+    const conflict = entry.conflict;
+
+    if (resolution.choice === 'theirs' || resolution.choice === 'discard') {
+      let body: string | undefined;
+      if (
+        resolution.choice === 'theirs' &&
+        conflict &&
+        !conflict.head_deleted &&
+        conflict.head_hash
+      ) {
+        body = await this.transport.content(conflict.head_hash);
+      }
+      await this.replica.transaction(async (tx) => {
+        await tx.deleteOutbox(entry.seq);
+        if (resolution.choice !== 'theirs' || !conflict) return;
+        const local = await tx.getNote(entry.op.path);
+        if (conflict.head_deleted) {
+          if (local)
+            await tx.putNote({ ...local, deleted: true, content: '', updatedAt: this.clock.now() });
+        } else if (body !== undefined) {
+          await tx.putNote({
+            path: entry.op.path,
+            hash: conflict.head_hash,
+            content: body,
+            updatedAt: this.clock.now(),
+            deleted: false,
+          });
+        }
+      });
+      return;
+    }
+
+    // The conflicted op's own content is the device's words; the replica may have been refreshed by a
+    // pull in the meantime, so it is only the fallback.
+    const content =
+      resolution.content ??
+      entry.op.content ??
+      (await this.replica.read(async (tx) => (await tx.getNote(entry.op.path))?.content ?? ''));
+
+    await this.replica.transaction(async (tx) => {
+      const meta = this.requireMeta(await tx.getMeta());
+      await tx.deleteOutbox(entry.seq);
+      if (resolution.choice === 'new-note') {
+        const op = await this.assignId(tx, meta, {
+          kind: 'note.create',
+          path: entry.op.path,
+          content,
+        });
+        await this.appendOutbox(tx, op);
+        await tx.putNote({
+          path: entry.op.path,
+          hash: await this.hash(content),
+          content,
+          updatedAt: this.clock.now(),
+          deleted: false,
+        });
+        return;
+      }
+      if (!conflict) throw new Error('sync: conflict entry has no detail');
+      if (conflict.head_deleted)
+        throw new Error('sync: a deleted conflict needs new-note or discard');
+      const op = await this.assignId(tx, meta, {
+        kind: 'note.update',
+        path: entry.op.path,
+        base_hash: conflict.head_hash,
+        content,
+      });
+      await this.appendOutbox(tx, op);
+      await tx.putNote({
+        path: entry.op.path,
+        hash: await this.hash(content),
+        content,
+        updatedAt: this.clock.now(),
+        deleted: false,
+      });
+    });
+  }
+
+  // --- push ----------------------------------------------------------------------------------------------
+
+  /** Push pending ops in outbox order until nothing more can go. Returns true on an instance mismatch. */
+  private async pushPending(report: ClientSyncReport): Promise<boolean> {
+    for (let round = 0; round < 100; round++) {
+      const meta = await this.meta();
+      const entries = await this.replica.read((tx) => tx.outbox());
+
+      // Order per path (D57): a conflicted or failed entry blocks later pending ops on its path only;
+      // everything on other paths is sent.
+      const blocked = new Set<string>();
+      const batch: OutboxEntry[] = [];
+      for (const entry of entries) {
+        if (entry.status !== 'pending') {
+          blocked.add(entry.op.path);
+          continue;
+        }
+        if (blocked.has(entry.op.path)) continue;
+        batch.push(entry);
+        if (batch.length === BATCH_OPS) break;
+      }
+      if (batch.length === 0) return false;
+
+      const resp = await this.transport.push({
+        device: { id: meta.deviceId, name: meta.deviceName },
+        ops: batch.map((e) => e.op),
+      });
+      // The per-op results are valid for the epoch that answered them, so they are recorded into the
+      // outbox even when that epoch turns out to be a mismatch: ops the server already applied are
+      // removed rather than left pending to be renumbered and re-pushed into a conflict.
+      const mismatch = this.mismatch(meta, resp.epoch);
+      let progressed = false;
+      await this.replica.transaction(async (tx) => {
+        const m = this.requireMeta(await tx.getMeta());
+        if (m.epoch === '') {
+          m.epoch = resp.epoch;
+          await tx.putMeta(m);
+        }
+        for (let i = 0; i < batch.length; i++) {
+          const entry = batch[i];
+          const res = resp.results[i];
+          if (!res) break;
+          const step = await this.recordResult(tx, entry, res, report);
+          if (step) progressed = true;
+        }
+      });
+      if (mismatch) return true;
+      if (!progressed) return false;
+    }
+    throw new Error('sync: push did not quiesce');
+  }
+
+  /** Applies one op result to the outbox. Returns whether the outbox changed (progress). */
+  private async recordResult(
+    tx: ReplicaTx,
+    entry: OutboxEntry,
+    res: OpResult,
+    report: ClientSyncReport,
+  ): Promise<boolean> {
+    switch (res.result) {
+      case 'ok':
+        await tx.deleteOutbox(entry.seq);
+        report.pushed++;
+        return true;
+      case 'conflict':
+        await tx.putOutbox({
+          ...entry,
+          status: 'conflict',
+          conflict: {
+            base_hash: res.base_hash ?? entry.op.base_hash ?? '',
+            head_hash: res.head_hash ?? '',
+            head_deleted: res.head_deleted ?? false,
+            reason: res.reason,
+          },
+        });
+        report.conflicts++;
+        return true;
+      case 'blocked':
+        return false;
+      default:
+        await tx.putOutbox({
+          ...entry,
+          status: 'failed',
+          conflict: {
+            base_hash: entry.op.base_hash ?? '',
+            head_hash: res.head_hash ?? '',
+            head_deleted: res.head_deleted ?? false,
+            reason: res.reason ?? res.result,
+          },
+        });
+        report.failed++;
+        return true;
+    }
+  }
+
+  // --- pull ----------------------------------------------------------------------------------------------
+
+  /** Pull everything after the cursor. Returns false when the instance mismatch shows up mid-pull. */
+  private async pull(report: ClientSyncReport): Promise<boolean> {
+    for (let pages = 0; pages < 10_000; pages++) {
+      const meta = await this.meta();
+      const page = await this.transport.since(meta.cursor);
+      if (this.mismatch(meta, page.epoch, page.head_seq)) return false;
+      if (page.ops.length === 0) {
+        if (meta.epoch === '') await this.adoptEpoch(page.epoch);
+        return true;
+      }
+
+      // Bodies are fetched outside the transaction: a replica transaction never spans network I/O.
+      const bodies = new Map<string, string>();
+      for (const entry of page.ops) {
+        if (entry.head_hash && entry.kind !== 'blob' && entry.kind !== 'delete') {
+          bodies.set(entry.head_hash, await this.transport.content(entry.head_hash));
+        }
+      }
+      await this.replica.transaction(async (tx) => {
+        const m = this.requireMeta(await tx.getMeta());
+        if (m.epoch === '') m.epoch = page.epoch;
+        const busyPaths = touchedPaths(await tx.outbox());
+        for (const entry of page.ops) {
+          // A skipped path is still watched: a conflict waiting for the person keeps its head current, so
+          // answering mine/merge pushes onto the head as it is now instead of bouncing into a new conflict.
+          await this.refreshConflictHead(tx, entry);
+          await this.applyLogEntry(tx, entry, bodies, busyPaths);
+        }
+        const last = page.ops[page.ops.length - 1];
+        m.cursor = last.seq;
+        m.cursorMark = markOf(last);
+        await tx.putMeta(m);
+      });
+      report.pulled += page.ops.length;
+      if (!page.more) return true;
+    }
+    return true;
+  }
+
+  /** Keeps any conflicted outbox entry on this path pointed at the server's latest head for it. */
+  private async refreshConflictHead(tx: ReplicaTx, entry: LogEntry): Promise<void> {
+    const entries = await tx.outbox();
+    const live = entry.kind !== 'delete' && entry.kind !== 'blob';
+    for (const e of entries) {
+      if (e.status !== 'conflict' || e.op.path !== entry.path) continue;
+      await tx.putOutbox({
+        ...e,
+        conflict: {
+          base_hash: e.conflict?.base_hash ?? '',
+          head_hash: live ? (entry.head_hash ?? '') : '',
+          head_deleted: !live,
+          reason: e.conflict?.reason,
+        },
+      });
+    }
+  }
+
+  /**
+   * Applies one pulled op to the replica. Any path with an unresolved outbox entry — pending, conflicted
+   * or failed — is left alone: those are the device's own words, they live in the outbox, and overwriting
+   * the replica would make a later resolve() read the server's text instead of the device's.
+   */
+  private async applyLogEntry(
+    tx: ReplicaTx,
+    entry: LogEntry,
+    bodies: Map<string, string>,
+    busyPaths: Set<string>,
+  ): Promise<void> {
+    // A move is handled before the busy check: when only the destination is busy, the source still has
+    // to be tombstoned, or the moved-from note would stay live in the replica for good.
+    if (entry.kind === 'move') {
+      const from = entry.from_path ?? '';
+      if (busyPaths.has(from)) return;
+      const local = await tx.getNote(from);
+      if (!busyPaths.has(entry.path)) {
+        await tx.putNote({
+          path: entry.path,
+          hash: entry.head_hash ?? local?.hash ?? '',
+          content: (entry.head_hash && bodies.get(entry.head_hash)) ?? local?.content ?? '',
+          updatedAt: entry.ts,
+          deleted: false,
+        });
+      }
+      if (local) await tx.putNote({ ...local, deleted: true, content: '', updatedAt: entry.ts });
+      return;
+    }
+    if (busyPaths.has(entry.path)) return;
+    switch (entry.kind) {
+      case 'delete': {
+        const local = await tx.getNote(entry.path);
+        if (local) await tx.putNote({ ...local, deleted: true, content: '', updatedAt: entry.ts });
+        return;
+      }
+      case 'blob':
+        return;
+      default: {
+        // create, update, restore
+        const hash = entry.head_hash ?? '';
+        await tx.putNote({
+          path: entry.path,
+          hash,
+          content: bodies.get(hash) ?? '',
+          updatedAt: entry.ts,
+          deleted: false,
+        });
+      }
+    }
+  }
+
+  // --- instance mismatch: diff and re-push, never wipe (D58, D59) ----------------------------------------
+
+  private async resync(report: ClientSyncReport): Promise<void> {
+    report.resynced = true;
+    const meta = await this.meta();
+    const snap = await this.transport.snapshot(meta.deviceId);
+    const local = await this.replica.read(async (tx) => ({
+      notes: await tx.allNotes(),
+      outbox: await tx.outbox(),
+    }));
+    const snapByPath = new Map(snap.files.map((f) => [f.path, f]));
+    const localByPath = new Map(local.notes.map((n) => [n.path, n]));
+    // Every path with an unresolved outbox entry is the device's own words in flight: the pending ops are
+    // renumbered and re-pushed, the conflicts stay for the person to answer, and none of them is also
+    // queued as a snapshot diff or overwritten by a snapshot body.
+    const busyPaths = touchedPaths(local.outbox);
+    // Did the server lose log rows this device had already applied? Then the device can hold newer words
+    // (a restore from an older backup). Otherwise the snapshot is the truth and nothing is re-pushed.
+    const serverBehind = meta.cursor > snap.head_seq;
+
+    // The fingerprint of the log entry at the snapshot's head, for the next preflight (D60).
+    let tailMark: string | undefined;
+    if (snap.head_seq > 0) {
+      const tail = await this.transport.since(snap.head_seq - 1, 1);
+      const at = tail.ops.find((op) => op.seq === snap.head_seq);
+      if (at) tailMark = markOf(at);
+    }
+
+    const snapshotWins = (path: string, head: string): boolean => {
+      if (busyPaths.has(path)) return false;
+      const mine = localByPath.get(path);
+      if (!mine) return true;
+      if (mine.deleted) return !serverBehind; // restored-older: the local tombstone is the newer fact
+      if (mine.hash === head) return false;
+      return !serverBehind; // restored-older: the local copy is the newer one and is re-pushed below
+    };
+
+    const bodies = new Map<string, string>();
+    for (const file of snap.files) {
+      if (file.kind !== 'note' || !snapshotWins(file.path, file.head_hash)) continue;
+      bodies.set(file.head_hash, await this.transport.content(file.head_hash));
+    }
+
+    // Restored-older only: what this device holds that is newer than, or missing from, the snapshot.
+    const repush: Omit<Op, 'mutation_id'>[] = [];
+    if (serverBehind) {
+      for (const note of local.notes) {
+        if (busyPaths.has(note.path)) continue;
+        const server = snapByPath.get(note.path);
+        if (note.deleted) {
+          if (server) {
+            repush.push({ kind: 'note.delete', path: note.path, base_hash: server.head_hash });
+          }
+          continue;
+        }
+        if (!server) {
+          repush.push({ kind: 'note.create', path: note.path, content: note.content });
+        } else if (server.head_hash !== note.hash) {
+          repush.push({
+            kind: 'note.update',
+            path: note.path,
+            base_hash: server.head_hash,
+            content: note.content,
+          });
+        }
+      }
+    }
+
+    await this.replica.transaction(async (tx) => {
+      const m = this.requireMeta(await tx.getMeta());
+      // A conflict that survived the restore keeps its answer options honest: its stored head now comes
+      // from the snapshot, not the server that is gone (mine pushes onto this head; theirs fetches it).
+      for (const entry of await tx.outbox()) {
+        if (entry.status !== 'conflict') continue;
+        const file = snapByPath.get(entry.op.path);
+        await tx.putOutbox({
+          ...entry,
+          conflict: {
+            base_hash: entry.conflict?.base_hash ?? '',
+            head_hash: file ? file.head_hash : '',
+            head_deleted: !file,
+            reason: entry.conflict?.reason,
+          },
+        });
+      }
+      for (const file of snap.files) {
+        if (file.kind !== 'note' || !snapshotWins(file.path, file.head_hash)) continue;
+        await tx.putNote({
+          path: file.path,
+          hash: file.head_hash,
+          content: bodies.get(file.head_hash) ?? '',
+          updatedAt: file.updated_at,
+          deleted: false,
+        });
+      }
+      if (!serverBehind) {
+        // The snapshot is the whole truth (a rebuilt instance): a local note absent from it is a tombstone.
+        for (const note of local.notes) {
+          if (note.deleted || busyPaths.has(note.path) || snapByPath.has(note.path)) continue;
+          await tx.putNote({ ...note, deleted: true, content: '', updatedAt: this.clock.now() });
+        }
+      }
+      // Renumber the pending outbox from the server's counter (D59): the restored ledger rolled back, so
+      // the device's old ids would be a gap.
+      let next = snap.next_mutation_id ?? 1;
+      for (const entry of await tx.outbox()) {
+        if (entry.status !== 'pending') continue;
+        await tx.putOutbox({ ...entry, op: { ...entry.op, mutation_id: next++ } });
+      }
+      for (const op of repush) {
+        await this.appendOutbox(tx, { ...op, mutation_id: next++ });
+      }
+      m.epoch = snap.epoch;
+      m.cursor = snap.head_seq;
+      m.cursorMark = tailMark;
+      m.lastMutationId = next - 1;
+      await tx.putMeta(m);
+    });
+
+    await this.pushPending(report);
+    await this.pull(report);
+  }
+
+  // --- small helpers ------------------------------------------------------------------------------------
+
+  private mismatch(meta: Meta, epoch: string, headSeq?: number): boolean {
+    if (meta.epoch === '') return false; // a fresh device adopts the server's epoch
+    if (epoch !== meta.epoch) return true;
+    return headSeq !== undefined && headSeq < meta.cursor;
+  }
+
+  private async adoptEpoch(epoch: string): Promise<void> {
+    await this.replica.transaction(async (tx) => {
+      const m = this.requireMeta(await tx.getMeta());
+      if (m.epoch === '') {
+        m.epoch = epoch;
+        await tx.putMeta(m);
+      }
+    });
+  }
+
+  private async meta(): Promise<Meta> {
+    const meta = await this.replica.read((tx) => tx.getMeta());
+    return this.requireMeta(meta);
+  }
+
+  private requireMeta(meta: Meta | undefined): Meta {
+    if (!meta) throw new Error('sync: init() must run before any other call');
+    return meta;
+  }
+
+  private async assignId(tx: ReplicaTx, meta: Meta, op: Omit<Op, 'mutation_id'>): Promise<Op> {
+    meta.lastMutationId += 1;
+    await tx.putMeta(meta);
+    return { ...op, mutation_id: meta.lastMutationId };
+  }
+
+  private async appendOutbox(tx: ReplicaTx, op: Op): Promise<void> {
+    const entries = await tx.outbox();
+    const seq = entries.length === 0 ? 1 : entries[entries.length - 1].seq + 1;
+    await tx.putOutbox({ seq, op, status: 'pending' });
+  }
+}
+
+/** Every path with an unresolved outbox entry — both ends of a move. */
+function touchedPaths(entries: OutboxEntry[]): Set<string> {
+  const out = new Set<string>();
+  for (const entry of entries) {
+    out.add(entry.op.path);
+    if (entry.op.to_path) out.add(entry.op.to_path);
+  }
+  return out;
+}
+
+/**
+ * The fingerprint of one log entry: what the device remembers about the seq it last applied (D60). It
+ * covers the whole entry — seq, kind, paths, hash, device and time — so two different ops at the same seq
+ * (a delete and a delete, or equal-content updates of different notes) can never pass for each other.
+ */
+function markOf(entry: LogEntry): string {
+  return [
+    entry.seq,
+    entry.kind,
+    entry.path,
+    entry.from_path ?? '',
+    entry.head_hash ?? '',
+    entry.device,
+    entry.ts,
+  ].join('|');
+}

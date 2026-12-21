@@ -687,3 +687,136 @@ Found in review: Go's type table has no entry for `.webmanifest`, so `http.FileS
 `text/plain`, and a source-file test cannot see that. The static handler now sets `application/manifest+json`
 for that one extension, and `internal/server` tests pin the type, that it does not leak onto other files, and
 that the manifest sits behind the identity lock like every other static file.
+
+## D56 — `note.append` and create-if-absent (G5, settled)
+
+Settled 2026-12-20, as the gate before X1 freezes the sync contract. The push batch gains one op kind:
+
+```json
+{"mutation_id": 12, "kind": "note.append", "path": "Journal/2026/2026-12-20.md",
+ "content": "- 14:02 …", "create_if_absent": true}
+```
+
+- **No `base_hash`.** The server appends `content` to the current head of `path` inside the same transaction
+  that mints the version, the `sync_log` row and the stored mutation result. Nothing is overwritten, so there
+  is nothing to conflict on. Two devices capturing the same day both succeed, in the order the server accepted
+  them.
+- **Bytes, verbatim.** The server inserts no newline and rewrites nothing: the writer (the capture sheet, the
+  ingest service) owns whatever separator or heading it wants, so the result is a pure function of the bytes
+  and identical on every device. The version row is kind `update` with `parent_hash` set to the head the append
+  was applied to (the server knows it; it is history, not a declared base).
+- **Create-if-absent.** If `path` has no live note (never existed, or tombstoned), `create_if_absent: true`
+  creates it with `content` as the whole body (a fresh note, kind `create`; a tombstone is not resurrected, the
+  history stays). With `create_if_absent` false the result is `not_found` and nothing changes. Capture and
+  ingest use the op; today's note is created this way so the first capture of the day never races.
+- **Idempotent by mutation id like every op**: a replay returns the stored result and appends nothing.
+
+Reason: the daily note and capture are the commonest write in the app (G5), and a `create` race plus an
+adjacent-edit merge conflict almost every day would have taught her to fear the sync engine.
+
+## D57 — Push orders per path, not globally (G11, settled)
+
+Settled 2026-12-20 (same gate). A conflict on one note no longer stops every other note.
+
+- The server walks the whole batch in order. A `conflict` (or `not_found`, `invalid`, `too_large`) result is
+  **recorded in `mutations`** — so the device's contiguous `mutation_id` counter is satisfied and a retry
+  returns the same result — and blocks only that path: later ops in the batch on the **same path** are
+  returned as `blocked` and not applied; ops on every other path are applied and `ok`.
+- The response is `200` with `{results:[…]}`, one entry per op in order, each with the op's `mutation_id` and
+  its result: `ok`, `conflict` (with `{path, base_hash, head_hash, head_deleted}`), `not_found`, `invalid`,
+  `too_large`, or `blocked`. A `409 gap` is still a whole-request refusal: the device's `mutation_id`s must
+  arrive contiguous, duplicates included.
+- The client deletes `ok` entries from the outbox, moves `conflict` entries to `status: conflict`, and leaves
+  `blocked` entries pending (they are re-sent, same ids, as soon as the path clears). A conflicted op's
+  resolution is a **new** outbox entry at the tail with a new `mutation_id`; the old entry is marked resolved,
+  never rewritten in place (rewriting would put a higher id ahead of unsent lower ones and trip the gap rule).
+- Pending ops on the conflicted path stay queued while it is unresolved; after a keep-mine or merge resolution
+  the client may rebase the `base_hash` of those pending updates to the new head (S8a), which is an
+  optimisation, not a contract rule.
+
+Reason: with one bisecting entry, an unresolved conflict frozen in the outbox silently stopped the phone from
+syncing every note (G11).
+
+## D58 — An instance epoch, and a restore that never wipes (G12, settled)
+
+Settled 2026-12-20 (same gate). A server restored from an older backup must never make a device lose the newer
+words it holds.
+
+- `meta` holds `instance`: a random 128-bit hex id minted when `ink.db` is created and never changed while that
+  database lives. Every authenticated API response (every `/api/*` route; `/healthz` stays exactly its two
+  fields) carries it as the header **`X-Ink-Epoch`**.
+- The client stores the epoch beside its cursor and treats **either** of two conditions as an instance
+  mismatch: the header's epoch differs from the stored one, **or** the server's `head_seq` is lower than the
+  client's cursor. The second is what catches a restore from backup, where the database (and so the epoch)
+  comes back unchanged but the log is shorter than the device's cursor.
+- On a mismatch the client **does not wipe**: it fetches `/api/sync/snapshot`, compares each local note's hash
+  with the snapshot's head, and re-pushes what is newer as normal ops — `update` with `base_hash` = the
+  snapshot head, `create` if the snapshot lacks the path, `delete` if the device tombstoned it — then pulls
+  what it lacks and adopts the new epoch and the snapshot's `head_seq`. Two devices that both re-push meet in
+  the ordinary conflict flow. The outbox and its conflict entries are untouched.
+- A device whose cursor is at or below the restored `head_seq` never saw the lost ops, so the server reusing
+  those seq numbers after the restore is safe for it. Deleting `ink.db` and reindexing mints a new epoch, so
+  devices diff and re-push rather than assume history; `reindex` on a live database keeps the epoch.
+- `410 resync_required` (cursor below the pruned floor) is unchanged: a full resync, after the outbox is
+  pushed.
+
+Reason: G12. The naive answer to a server that came back shorter is a destructive resync, and the first real
+use of it would be the S10 restore drill — the one day the devices hold the only copy of the newest words.
+
+## D59 — A restored server names the device's next mutation id (settled in the X1 spike)
+
+Settled 2026-12-20 while building X1. D58's restore diff has one collision the decision did not name: the
+mutation ledger is inside `ink.db`, so restoring an older backup rolls a device's `last_mutation_id` back with
+everything else. The device's pending and re-pushed ops carry ids from its own, newer counter; pushed at the
+restored server they are a gap (`409`), and the device cannot learn the server's counter from an error.
+
+- `GET /api/sync/snapshot` takes an optional `device=<id>` and then answers `next_mutation_id` — the id the
+  server expects that device's next new op to carry.
+- A client that has detected an instance mismatch (D58) renumbers its pending outbox from that value, in
+  outbox order, before re-pushing. Fresh ids from the server's counter upward are contiguous, collide with
+  nothing in the restored ledger, and keep the per-path order.
+- The stolen-from-the-future case is safe by construction: a pending entry whose id is at or below the
+  server's counter was never acknowledged, so the restored ledger holds either a terminal non-ok result the
+  client already knows about or a `blocked` result that is re-evaluated.
+- Nothing else changes: `409 gap` stays a whole-batch refusal, and an ordinary push still requires
+  contiguity.
+
+This is the rule the spike found to be missing, not a change to D58's behaviour: restore diffs and re-pushes,
+never wipes.
+
+## D60 — The client reads the log before it pushes, and remembers the entry at its cursor
+
+Settled 2026-12-20 from the pi-review pass on X1 (PR #14). D58/D59's restore path had three gaps of the same
+family — each one let a client act on a server whose log no longer said what the device thought:
+
+- **A restored server keeps its epoch, and a push can hide the mismatch.** A server restored from a backup is
+  the same database with the same epoch; D58's signal is `head_seq` below the device's cursor. But the client
+  pushes before it pulls, and a push raises `head_seq` — so a device whose pending op was accepted (or a
+  device that reconnects after another device has already re-pushed) sees `head_seq >= cursor` and silently
+  misses the ops the restored server is reusing those seq numbers for. So:
+  - `meta` gains `cursorMark`: the fingerprint `seq|kind|path|from_path|head_hash|device|ts` of the log
+    entry at `cursor`, written whenever a page is applied or a resync adopts a snapshot head. The whole
+    entry is in it so two different ops at the same seq — two deletes, or equal-content updates of two
+    notes — can never pass for one another.
+  - Every `sync()` on an initialised device (epoch known) starts with **one preflight `Since(cursor-1, 2)`**
+    before any push: an epoch change, a `head_seq` below the cursor, or an entry at the cursor whose
+    fingerprint differs from `cursorMark` are all an instance mismatch → resync. No contract change: it uses
+    the `Since` endpoint that exists.
+- **Results from the answering server are recorded even on a mismatch.** If the epoch changes between the
+  preflight and the push (or a gap is otherwise not visible until push), the per-op results are applied to
+  the outbox first — the ops the server already applied are removed — and only then does the resync run.
+  Otherwise a create the new-epoch server accepted would stay pending, be renumbered past its counter and
+  re-pushed into `conflict: exists`.
+- **Resync never queues a path twice, and only re-pushes what is actually newer.** Paths with an unresolved
+  outbox entry (pending, conflict or failed) are carried by their outbox entries and are neither re-queued by
+  the snapshot diff nor overwritten by snapshot bodies. The diff re-pushes local notes only when the server
+  is behind (`cursor > snapshot head_seq`, a restore from an older backup); otherwise the snapshot is the
+  truth (a rebuilt database) and local notes absent from it become tombstones unless they have an unresolved
+  outbox entry.
+- **A pull never overwrites a path the device has unresolved words on.** The skip set is every path with an
+  outbox entry in any status, not only `pending` — after a conflict is recorded the path's local content must
+  still be the device's own. While skipping, the pull keeps that conflict's `head_hash`/`head_deleted`
+  current from the ops it saw, so `resolve` pushes onto the head as it is now; and `resolve` with no
+  explicit content defaults to the **conflicted op's own content**, then the replica.
+
+All four are client rules in `web/src/lib/sync/client.ts`; the wire contract is unchanged.

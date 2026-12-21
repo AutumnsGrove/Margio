@@ -91,7 +91,7 @@ embedded (`internal/store/migrations/0001_init.sql`, …), append-only and posit
 fixed before S3 lands, and after that only a new migration.
 
 ```sql
-CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);  -- schema_version, created_at
+CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);  -- schema_version, created_at, instance (D58 epoch)
 
 -- Every file in the vault: notes (.md) and attachments.
 CREATE TABLE files (
@@ -120,7 +120,7 @@ CREATE TABLE versions (
   size        INTEGER NOT NULL,
   ts          INTEGER NOT NULL,
   device      TEXT NOT NULL,                 -- device id, 'fs', 'import', 'reindex', 'ingest:<service>'
-  parent_hash TEXT,                          -- base_hash the mutation declared; NULL for creation
+  parent_hash TEXT,                          -- base_hash the mutation declared; NULL for creation; the head an append was applied to (D56)
   kind        TEXT NOT NULL CHECK (kind IN ('create','update','delete','move','restore'))
 );
 CREATE INDEX versions_by_file ON versions(file_id, id);
@@ -208,6 +208,7 @@ Rules that ride with the schema:
 
 ## 4. HTTP API (v1 contract — shapes frozen at S3)
 
+Every `/api/*` response carries `X-Ink-Epoch` (D58; `/healthz` stays exactly its two fields).
 JSON UTF-8. Errors are `{"error":{"code":"…","message":"…"}}` with a short message that never contains note
 content: `invalid` 400, `unauthorized` 401, `forbidden` 403, `not_found` 404, `method_not_allowed` 405,
 `conflict` 409, `gap` 409, `resync_required` 410, `too_large` 413, `internal` 500. Note paths in routes are
@@ -229,7 +230,7 @@ vault-relative with `/` separators, each segment URL-escaped.
 | `POST /api/contents/batch` | identity + Origin | `{hashes:[...]}` (at most 100) → `{contents:[{hash, content}], missing:[hash]}`. Many note bodies in one gzipped response, for first sync and the phone's catch-up. A malformed hash is `invalid`; the response is capped at 8 MiB and a request that would exceed it returns what fits, with the rest in `missing`. Read-only. |
 | `GET /api/blobs/{hash}` | identity | Raw attachment bytes with `blobs.media_type`; `Cache-Control: private, no-store` — the IndexedDB replica is the offline store, never the browser HTTP cache (D49). |
 | `GET /api/sync/since?seq=N&limit=` | identity | `{head_seq, ops:[{seq, ts, device, path, from_path?, kind, head_hash, deleted}], more}`; `410 resync_required` if `N` is below the retained floor. `limit` default 200, max 1000. |
-| `GET /api/sync/snapshot` | identity | `{head_seq, files:[{path, kind, head_hash, size, deleted, updated_at}]}` — full live state for bootstrap/resync. |
+| `GET /api/sync/snapshot?device=` | identity | `{head_seq, files:[{path, kind, head_hash, size, deleted, updated_at}], next_mutation_id?}` — full live state for bootstrap/resync; `device` adds the id that device's next new op must carry (D59), so a client that detected an instance mismatch can renumber its pending outbox. |
 | `POST /api/sync/push` | identity + Origin | A batch of outbox ops from one device (below). |
 | `PUT /api/blobs/{hash}` | identity + Origin | Raw attachment bytes, idempotent by hash; size and media type checked; hash mismatch → `invalid`. |
 | `POST /api/ingest` | service bearer token | `{path?, title, body, metadata?}` → writes/overwrites the service's canonical note (S12). Allowlisted Host; no identity header; absent Origin accepted, mismatched refused (D49). |
@@ -243,22 +244,33 @@ vault-relative with `/` separators, each segment URL-escaped.
     {"mutation_id": 42, "kind": "note.update", "path": "ideas.md", "base_hash": "<sha256>", "content": "…"},
     {"mutation_id": 43, "kind": "note.delete", "path": "old.md", "base_hash": "<sha256>"},
     {"mutation_id": 44, "kind": "note.move",   "path": "ideas.md", "to_path": "projects/ideas.md", "base_hash": "<sha256>"},
-    {"mutation_id": 45, "kind": "blob.put",    "path": "attachments/2026/12/shot.png", "hash": "<sha256>", "size": 51234, "media_type": "image/png"}
+    {"mutation_id": 45, "kind": "blob.put",    "path": "attachments/2026/12/shot.png", "hash": "<sha256>", "size": 51234, "media_type": "image/png"},
+    {"mutation_id": 46, "kind": "note.append", "path": "Journal/2026/2026-12-18.md", "content": "- 14:02 …", "create_if_absent": true}
   ] }
 ```
 
-- Ops apply in order **until the first non-ok result**; the response is `200` with per-op results so far, and
-  the client leaves the unapplied rest in the outbox. `note.create` on a live path → `conflict` (`exists`).
-  `update`/`delete`/`move` with a stale `base_hash` → `conflict`; against a tombstoned file → `conflict`
-  (`deleted`). `blob.put` with no matching uploaded bytes → `invalid`. Result codes: `ok`, `conflict`,
-  `invalid`, `too_large`; a `conflict` carries `{path, base_hash, head_hash, head_deleted}` and the client
-  stops the batch there.
-- `base_hash` is the hash of the version the edit started from; for a creation it is absent. Every accepted
-  op appends one `versions` row and one `sync_log` row in the same transaction.
+- The server walks the batch in order (D57, G11): a non-ok result blocks **only that path**. A `conflict`
+  (or `not_found`, `invalid`, `too_large`) is recorded in `mutations` so the device's id counter stays
+  contiguous; later ops in the batch on the same path come back `blocked` without being applied; ops on other
+  paths are applied and `ok`. The response is `200` with `{results:[{mutation_id, result, …}]}`, one entry
+  per op in order. `note.create` on a live path → `conflict` (`exists`). `update`/`delete`/`move` with a
+  stale `base_hash` → `conflict`; against a tombstoned file → `conflict` (`deleted`). `blob.put` with no
+  matching uploaded bytes → `invalid`. A `conflict` carries `{path, base_hash, head_hash, head_deleted}`.
+  `note.append` (D56, G5) has **no `base_hash`**: the server appends `content` verbatim to the current head
+  in the same transaction; with `create_if_absent: true` and no live note it creates the note instead.
+  `create_if_absent: false` on a missing or tombstoned path → `not_found`.
+- `base_hash` is the hash of the version the edit started from; for a creation and an append it is absent.
+  Every accepted op appends one `versions` row and one `sync_log` row in the same transaction.
 - **Idempotency**: `mutation_id` is a per-device contiguous counter starting at 1, assigned inside the same
   IndexedDB transaction that writes the local edit and the outbox entry. A duplicate `(device, mutation_id)`
   returns the stored result (no second version); a gap returns `409 gap` and the client resends from the
-  missing id (its FIFO outbox makes it contiguous).
+  missing id (its FIFO outbox makes it contiguous). Outbox entries are never rewritten once they have an id:
+  the resolution of a conflicted op is a new entry at the tail with a new `mutation_id` (D57).
+- **Instance epoch** (D58, G12): every `/api/*` response carries `X-Ink-Epoch`, the random id minted when
+  `ink.db` was created (`/healthz` stays exactly its two fields). A client that sees a different epoch **or**
+  a server `head_seq` below its own cursor does not wipe: it fetches `/api/sync/snapshot`, diffs its replica
+  against the heads, re-pushes what is newer as normal ops, pulls what it lacks, and adopts the new epoch and
+  cursor.
 - A delete sets `files.deleted = 1` and keeps `head_hash`; content stays in `note_contents` so history and
   restore work.
 - **No server-side merge endpoint.** The client computes the three-way merge (`merge3(base, ours, theirs)` in
@@ -281,15 +293,31 @@ nicety and must not change the sync contract.
   content address is the next op's `base_hash`, G20) and append the outbox entry with its `mutation_id`
   (reading and bumping `meta.lastMutationId`) in the same readwrite transaction. After a crash the two exist
   or neither does.
-- **Sync loop**: push first, then pull; strict FIFO; delete an outbox entry only after the server's ok
+- **Sync loop**: push first, then pull; **order per path** (D57): a `conflict` on one path leaves that path's
+  later ops pending and does not stop ops for other paths; delete an outbox entry only after the server's ok
   result; one flusher per origin via `navigator.locks.request('ink-sync', {ifAvailable: true})`; triggers
   as above; network failures back off 2 s → 60 s (capped, jittered) and never block editing. Background Sync
   is Chromium-only, so it is an optimisation, never the path.
 - **Conflict flow**: an op that returns `conflict` is kept in the outbox as `conflict` with
   `{base_hash, head_hash, head_deleted}`. The UI offers base / ours / theirs (fetched by hash),
   keep mine (push with `base_hash` = current head), keep theirs (drop the op and take the head), or merge
-  (`merge3` against the base, then push with `base_hash` = current head). A `deleted` conflict says "deleted
-  on another device" and offers keep as a new note or discard — never a silent resurrection.
+  (`merge3` against the base, then push with `base_hash` = current head). A resolution is a new outbox entry
+  with a new `mutation_id` at the tail (D57), never a rewrite of the conflicted one; it defaults to the
+  conflicted op's own content, and the conflict's stored head is refreshed from pulls that skip its path
+  (D60). A `deleted` conflict says "deleted on another device" and offers keep as a new note or discard —
+  never a silent resurrection.
+- **Instance mismatch** (D58, D59, D60): remember the `X-Ink-Epoch`, the cursor and `cursorMark` (the
+  `seq|kind|path|from_path|head_hash|device|ts` fingerprint of the log entry at the cursor). On an initialised device every `sync()` starts with
+  one preflight `Since(cursor-1, 2)` before pushing: a different epoch, a `head_seq` below the cursor, or an
+  entry at the cursor that does not match `cursorMark` means the server was restored or rebuilt. Then the
+  device fetches `/api/sync/snapshot?device=<id>`, adopts snapshot bodies for paths with no unresolved outbox
+  entry, tombstones local notes absent from the snapshot when the server is not behind, renumbers its
+  pending outbox from `next_mutation_id` (D59), re-pushes local notes only when `cursor > snapshot head_seq`
+  (the server lost rows the device applied), and pulls what it lacks; never wipe the replica or the outbox.
+  Per-op results from a push are recorded before any resync, and a path with an unresolved outbox entry is
+  never overwritten by a pull or duplicated by the snapshot diff. A move whose destination is busy still
+  tombstones its source, and a conflict carried across a restore has its stored head refreshed from the
+  snapshot.
 - **Replica size is per device (D39, D44)**: the desktop keeps every note body. The phone's default is medium:
   the whole title and path index, today, recents, bookmarks and pinned notes, plus a rolling history of the last
   200 opened notes or a size cap, whichever is reached first, with least recently used evicted. Unsent outbox
@@ -437,6 +465,8 @@ land in. "Done when" is the gate — a slice is not done because the code exists
   than the plan and what it means.
 - **Gates**: G5, G11 and G12 are decided and appended as decisions before the spike freezes the contract.
   This is the slice that de-risks the rest.
+- **Landed 2026-12-20** (D56–D59): the report is `docs/spikes/sync.md`; the cores are `internal/sync` and
+  `web/src/lib/sync`.
 
 ### S3 — Data layer
 
