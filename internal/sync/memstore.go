@@ -8,6 +8,8 @@ import (
 	"maps"
 	"slices"
 	"sync"
+
+	"github.com/AutumnsGrove/ink/internal/vault"
 )
 
 // MemStore is the spike's in-process Store: just the tables the engine needs, one mutex, and a transaction
@@ -161,6 +163,16 @@ func (t *memTx) File(_ context.Context, path string) (*File, error) {
 	return &cp, nil
 }
 
+func (t *memTx) FileFold(_ context.Context, fold string) (*File, error) {
+	for _, f := range t.data.files {
+		if !f.Deleted && vault.Fold(f.Path) == fold {
+			cp := *f
+			return &cp, nil
+		}
+	}
+	return nil, nil
+}
+
 func (t *memTx) NoteContent(_ context.Context, hash string) (string, error) {
 	c, ok := t.data.contents[hash]
 	if !ok {
@@ -232,7 +244,23 @@ func (t *memTx) SaveFile(_ context.Context, f File) error {
 	return nil
 }
 
+// AddVersion mirrors the store's D61 rule: a coalescable update by the same device inside five minutes of
+// the path's previous update replaces that row's hash/size/ts in place.
 func (t *memTx) AddVersion(_ context.Context, v Version) error {
+	if v.Coalesce {
+		for i := len(t.data.versions) - 1; i >= 0; i-- {
+			last := &t.data.versions[i]
+			if last.FileID != v.FileID {
+				continue
+			}
+			if last.Device == v.Device && last.Kind == LogUpdate && v.TS >= last.TS && v.TS-last.TS < 5*60*1000 {
+				last.Hash, last.Size, last.TS = v.Hash, v.Size, v.TS
+				return nil
+			}
+			break
+		}
+	}
+	v.Coalesce = false
 	t.data.versions = append(t.data.versions, v)
 	return nil
 }

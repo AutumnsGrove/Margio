@@ -91,6 +91,45 @@ func TestImportRules(t *testing.T) {
 	}
 }
 
+// TestVaultIsALeaf pins internal/vault as a leaf: the store imports it for path rules and parsing, so it
+// must never import store, sync, server, net/http or SQL back.
+func TestVaultIsALeaf(t *testing.T) {
+	for _, p := range listPackages(t) {
+		if p.ImportPath != module+"/internal/vault" {
+			continue
+		}
+		for _, imp := range allImports(p) {
+			if strings.HasPrefix(imp, module+"/") && imp != module+"/internal/vault" {
+				t.Errorf("internal/vault imports %s; vault is a leaf package", imp)
+			}
+			if imp == "net/http" || imp == "database/sql" {
+				t.Errorf("internal/vault imports %s; vault is a leaf package", imp)
+			}
+		}
+	}
+}
+
+// TestSyncImportsOnlyStdlibAndVault pins the sync core as pure: the standard library, x/text for NFC
+// (D62) and internal/vault for the shared path rules. No HTTP, no SQL, no server.
+func TestSyncImportsOnlyStdlibAndVault(t *testing.T) {
+	for _, p := range listPackages(t) {
+		if p.ImportPath != module+"/internal/sync" {
+			continue
+		}
+		for _, imp := range p.Imports {
+			first, _, _ := strings.Cut(imp, "/")
+			switch {
+			case !strings.Contains(first, "."):
+				// standard library
+			case strings.HasPrefix(imp, "golang.org/x/text"):
+			case imp == module+"/internal/vault":
+			default:
+				t.Errorf("internal/sync imports %s; the sync core takes only stdlib, x/text and internal/vault", imp)
+			}
+		}
+	}
+}
+
 var (
 	exitRE   = regexp.MustCompile(`\b(os|syscall)\.Exit\(`)
 	routeRE  = regexp.MustCompile(`http\.(NewServeMux|HandleFunc|Handle|ListenAndServe)\b`)
