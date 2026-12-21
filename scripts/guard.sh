@@ -83,8 +83,10 @@ check_seeds() {
 
 check_stack() {
   # A dependency without a STACK.md row is a build failure. This is the mechanical half for npm package names
-  # and Go module paths; the human half is the reason column in STACK.md. Parser failures are not masked:
-  # a broken extraction must fail the guard, never silently report success with no dependencies.
+  # and Go module paths; the human half is the reason column in STACK.md. Direct Go requirements are checked;
+  # an `// indirect` requirement is a transitive dependency of one of those rows (modernc.org/sqlite pulls
+  # nine of them) and is not listed separately. Parser failures are not masked: a broken extraction must fail
+  # the guard, never silently report success with no dependencies.
   local missing=0 pkg web_deps go_deps
   if [ -f web/package.json ]; then
     web_deps="$(sed -n '/"dependencies"[[:space:]]*:/,/}/p; /"devDependencies"[[:space:]]*:/,/}/p' web/package.json |
@@ -101,7 +103,7 @@ check_stack() {
     go_deps="$(awk '
       /^require[[:space:]]*\(/ { in_require=1; next }
       in_require && /^\)/ { in_require=0; next }
-      in_require && NF>=2 && $1 !~ /^\/\// { print $1; next }
+      in_require && NF>=2 && $1 !~ /^\/\// && $0 !~ /\/\/ indirect/ { print $1; next }
       /^require [^(]/ { print $2 }
     ' go.mod)"
     while IFS= read -r pkg; do
