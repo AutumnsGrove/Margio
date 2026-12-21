@@ -1046,3 +1046,19 @@ Settled 2026-12-21 from the third pi-review pass on S4 (PR #18); supersedes D68'
   an https page. A src is remote if it resolves off-origin under either scheme (`http(s)://`, `//`, `///`,
   backslash forms, the single-slash spellings) or to a non-http(s) scheme; same-origin paths and the
   CSP-allowed `blob:`/`data:` URLs stay local. Tests cover each spelling and the Reading-mode gate.
+
+## D70 — The note menu: rename, delete, and the order around S6a (settled)
+
+Settled 2026-12-21 from Q&A round 10, after she used the deployed S4 live.
+
+- **Order:** a small note-menu slice lands **before** S6a; then the plan's order stands — S6a (daily notes,
+  quick capture, slip box), S8a, S8b, S10, S3b (v0.1.0), then S5/S6b/S7/S3c (v1.0.0). She asked to stay on
+  the plan; nothing is skipped.
+- **Rename:** the title is the filename (G22), so changing the title renames the note's path (`note.move`
+  on the wire; `SyncClient.move` already exists). **Incoming basename wikilinks in other notes are rewritten
+  in this slice**, one version per touched note in the same log, the way D10 describes — not deferred to S5
+  (S5 still owns the full link syntax, resolution ranking and unlinked mentions).
+- **Delete:** confirms once, tombstones the note (`note.delete`; nothing is lost), and offers Undo in the
+  toast. A Trash screen to browse and restore (G3) stays with S8b.
+- **The clipped Settings/Updates panel** she hit live was a layout bug (`.prefs` was not a scroll container
+  inside `.main`); fixed in PR #19, not a decision.

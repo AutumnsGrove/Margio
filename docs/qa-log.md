@@ -432,3 +432,26 @@ graph, conflict, trash, first sync, links-and-history wording).
   homelab `bd2c986`; live on `r95.94674d0`).
 
 → D65, the G6 rules in `docs/BUILD.md` §3, and the log rule in `CLAUDE.md` / `docs/STANDARDS.md`.
+
+## Round 10 — 2026-12-21 — using S4 live
+
+Her report after opening the deployed S4 (`r110.adcc2a7`) and creating notes in `Inbox/`:
+
+> "ok i can create notes. but i cant... remove notes! theres no way to do that lol. ok well at least it
+> RENDERS. it orks better than nothing. but it doesnt work super well. i wnat that quick capture
+> gesture/movement. i want that."
+>
+> "also theres no wayt to change the title on a note lol"
+>
+> "also i cant really.... see the full update panel? lol? also... we dont HAVE to rush to s6. what did we
+> just do... s3? is s6 actually next? i want to ensure we are following the plan"
+
+- **Plan check:** confirmed from `PLAN.md` — S4 just landed; the plan's next slices are S6a, then S8a, S8b,
+  S10, S3b (v0.1.0). The updates panel was a real bug (panel clipped, no scroll) and is fixed in PR #19.
+- **Next session:** a small **note-menu slice first** (rename + delete), then S6a as the plan says.
+- **Rename:** the title is the filename (G22); changing the title renames the note, and **incoming basename
+  wikilinks in other notes are rewritten now**, not left to S5.
+- **Delete:** confirm once, tombstone, Undo in the toast; a Trash screen to browse and restore comes later
+  with S8b (G3).
+
+→ D70.
