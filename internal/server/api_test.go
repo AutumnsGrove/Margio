@@ -1,0 +1,329 @@
+package server
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/AutumnsGrove/ink/internal/store"
+	"github.com/AutumnsGrove/ink/internal/sync"
+)
+
+func newDataServer(t *testing.T) (http.Handler, *store.Store, *sync.Engine) {
+	t.Helper()
+	s, err := store.Open(t.Context(), t.TempDir())
+	if err != nil {
+		t.Fatalf("store.Open: %v", err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	eng := sync.New(s)
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	h := New("r99.abc1234", log, testStatic(), testConfig(), WithData(s, eng)).Handler()
+	return h, s, eng
+}
+
+func requestBody(t *testing.T, h http.Handler, method, target string, body []byte, headers map[string]string) *httptest.ResponseRecorder {
+	t.Helper()
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequestWithContext(t.Context(), method, target, bytes.NewReader(body))
+	req.Host = "example.test"
+	for k, v := range headers {
+		req.Header.Set(k, v)
+	}
+	h.ServeHTTP(rec, req)
+	return rec
+}
+
+// writeHeaders are what a same-origin browser request carries: identity plus an allowlisted Origin.
+func writeHeaders(extra map[string]string) map[string]string {
+	out := map[string]string{"Tailscale-User-Login": testOwner, "Origin": "https://example.test"}
+	for k, v := range extra {
+		out[k] = v
+	}
+	return out
+}
+
+func pushNote(t *testing.T, h http.Handler, device string, id int64, path, content string) sync.Result {
+	t.Helper()
+	body, _ := json.Marshal(sync.PushRequest{
+		Device: sync.Device{ID: device, Name: device},
+		Ops: []sync.Op{{
+			MutationID: id, Kind: sync.KindCreate, Path: path, Content: content,
+		}},
+	})
+	rec := requestBody(t, h, http.MethodPost, "/api/sync/push", body, writeHeaders(nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("push status = %d: %s", rec.Code, rec.Body.String())
+	}
+	var resp sync.PushResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("push response: %v", err)
+	}
+	if len(resp.Results) != 1 {
+		t.Fatalf("push returned %d results", len(resp.Results))
+	}
+	return resp.Results[0]
+}
+
+func TestAPIHappyPath(t *testing.T) {
+	h, s, _ := newDataServer(t)
+	ctx := t.Context()
+
+	// Push a note through the API.
+	res := pushNote(t, h, "dev1", 1, "Journal/2026-12-21.md", "# Today\n\nA lamplit page. #journal [[ideas]]\n")
+	if res.Result != sync.ResultOK || res.HeadHash == "" {
+		t.Fatalf("push result = %+v", res)
+	}
+	pushNote(t, h, "dev1", 2, "ideas.md", "An idea. #writing\n")
+
+	// Every /api/* response carries the epoch; /healthz does not.
+	for _, target := range []string{"/api/status", "/api/notes", "/api/tags", "/api/graph"} {
+		rec := request(t, h, http.MethodGet, target, "example.test", authed())
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET %s = %d: %s", target, rec.Code, rec.Body.String())
+		}
+		if got := rec.Header().Get(sync.EpochHeader); got != s.Epoch() {
+			t.Errorf("GET %s epoch header = %q, want %q", target, got, s.Epoch())
+		}
+	}
+	health := request(t, h, http.MethodGet, "/healthz", "example.test", nil)
+	if health.Header().Get(sync.EpochHeader) != "" {
+		t.Error("/healthz carries an epoch header")
+	}
+	var healthBody map[string]any
+	if err := json.Unmarshal(health.Body.Bytes(), &healthBody); err != nil || len(healthBody) != 2 {
+		t.Errorf("/healthz body = %v, want exactly two fields", healthBody)
+	}
+
+	// Status.
+	rec := request(t, h, http.MethodGet, "/api/status", "example.test", authed())
+	var status struct {
+		Version       string `json:"version"`
+		Notes         int    `json:"notes"`
+		Attachments   int    `json:"attachments"`
+		HeadSeq       int64  `json:"head_seq"`
+		SchemaVersion int    `json:"schema_version"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &status); err != nil {
+		t.Fatalf("status body: %v", err)
+	}
+	if status.Version != "r99.abc1234" || status.Notes != 2 || status.HeadSeq != 2 || status.SchemaVersion != 1 {
+		t.Errorf("status = %+v", status)
+	}
+
+	// Notes list and one note.
+	rec = request(t, h, http.MethodGet, "/api/notes?folder=Journal", "example.test", authed())
+	var list struct {
+		Notes []store.NoteSummary `json:"notes"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil || len(list.Notes) != 1 {
+		t.Fatalf("notes list = %s (%v)", rec.Body.String(), err)
+	}
+	if list.Notes[0].Path != "Journal/2026-12-21.md" || list.Notes[0].Title != "2026-12-21" {
+		t.Errorf("note summary = %+v", list.Notes[0])
+	}
+	rec = request(t, h, http.MethodGet, "/api/notes/ideas.md", "example.test", authed())
+	var note store.Note
+	if err := json.Unmarshal(rec.Body.Bytes(), &note); err != nil || note.Content != "An idea. #writing\n" {
+		t.Fatalf("note = %+v (%v)", note, err)
+	}
+
+	// Versions, contents, contents batch.
+	rec = request(t, h, http.MethodGet, "/api/versions/ideas.md", "example.test", authed())
+	var versions struct {
+		Versions []store.VersionRow `json:"versions"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &versions); err != nil || len(versions.Versions) != 1 {
+		t.Fatalf("versions = %s (%v)", rec.Body.String(), err)
+	}
+	rec = request(t, h, http.MethodGet, "/api/contents/"+res.HeadHash, "example.test", authed())
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "lamplit") {
+		t.Fatalf("content = %d %q", rec.Code, rec.Body.String())
+	}
+	if ct := rec.Header().Get("Content-Type"); !strings.HasPrefix(ct, "text/markdown") {
+		t.Errorf("content type = %q", ct)
+	}
+	batch, _ := json.Marshal(map[string]any{"hashes": []string{res.HeadHash, strings.Repeat("0", 64)}})
+	rec = requestBody(t, h, http.MethodPost, "/api/contents/batch", batch, writeHeaders(nil))
+	var batchResp struct {
+		Contents []struct {
+			Hash    string `json:"hash"`
+			Content string `json:"content"`
+		} `json:"contents"`
+		Missing []string `json:"missing"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &batchResp); err != nil {
+		t.Fatalf("batch = %s (%v)", rec.Body.String(), err)
+	}
+	if len(batchResp.Contents) != 1 || len(batchResp.Missing) != 1 {
+		t.Errorf("batch = %+v", batchResp)
+	}
+
+	// Search, tags, links, graph.
+	rec = request(t, h, http.MethodGet, "/api/search?q=lamplit", "example.test", authed())
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Journal/2026-12-21.md") {
+		t.Fatalf("search = %d %s", rec.Code, rec.Body.String())
+	}
+	rec = request(t, h, http.MethodGet, "/api/tags", "example.test", authed())
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "writing") {
+		t.Fatalf("tags = %d %s", rec.Code, rec.Body.String())
+	}
+	rec = request(t, h, http.MethodGet, "/api/links/Journal/2026-12-21.md", "example.test", authed())
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "ideas.md") {
+		t.Fatalf("links = %d %s", rec.Code, rec.Body.String())
+	}
+	rec = request(t, h, http.MethodGet, "/api/graph", "example.test", authed())
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"edges"`) {
+		t.Fatalf("graph = %d %s", rec.Code, rec.Body.String())
+	}
+
+	// Sync since and snapshot.
+	rec = request(t, h, http.MethodGet, "/api/sync/since?seq=0", "example.test", authed())
+	var since sync.SinceResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &since); err != nil || len(since.Ops) != 2 || since.Epoch != s.Epoch() {
+		t.Fatalf("since = %s (%v)", rec.Body.String(), err)
+	}
+	rec = request(t, h, http.MethodGet, "/api/sync/snapshot?device=dev1", "example.test", authed())
+	var snap sync.Snapshot
+	if err := json.Unmarshal(rec.Body.Bytes(), &snap); err != nil || len(snap.Files) != 2 {
+		t.Fatalf("snapshot = %s (%v)", rec.Body.String(), err)
+	}
+	if snap.NextMutationID != 3 {
+		t.Errorf("next_mutation_id = %d, want 3", snap.NextMutationID)
+	}
+
+	// Blobs: PUT then GET.
+	png := []byte("\x89PNG\r\n\x1a\nfake")
+	sum := sha256.Sum256(png)
+	hash := hex.EncodeToString(sum[:])
+	rec = requestBody(t, h, http.MethodPut, "/api/blobs/"+hash, png, writeHeaders(map[string]string{"Content-Type": "image/png"}))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PUT blob = %d %s", rec.Code, rec.Body.String())
+	}
+	rec = request(t, h, http.MethodGet, "/api/blobs/"+hash, "example.test", authed())
+	if rec.Code != http.StatusOK || !bytes.Equal(rec.Body.Bytes(), png) {
+		t.Fatalf("GET blob = %d %q", rec.Code, rec.Body.String())
+	}
+	if cc := rec.Header().Get("Cache-Control"); cc != "private, no-store" {
+		t.Errorf("blob Cache-Control = %q", cc)
+	}
+	_ = ctx
+}
+
+func TestAPIBadRequests(t *testing.T) {
+	h, _, _ := newDataServer(t)
+
+	// No identity header → 403 on every API route.
+	for _, target := range []string{"/api/status", "/api/notes", "/api/graph", "/api/sync/since"} {
+		rec := request(t, h, http.MethodGet, target, "example.test", nil)
+		if rec.Code != http.StatusForbidden {
+			t.Errorf("GET %s without identity = %d, want 403", target, rec.Code)
+		}
+	}
+	// A state-changing push without an Origin → 403.
+	rec := requestBody(t, h, http.MethodPost, "/api/sync/push", []byte(`{}`), map[string]string{"Tailscale-User-Login": testOwner})
+	if rec.Code != http.StatusForbidden {
+		t.Errorf("push without Origin = %d, want 403", rec.Code)
+	}
+	// A foreign Origin → 403.
+	rec = requestBody(t, h, http.MethodPost, "/api/sync/push", []byte(`{}`), map[string]string{
+		"Tailscale-User-Login": testOwner, "Origin": "https://evil.example",
+	})
+	if rec.Code != http.StatusForbidden {
+		t.Errorf("push with foreign Origin = %d, want 403", rec.Code)
+	}
+
+	// Malformed JSON → 400 invalid with the contract's error shape.
+	rec = requestBody(t, h, http.MethodPost, "/api/sync/push", []byte(`{"device":`), writeHeaders(nil))
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), `"code":"invalid"`) {
+		t.Errorf("malformed push = %d %s", rec.Code, rec.Body.String())
+	}
+
+	// A gap in mutation ids → 409 gap.
+	gap, _ := json.Marshal(sync.PushRequest{
+		Device: sync.Device{ID: "dev1", Name: "dev1"},
+		Ops:    []sync.Op{{MutationID: 5, Kind: sync.KindCreate, Path: "a.md", Content: "x"}},
+	})
+	rec = requestBody(t, h, http.MethodPost, "/api/sync/push", gap, writeHeaders(nil))
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), `"code":"gap"`) {
+		t.Errorf("gap push = %d %s", rec.Code, rec.Body.String())
+	}
+
+	// Bad paths and hashes.
+	rec = request(t, h, http.MethodGet, "/api/notes/not-a-note.txt", "example.test", authed())
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), `"code":"invalid"`) {
+		t.Errorf("bad note path = %d %s", rec.Code, rec.Body.String())
+	}
+	rec = request(t, h, http.MethodGet, "/api/notes/missing.md", "example.test", authed())
+	if rec.Code != http.StatusNotFound || !strings.Contains(rec.Body.String(), `"code":"not_found"`) {
+		t.Errorf("missing note = %d %s", rec.Code, rec.Body.String())
+	}
+	rec = request(t, h, http.MethodGet, "/api/contents/nothex", "example.test", authed())
+	if rec.Code != http.StatusBadRequest {
+		t.Errorf("bad hash = %d", rec.Code)
+	}
+	rec = request(t, h, http.MethodGet, "/api/search?limit=zero", "example.test", authed())
+	if rec.Code != http.StatusBadRequest {
+		t.Errorf("bad limit = %d", rec.Code)
+	}
+	rec = request(t, h, http.MethodGet, "/api/sync/since?seq=-1", "example.test", authed())
+	if rec.Code != http.StatusBadRequest {
+		t.Errorf("negative seq = %d", rec.Code)
+	}
+	// Blob uploads: wrong hash, wrong type, too large.
+	sum := sha256.Sum256([]byte("data"))
+	good := hex.EncodeToString(sum[:])
+	rec = requestBody(t, h, http.MethodPut, "/api/blobs/"+strings.Repeat("0", 64), []byte("data"), writeHeaders(map[string]string{"Content-Type": "image/png"}))
+	if rec.Code != http.StatusBadRequest {
+		t.Errorf("blob hash mismatch = %d", rec.Code)
+	}
+	rec = requestBody(t, h, http.MethodPut, "/api/blobs/"+good, []byte("data"), writeHeaders(map[string]string{"Content-Type": "application/pdf"}))
+	if rec.Code != http.StatusBadRequest {
+		t.Errorf("blob bad type = %d", rec.Code)
+	}
+	rec = requestBody(t, h, http.MethodPut, "/api/blobs/"+good, make([]byte, sync.MaxBlobBytes+2), writeHeaders(map[string]string{"Content-Type": "image/png"}))
+	if rec.Code != http.StatusRequestEntityTooLarge {
+		t.Errorf("blob too large = %d", rec.Code)
+	}
+	// A push body over the limit → 413.
+	huge := []byte(`{"device":{"id":"x","name":"` + strings.Repeat("a", maxPushBody) + `"},"ops":[]}`)
+	rec = requestBody(t, h, http.MethodPost, "/api/sync/push", huge, writeHeaders(nil))
+	if rec.Code != http.StatusRequestEntityTooLarge {
+		t.Errorf("huge push = %d", rec.Code)
+	}
+	// More than 100 hashes in one batch → 400.
+	many := make([]string, maxBatchHashes+1)
+	for i := range many {
+		many[i] = strings.Repeat("a", 64)
+	}
+	body, _ := json.Marshal(map[string]any{"hashes": many})
+	rec = requestBody(t, h, http.MethodPost, "/api/contents/batch", body, writeHeaders(nil))
+	if rec.Code != http.StatusBadRequest {
+		t.Errorf("too many hashes = %d", rec.Code)
+	}
+}
+
+func TestAPISadPathStoreClosed(t *testing.T) {
+	h, s, _ := newDataServer(t)
+	if err := s.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	rec := request(t, h, http.MethodGet, "/api/status", "example.test", authed())
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("status with closed store = %d, want 500", rec.Code)
+	}
+	if !strings.Contains(rec.Body.String(), `"code":"internal"`) {
+		t.Errorf("error body = %s", rec.Body.String())
+	}
+	// The internal message is generic: it never carries a path, a query or a file name.
+	if strings.Contains(rec.Body.String(), "ink.db") || strings.Contains(rec.Body.String(), "sql") {
+		t.Errorf("internal error leaked detail: %s", rec.Body.String())
+	}
+}
