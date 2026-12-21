@@ -239,6 +239,12 @@ func (t *memTx) CreateFile(_ context.Context, f File) (*File, error) {
 }
 
 func (t *memTx) SaveFile(_ context.Context, f File) error {
+	// A row renamed in place keeps its id and moves to the new path key (case-only rename, D70).
+	for p, existing := range t.data.files {
+		if existing.ID == f.ID && p != f.Path {
+			delete(t.data.files, p)
+		}
+	}
 	cp := f
 	t.data.files[f.Path] = &cp
 	return nil

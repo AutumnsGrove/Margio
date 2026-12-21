@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { Link, Notebook } from '@lucide/svelte';
+  import { Ellipsis, Link, Notebook, Pencil, Trash } from '@lucide/svelte';
+  import { tick } from 'svelte';
 
   import { folderOf, titleOf } from '../app/paths';
   import type { InkSession } from '../app/session.svelte';
@@ -12,12 +13,126 @@
   let { session }: { session: InkSession } = $props();
 
   let editor = $state<EditorPane | undefined>(undefined);
+  let menuOpen = $state(false);
+  let renaming = $state(false);
+  let draft = $state('');
+  let renameError = $state<string | null>(null);
+  let confirming = $state(false);
+
+  let titleInput = $state<HTMLInputElement | undefined>(undefined);
+  let titleButton = $state<HTMLButtonElement | undefined>(undefined);
+  let moreButton = $state<HTMLButtonElement | undefined>(undefined);
+  let firstMenuItem = $state<HTMLButtonElement | undefined>(undefined);
+  let cancelButton = $state<HTMLButtonElement | undefined>(undefined);
+  let deleteButton = $state<HTMLButtonElement | undefined>(undefined);
 
   const title = $derived(session.currentPath ? titleOf(session.currentPath) : 'No note open');
   const folder = $derived(session.currentPath ? folderOf(session.currentPath) : '');
   const backlinks = $derived(session.links?.backlinks ?? []);
   const chips = $derived(session.chipsVisible ? session.chips() : []);
+
+  // Opening another note closes whatever the previous note had open.
+  $effect(() => {
+    if (session.currentPath !== undefined) {
+      menuOpen = false;
+      renaming = false;
+      renameError = null;
+      confirming = false;
+    }
+  });
+
+  $effect(() => {
+    if (renaming && titleInput) {
+      titleInput.focus();
+      titleInput.select();
+    }
+  });
+
+  $effect(() => {
+    if (menuOpen && firstMenuItem) firstMenuItem.focus();
+  });
+
+  $effect(() => {
+    if (confirming && cancelButton) cancelButton.focus();
+  });
+
+  function startRename(): void {
+    if (!session.currentPath) return;
+    menuOpen = false;
+    draft = titleOf(session.currentPath);
+    renameError = null;
+    renaming = true;
+  }
+
+  async function submitRename(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    const error = await session.renameNote(draft);
+    if (error) {
+      renameError = error;
+      return;
+    }
+    renaming = false;
+    renameError = null;
+  }
+
+  function cancelRename(): void {
+    renaming = false;
+    renameError = null;
+    void tick().then(() => titleButton?.focus());
+  }
+
+  function closeMenu(returnFocus: boolean): void {
+    menuOpen = false;
+    if (returnFocus) void tick().then(() => moreButton?.focus());
+  }
+
+  function askDelete(): void {
+    menuOpen = false;
+    confirming = true;
+  }
+
+  function cancelDelete(): void {
+    confirming = false;
+    void tick().then(() => moreButton?.focus());
+  }
+
+  async function confirmDelete(): Promise<void> {
+    confirming = false;
+    await session.deleteNote();
+  }
+
+  function onKeydown(event: KeyboardEvent): void {
+    if (event.key !== 'Escape') return;
+    if (confirming) {
+      event.preventDefault();
+      cancelDelete();
+    } else if (menuOpen) {
+      event.preventDefault();
+      closeMenu(true);
+    } else if (renaming) {
+      event.preventDefault();
+      cancelRename();
+    }
+  }
+
+  /** Keep keyboard focus inside the delete dialog while it is open. */
+  function onDialogKeydown(event: KeyboardEvent): void {
+    if (event.key !== 'Tab') return;
+    const order = [cancelButton, deleteButton].filter(Boolean) as HTMLButtonElement[];
+    if (order.length === 0) return;
+    const first = order[0];
+    const last = order[order.length - 1];
+    if (event.shiftKey && document.activeElement === first) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault();
+      first.focus();
+    }
+  }
 </script>
+
+<svelte:window onkeydown={onKeydown} />
 
 <header class="top">
   <button
@@ -30,7 +145,35 @@
   </button>
   <div class="grow">
     {#if folder}<span class="crumb">{folder}</span>{/if}
-    <h1 class="title">{title}</h1>
+    {#if renaming}
+      <form class="title-form" onsubmit={(event) => void submitRename(event)}>
+        <input
+          class="title-input"
+          type="text"
+          aria-label="Note title"
+          bind:value={draft}
+          bind:this={titleInput}
+        />
+        <button class="btn sm accent" type="submit">Rename</button>
+        <button class="btn sm" type="button" onclick={cancelRename}>Cancel</button>
+      </form>
+      {#if renameError}<p class="title-error" role="alert">{renameError}</p>{/if}
+    {:else if session.currentPath}
+      <h1 class="title">
+        <button
+          class="title-btn"
+          type="button"
+          title="Rename note"
+          onclick={startRename}
+          bind:this={titleButton}
+        >
+          <span>{title}</span>
+          <Pencil size={13} aria-hidden="true" />
+        </button>
+      </h1>
+    {:else}
+      <h1 class="title">No note open</h1>
+    {/if}
   </div>
   {#if session.currentPath}
     <button
@@ -40,6 +183,17 @@
       onclick={() => (session.reading = !session.reading)}
     >
       {session.reading ? 'Live preview' : 'Reading'}
+    </button>
+    <button
+      class="btn sm icon"
+      type="button"
+      aria-label="Note actions"
+      aria-haspopup="menu"
+      aria-expanded={menuOpen}
+      bind:this={moreButton}
+      onclick={() => (menuOpen = !menuOpen)}
+    >
+      <Ellipsis size={18} aria-hidden="true" />
     </button>
   {/if}
 </header>
@@ -107,3 +261,53 @@
     </div>
   {/if}
 </footer>
+
+{#if menuOpen}
+  <div class="scrim menu-scrim" role="presentation" onclick={() => closeMenu(true)}></div>
+  <div class="note-menu" role="menu" aria-label="Note actions">
+    <button
+      class="mi"
+      type="button"
+      role="menuitem"
+      onclick={startRename}
+      bind:this={firstMenuItem}
+    >
+      <Pencil size={15} aria-hidden="true" />
+      <span>Rename</span>
+    </button>
+    <hr />
+    <button class="mi danger" type="button" role="menuitem" onclick={askDelete}>
+      <Trash size={15} aria-hidden="true" />
+      <span>Delete note</span>
+    </button>
+  </div>
+{/if}
+
+{#if confirming}
+  <div class="scrim dialog-scrim" role="presentation" onclick={cancelDelete}></div>
+  <div
+    class="dialog"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="delete-title"
+    aria-describedby="delete-body"
+    tabindex="-1"
+    onkeydown={onDialogKeydown}
+  >
+    <h2 id="delete-title">Delete {title}?</h2>
+    <p id="delete-body">It moves to the trash. You can undo right after.</p>
+    <div class="dialog-actions">
+      <button class="btn sm" type="button" onclick={cancelDelete} bind:this={cancelButton}>
+        Cancel
+      </button>
+      <button
+        class="btn sm danger"
+        type="button"
+        onclick={() => void confirmDelete()}
+        bind:this={deleteButton}
+      >
+        Delete
+      </button>
+    </div>
+  </div>
+{/if}

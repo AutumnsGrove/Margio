@@ -804,11 +804,11 @@ func TestMoveRules(t *testing.T) {
 	if v := f.versions("projects/ideas.md"); len(v) != 1 || v[0].Kind != LogMove || v[0].ParentHash != h1 {
 		t.Errorf("destination history = %+v", v)
 	}
-	// moving onto a tombstoned path is refused in the spike (the destination row still exists).
+	// moving onto a tombstoned path is allowed (D62: a tombstone does not collide).
 	gone := a.create("gone.md", "g\n")
 	a.del("gone.md", gone)
-	if res := a.push(a.op(Op{Kind: KindMove, Path: "taken.md", ToPath: "gone.md", BaseHash: Hash("taken\n")}))[0]; res.Result != ResultConflict {
-		t.Fatalf("move onto a tombstone = %+v, want conflict exists in the spike", res)
+	if res := a.push(a.op(Op{Kind: KindMove, Path: "taken.md", ToPath: "gone.md", BaseHash: Hash("taken\n")}))[0]; res.Result != ResultOK {
+		t.Fatalf("move onto a tombstone = %+v, want ok", res)
 	}
 }
 

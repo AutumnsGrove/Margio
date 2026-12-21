@@ -303,8 +303,10 @@ func (e *Engine) applyDelete(ctx context.Context, tx Tx, device string, ts int64
 	return Result{MutationID: op.MutationID, Result: ResultOK, Seq: seq, HeadHash: cur.HeadHash, Path: op.Path}, nil
 }
 
-// applyMove renames a live note: the destination gets a row with the same head, the source row becomes a
-// tombstone, and the log carries one "move" entry whose Path is the destination and FromPath the source.
+// applyMove renames a live note (D10, D70). A basename-changing move rewrites incoming basename-only
+// wikilinks in the other live notes, in the same transaction and the same log, one version per touched
+// note attributed to DeviceRename. A case-only rename updates the note's own row in place; a tombstoned
+// destination is revived on its existing row (D62: a tombstone does not collide).
 func (e *Engine) applyMove(ctx context.Context, tx Tx, device string, ts int64, op Op) (Result, error) {
 	if p := PathProblem(op.Path, true); p != "" {
 		return refuse(op, ResultInvalid, p), nil
@@ -320,10 +322,13 @@ func (e *Engine) applyMove(ctx context.Context, tx Tx, device string, ts int64, 
 	} else if hit {
 		return res, nil
 	}
-	if res, hit, err := foldConflict(ctx, tx, op, op.ToPath); err != nil {
-		return Result{}, err
-	} else if hit {
-		return res, nil
+	sameFold := vault.Fold(op.ToPath) == vault.Fold(op.Path)
+	if !sameFold {
+		if res, hit, err := foldConflict(ctx, tx, op, op.ToPath); err != nil {
+			return Result{}, err
+		} else if hit {
+			return res, nil
+		}
 	}
 	cur, err := tx.File(ctx, op.Path)
 	if err != nil {
@@ -339,22 +344,61 @@ func (e *Engine) applyMove(ctx context.Context, tx Tx, device string, ts int64, 
 	if err != nil {
 		return Result{}, err
 	}
-	if dest != nil {
+	if dest != nil && !dest.Deleted && !sameFold {
 		return conflict(op, dest, "exists"), nil
 	}
 
-	moved := File{
-		Path: op.ToPath, Kind: FileNote, HeadHash: cur.HeadHash, Size: cur.Size,
-		CreatedAt: cur.CreatedAt, UpdatedAt: ts,
-	}
-	movedRow, err := tx.CreateFile(ctx, moved)
+	// Plan the link rewrite before the move changes what links resolve to (incoming links resolved to
+	// the old path under the pre-move ranking).
+	plans, err := e.planLinkRewrites(ctx, tx, op.Path, op.ToPath)
 	if err != nil {
 		return Result{}, err
 	}
-	cur.Deleted = true
-	cur.UpdatedAt = ts
-	if err = tx.SaveFile(ctx, *cur); err != nil {
-		return Result{}, err
+
+	var movedRow File
+	switch {
+	case dest != nil && dest.Deleted:
+		// The destination row is a tombstone: tombstone the source first (a fold-equal destination
+		// may only become live once the source is not), then revive the destination row for the note.
+		cur.Deleted = true
+		cur.UpdatedAt = ts
+		if err = tx.SaveFile(ctx, *cur); err != nil {
+			return Result{}, err
+		}
+		dest.Kind = FileNote
+		dest.HeadHash = cur.HeadHash
+		dest.Size = cur.Size
+		dest.Deleted = false
+		dest.UpdatedAt = ts
+		if err = tx.SaveFile(ctx, *dest); err != nil {
+			return Result{}, err
+		}
+		movedRow = *dest
+	case sameFold:
+		// Case-only rename onto its own free path: the path_fold is unchanged, so the existing row is
+		// updated in place.
+		cur.Path = op.ToPath
+		cur.UpdatedAt = ts
+		if err = tx.SaveFile(ctx, *cur); err != nil {
+			return Result{}, err
+		}
+		movedRow = *cur
+	default:
+		moved := File{
+			Path: op.ToPath, Kind: FileNote, HeadHash: cur.HeadHash, Size: cur.Size,
+			CreatedAt: cur.CreatedAt, UpdatedAt: ts,
+		}
+		var row *File
+		row, err = tx.CreateFile(ctx, moved)
+		if err != nil {
+			return Result{}, err
+		}
+		movedRow = *row
+		cur.Deleted = true
+		cur.UpdatedAt = ts
+		if err = tx.SaveFile(ctx, *cur); err != nil {
+			return Result{}, err
+		}
 	}
 	if err = tx.AddVersion(ctx, Version{
 		FileID: movedRow.ID, Hash: cur.HeadHash, Size: cur.Size, TS: ts, Device: device,
@@ -367,10 +411,122 @@ func (e *Engine) applyMove(ctx context.Context, tx Tx, device string, ts int64, 
 	if err != nil {
 		return Result{}, err
 	}
+	for _, plan := range plans {
+		if err = applyLinkRewrite(ctx, tx, plan, ts); err != nil {
+			return Result{}, err
+		}
+	}
 	return Result{
 		MutationID: op.MutationID, Result: ResultOK, Seq: seq, HeadHash: cur.HeadHash,
 		Path: op.Path, ToPath: op.ToPath,
 	}, nil
+}
+
+// linkRewrite is one note whose incoming basename-only wikilink rewriting is planned for a move.
+type linkRewrite struct {
+	file    File
+	oldHash string
+	hash    string
+	content string
+}
+
+// planLinkRewrites finds the other live notes whose basename-only wikilink or embed resolved to oldPath,
+// and computes their rewritten content. A move that keeps the title (a folder move) changes nothing. The
+// scan is sorted by path so the versions and log rows a move writes are deterministic. A note whose
+// rewrite would exceed the size limit is left as written rather than refusing the move (D72).
+func (e *Engine) planLinkRewrites(ctx context.Context, tx Tx, oldPath, newPath string) ([]linkRewrite, error) {
+	oldTitle, newTitle := vault.Title(oldPath), vault.Title(newPath)
+	if oldTitle == newTitle {
+		return nil, nil
+	}
+	files, err := tx.LiveFiles(ctx)
+	if err != nil {
+		return nil, err
+	}
+	notes := make([]File, 0, len(files))
+	live := make([]string, 0, len(files))
+	for _, f := range files {
+		if f.Kind == FileNote {
+			notes = append(notes, f)
+			live = append(live, f.Path)
+		}
+	}
+	sort.Strings(live)
+	sort.Slice(notes, func(i, j int) bool { return notes[i].Path < notes[j].Path })
+	// What the live paths will be once the move lands, so a rewritten link can be checked to resolve to
+	// the moved note rather than to another note that already has the new basename (D72).
+	post := make([]string, 0, len(live))
+	for _, p := range live {
+		if p == oldPath {
+			post = append(post, newPath)
+		} else if p != newPath {
+			post = append(post, p)
+		}
+	}
+	var plans []linkRewrite
+	for _, f := range notes {
+		if f.Path == oldPath || f.Path == newPath {
+			continue
+		}
+		content, err := tx.NoteContent(ctx, f.HeadHash)
+		if err != nil {
+			return nil, err
+		}
+		if !linksTo(content, f.Path, oldPath, live) {
+			continue
+		}
+		if vault.ResolveBasename(f.Path, newTitle, post) != newPath {
+			// Rewriting would retarget the link to a different note (same-folder ranking); leave the
+			// old link as written rather than silently pointing it somewhere else.
+			continue
+		}
+		next := vault.RewriteWikilinks(content, oldTitle, newTitle)
+		if next == content || len(next) > MaxNoteBytes {
+			continue
+		}
+		plans = append(plans, linkRewrite{
+			file: f, oldHash: f.HeadHash, hash: Hash(next), content: next,
+		})
+	}
+	return plans, nil
+}
+
+// linksTo reports whether content has a basename-only wikilink or embed that resolves to target (D10).
+func linksTo(content, srcPath, target string, live []string) bool {
+	for _, l := range vault.Parse(content).Links {
+		if l.Kind != vault.KindWikilink && l.Kind != vault.KindEmbed {
+			continue
+		}
+		if vault.ResolveBasename(srcPath, l.DstRaw, live) == target {
+			return true
+		}
+	}
+	return false
+}
+
+// applyLinkRewrite writes one planned rewrite as a new version of the note, attributed to DeviceRename
+// (G20's mechanical marker) so a later merge can accept it without asking.
+func applyLinkRewrite(ctx context.Context, tx Tx, plan linkRewrite, ts int64) error {
+	if err := tx.PutNoteContent(ctx, plan.hash, plan.content); err != nil {
+		return err
+	}
+	updated := plan.file
+	updated.HeadHash = plan.hash
+	updated.Size = int64(len(plan.content))
+	updated.UpdatedAt = ts
+	if err := tx.SaveFile(ctx, updated); err != nil {
+		return err
+	}
+	if err := tx.AddVersion(ctx, Version{
+		FileID: updated.ID, Hash: plan.hash, Size: updated.Size, TS: ts, Device: DeviceRename,
+		ParentHash: plan.oldHash, Kind: LogUpdate,
+	}); err != nil {
+		return err
+	}
+	_, err := tx.AppendLog(ctx, LogEntry{
+		TS: ts, Device: DeviceRename, Path: updated.Path, Kind: LogUpdate, HeadHash: plan.hash,
+	})
+	return err
 }
 
 // applyBlobPut registers an attachment whose bytes were uploaded beforehand: the blob must exist with the
