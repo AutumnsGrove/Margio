@@ -1,0 +1,252 @@
+package sync
+
+import (
+	"context"
+	"strings"
+	"testing"
+)
+
+// liveContent returns the head content of one live note in the fixture store.
+func (f *fixture) liveContent(path string) string {
+	f.t.Helper()
+	var out string
+	err := f.store.View(context.Background(), func(tx Tx) error {
+		file, err := tx.File(context.Background(), path)
+		if err != nil {
+			return err
+		}
+		if file == nil || file.Deleted {
+			return nil
+		}
+		out, err = tx.NoteContent(context.Background(), file.HeadHash)
+		return err
+	})
+	if err != nil {
+		f.t.Fatalf("liveContent %s: %v", path, err)
+	}
+	return out
+}
+
+func (f *fixture) fileID(path string) int64 {
+	f.t.Helper()
+	var id int64
+	err := f.store.View(context.Background(), func(tx Tx) error {
+		file, err := tx.File(context.Background(), path)
+		if err != nil || file == nil {
+			return err
+		}
+		id = file.ID
+		return nil
+	})
+	if err != nil {
+		f.t.Fatalf("fileID %s: %v", path, err)
+	}
+	return id
+}
+
+func TestMoveRewritesIncomingBasenameLinks(t *testing.T) {
+	f := newFixture(t, "epoch-1")
+	a := f.device("dev-a", "Mac")
+	h := a.create("Ideas.md", "The note itself links [[Ideas]] and stays as written.\n")
+	a.create("notes/Index.md", "Links: [[Ideas]], [[ideas|alias]], [[Ideas#H|shown]], ![[Ideas]].\n")
+	indexHash := Hash("Links: [[Ideas]], [[ideas|alias]], [[Ideas#H|shown]], ![[Ideas]].\n")
+	a.create("notes/Path.md", "A path link [[notes/Ideas|path]] is not a basename link.\n")
+	a.create("notes/Code.md", "Inline `[[Ideas]]` and\n```\n[[Ideas]]\n```\nstay.\n")
+	headBefore := f.headSeq()
+
+	res := a.push(a.op(Op{Kind: KindMove, Path: "Ideas.md", ToPath: "Projects/New ideas.md", BaseHash: h}))[0]
+	if res.Result != ResultOK || res.ToPath != "Projects/New ideas.md" {
+		t.Fatalf("move = %+v", res)
+	}
+
+	// The moved note's own head and body are untouched, and the source is a tombstone.
+	if got := f.liveContent("Projects/New ideas.md"); got != "The note itself links [[Ideas]] and stays as written.\n" {
+		t.Errorf("moved note body changed: %q", got)
+	}
+	if got := f.liveContent("Ideas.md"); got != "" {
+		t.Errorf("source still live: %q", got)
+	}
+	// The linking note is rewritten, one version, one log row, attributed to the mechanical rename device.
+	if got := f.liveContent("notes/Index.md"); got != "Links: [[New ideas]], [[New ideas|alias]], [[New ideas#H|shown]], ![[New ideas]].\n" {
+		t.Errorf("rewritten link note = %q", got)
+	}
+	// Path-qualified links and links in code are left alone.
+	if got := f.liveContent("notes/Path.md"); got != "A path link [[notes/Ideas|path]] is not a basename link.\n" {
+		t.Errorf("path link changed: %q", got)
+	}
+	if got := f.liveContent("notes/Code.md"); got != "Inline `[[Ideas]]` and\n```\n[[Ideas]]\n```\nstay.\n" {
+		t.Errorf("code changed: %q", got)
+	}
+
+	versions := f.versions("notes/Index.md")
+	if len(versions) != 2 {
+		t.Fatalf("versions of rewritten note = %+v, want create + one rewrite", versions)
+	}
+	rewrite := versions[len(versions)-1]
+	wantHash := Hash("Links: [[New ideas]], [[New ideas|alias]], [[New ideas#H|shown]], ![[New ideas]].\n")
+	if rewrite.Hash != wantHash || rewrite.ParentHash != indexHash || rewrite.Kind != LogUpdate ||
+		rewrite.Device != DeviceRename || rewrite.Coalesce {
+		t.Errorf("rewrite version = %+v", rewrite)
+	}
+	if got := f.versions("notes/Path.md"); len(got) != 1 {
+		t.Errorf("untouched note gained versions: %+v", got)
+	}
+
+	// Log: the move row, then exactly one rewrite row attributed to DeviceRename.
+	log := f.sinceAll()[headBefore:]
+	if len(log) != 2 {
+		t.Fatalf("log entries after move = %+v, want move + one rewrite", log)
+	}
+	if log[0].Kind != LogMove || log[0].Path != "Projects/New ideas.md" || log[0].FromPath != "Ideas.md" {
+		t.Errorf("move log row = %+v", log[0])
+	}
+	if log[1].Kind != LogUpdate || log[1].Path != "notes/Index.md" || log[1].Device != DeviceRename || log[1].HeadHash != wantHash {
+		t.Errorf("rewrite log row = %+v", log[1])
+	}
+}
+
+func TestMoveFolderOnlyDoesNotRewrite(t *testing.T) {
+	f := newFixture(t, "epoch-1")
+	a := f.device("dev-a", "Mac")
+	h := a.create("Ideas.md", "body\n")
+	a.create("A.md", "See [[Ideas]].\n")
+	headBefore := f.headSeq()
+
+	res := a.push(a.op(Op{Kind: KindMove, Path: "Ideas.md", ToPath: "Projects/Ideas.md", BaseHash: h}))[0]
+	if res.Result != ResultOK {
+		t.Fatalf("move = %+v", res)
+	}
+	if got := f.liveContent("A.md"); got != "See [[Ideas]].\n" {
+		t.Errorf("folder move rewrote a link: %q", got)
+	}
+	if got := len(f.sinceAll()[headBefore:]); got != 1 {
+		t.Errorf("log rows after folder-only move = %d, want 1", got)
+	}
+	if got := f.versions("A.md"); len(got) != 1 {
+		t.Errorf("A.md gained versions: %+v", got)
+	}
+}
+
+func TestMoveRewritesOnlyLinksThatResolvedToTheMovedNote(t *testing.T) {
+	f := newFixture(t, "epoch-1")
+	a := f.device("dev-a", "Mac")
+	h1 := a.create("a/Ideas.md", "one\n")
+	h2 := a.create("b/Ideas.md", "two\n")
+	a.create("b/Note.md", "Same folder link [[Ideas]].\n")
+
+	// A basename link from b/ resolves to b/Ideas.md (same folder), so renaming a/Ideas.md leaves it alone.
+	if res := a.push(a.op(Op{Kind: KindMove, Path: "a/Ideas.md", ToPath: "a/Other.md", BaseHash: h1}))[0]; res.Result != ResultOK {
+		t.Fatalf("first move = %+v", res)
+	}
+	if got := f.liveContent("b/Note.md"); got != "Same folder link [[Ideas]].\n" {
+		t.Errorf("unrelated note rewritten: %q", got)
+	}
+
+	// Renaming b/Ideas.md touches the note whose link resolved to it.
+	if res := a.push(a.op(Op{Kind: KindMove, Path: "b/Ideas.md", ToPath: "b/Same ideas.md", BaseHash: h2}))[0]; res.Result != ResultOK {
+		t.Fatalf("second move = %+v", res)
+	}
+	if got := f.liveContent("b/Note.md"); got != "Same folder link [[Same ideas]].\n" {
+		t.Errorf("incoming link not rewritten: %q", got)
+	}
+}
+
+func TestMoveCaseOnlyRenamesInPlaceAndRewrites(t *testing.T) {
+	f := newFixture(t, "epoch-1")
+	a := f.device("dev-a", "Mac")
+	h := a.create("ideas.md", "body\n")
+	a.create("A.md", "See [[ideas]].\n")
+	idBefore := f.fileID("ideas.md")
+	headBefore := f.headSeq()
+
+	res := a.push(a.op(Op{Kind: KindMove, Path: "ideas.md", ToPath: "Ideas.md", BaseHash: h}))[0]
+	if res.Result != ResultOK || res.ToPath != "Ideas.md" {
+		t.Fatalf("case-only move = %+v", res)
+	}
+	if got := f.fileID("Ideas.md"); got != idBefore {
+		t.Errorf("case-only rename changed the file row: %d -> %d", idBefore, got)
+	}
+	if got := f.liveContent("Ideas.md"); got != "body\n" {
+		t.Errorf("moved content = %q", got)
+	}
+	for _, file := range f.snapshot().Files {
+		if file.Path == "ideas.md" {
+			t.Errorf("old spelling is still live: %+v", file)
+		}
+	}
+	versions := f.versions("Ideas.md")
+	if len(versions) != 2 || versions[1].Kind != LogMove || versions[1].ParentHash != h {
+		t.Errorf("case-only rename versions = %+v", versions)
+	}
+	log := f.sinceAll()[headBefore:]
+	if len(log) != 2 || log[0].Kind != LogMove || log[0].Path != "Ideas.md" || log[0].FromPath != "ideas.md" {
+		t.Fatalf("case-only log = %+v", log)
+	}
+	if got := f.liveContent("A.md"); got != "See [[Ideas]].\n" {
+		t.Errorf("incoming link spelling not rewritten: %q", got)
+	}
+}
+
+func TestMoveOntoTombstonedPathRevivesIt(t *testing.T) {
+	f := newFixture(t, "epoch-1")
+	a := f.device("dev-a", "Mac")
+	gone := a.create("gone.md", "old words\n")
+	if res := a.del("gone.md", gone); res.Result != ResultOK {
+		t.Fatalf("delete = %+v", res)
+	}
+	taken := a.create("taken.md", "new words\n")
+	headBefore := f.headSeq()
+
+	res := a.push(a.op(Op{Kind: KindMove, Path: "taken.md", ToPath: "gone.md", BaseHash: taken}))[0]
+	if res.Result != ResultOK {
+		t.Fatalf("move onto tombstone = %+v", res)
+	}
+	if got := f.liveContent("gone.md"); got != "new words\n" {
+		t.Errorf("revived destination content = %q", got)
+	}
+	if got := f.liveContent("taken.md"); got != "" {
+		t.Errorf("source still live: %q", got)
+	}
+	versions := f.versions("gone.md")
+	last := versions[len(versions)-1]
+	if last.Kind != LogMove || last.Hash != Hash("new words\n") {
+		t.Errorf("destination history = %+v", versions)
+	}
+	log := f.sinceAll()[headBefore:]
+	if len(log) != 1 || log[0].Kind != LogMove || log[0].Path != "gone.md" || log[0].FromPath != "taken.md" {
+		t.Errorf("move onto tombstone log = %+v", log)
+	}
+}
+
+func TestMoveRefusesLiveCaseFoldCollision(t *testing.T) {
+	f := newFixture(t, "epoch-1")
+	a := f.device("dev-a", "Mac")
+	h := a.create("ideas.md", "one\n")
+	a.create("Taken.md", "two\n")
+	res := a.push(a.op(Op{Kind: KindMove, Path: "ideas.md", ToPath: "TAKEN.md", BaseHash: h}))[0]
+	if res.Result != ResultConflict || res.Reason != "exists" {
+		t.Fatalf("fold collision move = %+v", res)
+	}
+}
+
+func TestMoveSkipsRewriteThatWouldExceedTheSizeLimit(t *testing.T) {
+	f := newFixture(t, "epoch-1")
+	a := f.device("dev-a", "Mac")
+	h := a.create("Ideas.md", "body\n")
+	big := strings.Repeat("a", MaxNoteBytes-10) + "[[Ideas]]"
+	if len(big) > MaxNoteBytes {
+		t.Fatalf("fixture note too large: %d", len(big))
+	}
+	a.create("Big.md", big)
+
+	res := a.push(a.op(Op{Kind: KindMove, Path: "Ideas.md", ToPath: "A much longer title for ideas.md", BaseHash: h}))[0]
+	if res.Result != ResultOK {
+		t.Fatalf("move = %+v", res)
+	}
+	if got := f.liveContent("Big.md"); got != big {
+		t.Errorf("oversized rewrite changed the note (len %d, want %d)", len(got), len(big))
+	}
+	if got := f.versions("Big.md"); len(got) != 1 {
+		t.Errorf("skipped rewrite minted a version: %+v", got)
+	}
+}

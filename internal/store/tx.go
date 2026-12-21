@@ -230,9 +230,28 @@ func (t *txn) CreateFile(ctx context.Context, f sync.File) (*sync.File, error) {
 }
 
 func (t *txn) SaveFile(ctx context.Context, f sync.File) error {
-	wasDeleted, err := t.oldDeleted(ctx, f.ID)
-	if err != nil {
-		return err
+	var (
+		oldPath string
+		oldDel  int
+	)
+	if err := t.tx.QueryRowContext(ctx, `SELECT path, deleted FROM files WHERE id = ?`, f.ID).
+		Scan(&oldPath, &oldDel); err != nil {
+		return fmt.Errorf("store: save file: %w", err)
+	}
+	wasDeleted := oldDel != 0
+	pathChanged := oldPath != f.Path
+	if pathChanged {
+		// A row renamed in place (case-only rename, D70): the old vault file and its index rows go,
+		// and the new path's file and rows are written by afterFileWrite below.
+		if err := t.rememberFile(oldPath); err != nil {
+			return err
+		}
+		if err := vault.Remove(t.s.vaultDir, oldPath); err != nil {
+			return err
+		}
+		if err := t.clearIndex(ctx, f.ID, oldPath); err != nil {
+			return err
+		}
 	}
 	fold := vault.Fold(vault.Normalize(f.Path))
 	deleted := 0
@@ -240,9 +259,9 @@ func (t *txn) SaveFile(ctx context.Context, f sync.File) error {
 		deleted = 1
 	}
 	if _, err := t.tx.ExecContext(ctx, `
-		UPDATE files SET path_fold = ?, kind = ?, head_hash = ?, size = ?, updated_at = ?, deleted = ?
+		UPDATE files SET path = ?, path_fold = ?, kind = ?, head_hash = ?, size = ?, updated_at = ?, deleted = ?
 		WHERE id = ?`,
-		fold, f.Kind, f.HeadHash, f.Size, f.UpdatedAt, deleted, f.ID); err != nil {
+		f.Path, fold, f.Kind, f.HeadHash, f.Size, f.UpdatedAt, deleted, f.ID); err != nil {
 		return fmt.Errorf("store: save file: %w", err)
 	}
 	if err := t.afterFileWrite(ctx, f); err != nil {

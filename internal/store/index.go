@@ -2,7 +2,6 @@ package store
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"strings"
 
@@ -190,18 +189,4 @@ func nullablePtr(s *string) any {
 func likeEscape(s string) string {
 	r := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
 	return r.Replace(s)
-}
-
-// oldDeleted reports whether a file row is currently a tombstone, for callers that need to know whether a
-// write is a create, a delete or an update.
-func (t *txn) oldDeleted(ctx context.Context, fileID int64) (bool, error) {
-	var deleted int
-	err := t.tx.QueryRowContext(ctx, `SELECT deleted FROM files WHERE id = ?`, fileID).Scan(&deleted)
-	if err == sql.ErrNoRows {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	return deleted != 0, nil
 }

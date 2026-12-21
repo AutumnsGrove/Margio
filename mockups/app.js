@@ -56,6 +56,7 @@ const S = {
   capLog: false,
   folderMenu: false,
   menu: false,
+  delDialog: false,
   extra: [],
   bookmarks: BOOKMARKS0.slice(),
   smartGone: {},
@@ -465,8 +466,8 @@ function docView(p, dev) {
     <button data-act="go" data-arg="reading" aria-pressed="${reading}" aria-label="Viewing mode" title="Viewing">${ic('book', 'sm')}</button></div>`;
   const cluster = `${chip(p)}${abtn('copylink', '', ic('link'), 'ibtn', 'Copy link to this note', 'title="Copy link"')}${modes}${abtn('menu', '', ic('dots'), 'ibtn', 'More', `aria-expanded="${S.menu}" aria-haspopup="menu"`)}`;
   const top = p
-    ? `${abtn('go', 'notes', ic('chevL'), 'ibtn', 'Notes')}<div class="ttlbox"><span class="pth">Projects /</span><span class="ttl3">${esc(DOC_TITLE)}</span></div><div class="cluster">${cluster}</div>`
-    : `<div class="ttlbox"><span class="pth">Projects /</span><span class="ttl3">${esc(DOC_TITLE)}</span></div><div class="cluster">${cluster}</div>`;
+    ? `${abtn('go', 'notes', ic('chevL'), 'ibtn', 'Notes')}<div class="ttlbox"><span class="pth">Projects /</span><span class="ttl3">${esc(DOC_TITLE)}${abtn('toast', 'Rename edits the title in place (mockup)', ic('pen', 'sm'), 'ibtn sm ttlpen', 'Rename note')}</span></div><div class="cluster">${cluster}</div>`
+    : `<div class="ttlbox"><span class="pth">Projects /</span><span class="ttl3">${esc(DOC_TITLE)}${abtn('toast', 'Rename edits the title in place (mockup)', ic('pen', 'sm'), 'ibtn sm ttlpen', 'Rename note')}</span></div><div class="cluster">${cluster}</div>`;
   const bar = S.opt.editorBar && !p && !reading ? fmtbar() : '';
   const notice = S.sync === 'stuck'
     ? `<div class="notice">${ic('alert', 'sm')}<span>1 change has waited 2 days to reach your server.</span>${abtn('goset', 'sync', 'Details', 'btn sm')}</div>`
@@ -478,10 +479,16 @@ function menuHTML(p) {
   const bm = S.bookmarks.some((b) => b.title === CUR && b.kind === 'note');
   const it = (act, arg, icon, label, extra = '') => `<button role="menuitem" class="mi${extra}" data-act="${act}" data-arg="${esc(arg)}">${ic(icon, 'sm')}<span>${label}</span></button>`;
   return `<div class="scrim clear" data-act="menu"></div><div class="menu" role="menu" aria-label="More">
-    ${it('go', 'history', 'history', 'History')}${it('go', 'links', 'link', 'Links and outline')}
+    ${it('toast', 'Rename edits the title in place (mockup)', 'pen', 'Rename')}${it('go', 'history', 'history', 'History')}${it('go', 'links', 'link', 'Links and outline')}
     ${it('fmt', 'bookmark', 'bookmark', bm ? 'Remove bookmark' : 'Bookmark this note')}${it('toast', 'Move to folder (mockup)', 'folder', 'Move to folder')}
     <hr>${it('optm', 'vines', 'sup', 'Margin notes: ' + (S.opt.vines ? 'on' : 'off'))}${it('optm', 'props', 'doc', 'Properties: ' + (S.opt.props ? 'shown' : 'hidden'))}
-    ${it('toast', 'Moved back to the slip box (mockup)', 'inbox', 'Send to slip box')}${it('listen', '', 'play', S.listen ? 'Stop listening' : 'Listen to this note')}${it('toast', 'Markdown file exported (mockup)', 'download', 'Export this note')}<hr>${it('toast', 'Moved to Trash, undo in Trash (mockup)', 'trash', 'Delete note', ' danger')}</div>`;
+    ${it('toast', 'Moved back to the slip box (mockup)', 'inbox', 'Send to slip box')}${it('listen', '', 'play', S.listen ? 'Stop listening' : 'Listen to this note')}${it('toast', 'Markdown file exported (mockup)', 'download', 'Export this note')}<hr>${it('deldlg', '', 'trash', 'Delete note', ' danger')}</div>`;
+}
+
+function ovDelete() {
+  return `<div class="scrim" data-act="delcancel"></div><section class="modal dlg" role="dialog" aria-label="Delete note">
+    <h3>Delete ${esc(DOC_TITLE)}?</h3><p>It moves to the trash. You can undo right after.</p>
+    <div class="dlg-actions">${abtn('delcancel', '', 'Cancel', 'btn sm')}${abtn('delconfirm', '', 'Delete', 'btn sm danger')}</div></section>`;
 }
 
 /* ------------------------------------------------------------ overlays */
@@ -1113,6 +1120,7 @@ function overlayFor(p) {
   if (S.sheet === 'switcher') return ovSwitcher(p);
   if (S.screen === 'notes') return ovNotes(p);
   if (S.screen === 'links' || S.screen === 'history') return ovPanel(p);
+  if (S.delDialog) return ovDelete();
   return '';
 }
 
@@ -1329,7 +1337,10 @@ const ACT = {
     render(); const t = $('[data-in="cap"]'); if (t) t.focus();
   },
   fmt: (a) => applyFmt(a),
-  menu: () => { S.menu = !S.menu; render(); },
+  menu: () => { S.menu = !S.menu; S.delDialog = false; render(); },
+  deldlg: () => { S.menu = false; S.delDialog = true; S.delTitle = DOC_TITLE; render(); },
+  delcancel: () => { S.delDialog = false; render(); },
+  delconfirm: () => { S.delDialog = false; render(); toast('Deleted ' + (S.delTitle || DOC_TITLE) + ', Undo in the toast (mockup)'); },
   copylink: () => toast('Link copied. Opens this note over Tailscale.'),
   smart: (a) => { const [id, how] = a.split(':'); applySmart(id, how); },
   sugglink: (a) => { linkSuggested(a); render(); },

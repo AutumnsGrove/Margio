@@ -32,6 +32,20 @@ test('axe: the editor, reading mode, the note list, settings and updates are cle
   await axe(page);
   await page.getByRole('button', { name: 'Close' }).click();
 
+  // The note menu, the rename field and the delete confirmation dialog are all axe-clean.
+  await page.getByRole('button', { name: 'Note actions' }).click();
+  await expect(page.getByRole('menu', { name: 'Note actions' })).toBeVisible();
+  await axe(page);
+  await page.getByRole('menuitem', { name: 'Rename' }).click();
+  await expect(page.getByRole('textbox', { name: 'Note title' })).toBeVisible();
+  await axe(page);
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  await page.getByRole('button', { name: 'Note actions' }).click();
+  await page.getByRole('menuitem', { name: 'Delete note' }).click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await axe(page);
+  await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
+
   if (await page.locator('nav.rail').isVisible()) {
     await page.locator('nav.rail button[aria-label="Settings"]').click();
     await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible();

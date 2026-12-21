@@ -13,7 +13,7 @@ import {
 } from '../api/client';
 import { parseFrontmatter, removeProperty, setProperty, tidyFrontmatter } from '../frontmatter';
 import { deleteFootnote } from '../markdown/footnotes';
-import { todayISO } from './paths';
+import { foldPath, renameTarget, todayISO } from './paths';
 import { hashContent } from '../store/hash';
 import { IdbReplica, newDeviceId } from '../store/replica';
 import { SyncClient } from '../sync/client';
@@ -295,6 +295,88 @@ export class InkSession {
     } catch {
       this.toast = { message: 'Could not make a new note' };
     }
+  }
+
+  // --- rename and delete (G22, D70) ---------------------------------------------------------------------
+
+  /**
+   * Renames the open note: the title is the filename (G22), so this queues a path move through the sync
+   * client. Returns an error for the field to show, or null when the rename was queued.
+   */
+  async renameNote(rawTitle: string): Promise<string | null> {
+    const from = this.currentPath;
+    if (!from || !this.client) return 'No note is open.';
+    const target = renameTarget(from, rawTitle);
+    if (!target.ok) return target.error;
+    if (target.path === from) return null;
+    const taken = this.notes.some(
+      (n) => n.path !== from && foldPath(n.path) === foldPath(target.path),
+    );
+    if (taken) return `A note called ${target.title} already exists in this folder.`;
+    await this.flushSave();
+    try {
+      await this.client.move(from, target.path);
+    } catch {
+      return 'That note could not be renamed.';
+    }
+    const now = Date.now();
+    this.currentPath = target.path;
+    this.notes = this.notes
+      .map((n) =>
+        n.path === from ? { ...n, path: target.path, title: target.title, updated_at: now } : n,
+      )
+      .sort((a, b) => b.updated_at - a.updated_at);
+    this.toast = { message: `Renamed to ${target.title}` };
+    void this.pushSoon();
+    void this.loadLinks(target.path);
+    return null;
+  }
+
+  /**
+   * Deletes the open note as a tombstone (D70): nothing is lost, and the toast's Undo re-creates the note
+   * at the same path with the same words.
+   */
+  async deleteNote(): Promise<void> {
+    const path = this.currentPath;
+    if (!path || !this.client) return;
+    await this.flushSave();
+    const title = titleOf(path);
+    const content = this.content;
+    try {
+      await this.client.remove(path);
+    } catch {
+      this.toast = { message: 'That note could not be deleted' };
+      return;
+    }
+    this.currentPath = null;
+    this.content = '';
+    this.savedContent = '';
+    this.links = null;
+    this.notes = this.notes.filter((n) => n.path !== path);
+    this.toast = {
+      message: `Deleted ${title}`,
+      undo: () => {
+        void this.restoreDeleted(path, content, title);
+      },
+    };
+    void this.pushSoon();
+  }
+
+  private async restoreDeleted(path: string, content: string, title: string): Promise<void> {
+    if (!this.client) return;
+    if (this.notes.some((n) => foldPath(n.path) === foldPath(path))) {
+      this.toast = { message: `${title} could not be restored: that name is taken now.` };
+      return;
+    }
+    try {
+      await this.client.create(path, content);
+    } catch {
+      this.toast = { message: `${title} could not be restored.` };
+      return;
+    }
+    this.toast = null;
+    await this.openNote(path);
+    void this.pushSoon();
   }
 
   /** The suggestion chips: contacts, bookmarks and related notes this note could mention. */

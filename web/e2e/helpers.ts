@@ -42,12 +42,17 @@ export async function afterPush(page: Page, action: () => Promise<void>): Promis
 
 /** Reaches a main-nav destination from either layout: the rail on desktop, the tab bar or More on phone. */
 export async function goTo(page: Page, label: string): Promise<void> {
-  const railBtn = page.locator(`nav.rail button[aria-label="${label}"]:visible`);
+  // A rail button may carry a count after its name ("Slip box, 5 waiting"), so match the prefix too.
+  const railBtn = page.locator(
+    `nav.rail button[aria-label="${label}"]:visible, nav.rail button[aria-label^="${label},"]:visible`,
+  );
   if ((await railBtn.count()) > 0) {
     await railBtn.first().click();
     return;
   }
-  const tab = page.locator(`nav.tabbar button[aria-label="${label}"]:visible`);
+  const tab = page.locator(
+    `nav.tabbar button[aria-label="${label}"]:visible, nav.tabbar button[aria-label^="${label},"]:visible`,
+  );
   if ((await tab.count()) > 0) {
     await tab.first().click();
     return;

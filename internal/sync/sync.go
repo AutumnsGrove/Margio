@@ -64,6 +64,9 @@ const (
 	DeviceFS      = "fs"
 	DeviceImport  = "import"
 	DeviceReindex = "reindex"
+	// DeviceRename is the reserved attribution for the mechanical wikilink rewrite a basename-changing
+	// move writes into other notes (D70, G20); S8a's merge accepts these updates without asking.
+	DeviceRename  = "rename"
 	epochHexBytes = 16
 )
 

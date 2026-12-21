@@ -121,7 +121,7 @@ CREATE TABLE versions (
   hash        TEXT NOT NULL,
   size        INTEGER NOT NULL,
   ts          INTEGER NOT NULL,
-  device      TEXT NOT NULL,                 -- device id, 'fs', 'import', 'reindex', 'ingest:<service>'
+  device      TEXT NOT NULL,                 -- device id, 'fs', 'import', 'reindex', 'rename', 'ingest:<service>'
   parent_hash TEXT,                          -- base_hash the mutation declared; NULL for creation; the head an append was applied to (D56)
   kind        TEXT NOT NULL CHECK (kind IN ('create','update','delete','move','restore')),
   coalesce    INTEGER NOT NULL DEFAULT 0 CHECK (coalesce IN (0,1)) -- 1: a plain update a later one may replace (D61)
@@ -219,6 +219,8 @@ Rules that ride with the schema:
 - **Daily notes**: `Journal/YYYY/YYYY-MM-DD.md`; created on first write through a normal outbox mutation.
 - **Delete then re-create**: a tombstoned path may be re-created with `note.create` (`base_hash` absent).
   `update`/`move` against a tombstoned file is refused with a deleted conflict — never a silent resurrection.
+  A `note.move` whose *destination* is a tombstone revives that path; a case-only move updates the note's
+  own row in place so the live fold key never collides (D72).
 - **History retention**: consecutive `note.update` ops by one device on one path inside 5 minutes coalesce
   into one `versions` row — the window's first version stays and its last row (a `coalesce = 1` row) is
   replaced in place; an append, a create, a delete or a move closes the window (D61, D64, G14). `sync_log` still keeps one row per accepted op and `note_contents` every content its log row needs,
@@ -534,6 +536,19 @@ land in. "Done when" is the gate — a slice is not done because the code exists
 - **Gates**: mockups approved by her before UI code; her input on the rail icon set; the G6 vault link audit,
   G13 remote-image/log rules and the D35 frontmatter rule settled before renderers finalise.
 
+### S4b — Note menu: rename and delete (D70)
+
+- **Lands**: the header title edits in place (title is the filename, G22) and the ⋯ menu carries Rename and
+  Delete; Rename queues `note.move` (same folder, NFC title) and the server rewrites incoming basename-only
+  wikilinks in other live notes in the same transaction and log, one version per touched note attributed to
+  the reserved device `rename` (G20, D72); case-only renames and tombstoned destinations work; Delete confirms
+  once in a dialog, tombstones via `note.delete`, and the toast's Undo re-creates the note at the same path.
+- **Done when**: rename moves the note and its title in the list, rewrites incoming basename links and
+  leaves code/path links/self-links alone; case-only rename succeeds; empty, path-like and taken titles are
+  refused inline; delete confirms once, the note is gone on the server after push, and Undo restores its
+  words; axe, walker and responsive checks stay green on desktop and phone; `make check` green.
+- **Gates**: none; D70 settled the calls and the title-tap/menu + small-dialog taste was chosen 2026-12-21.
+
 ### S6a — Daily notes, capture and the slip box
 
 - **Lands**: daily notes at `Journal/YYYY/YYYY-MM-DD.md` (D42: midnight default, 3 am and 4 am options, one
@@ -632,8 +647,8 @@ land in. "Done when" is the gate — a slice is not done because the code exists
   already uses (G6: `[[Note#Heading]]`, `[[Note^block]]`, `![[img.png|300]]`, frontmatter `aliases:` as link
   targets, frontmatter `tags:` counted as tags); backlinks panel + tag list and tag filter UI; `[[` and `#`
   autocomplete in the editor; embed transclusion rendering; create-on-click for a dangling `[[Note]]`;
-  move/rename rewrites incoming basename-only links (one version per touched note, recorded in the log;
-  link-rewrite versions marked mechanical per G20); device-side link/tag index from the replica (G1) with
+  generalises the move/rename basename-only link rewrite that landed with S4b (one version per touched
+  note, recorded in the log, attributed to `rename` per G20) to the full link syntax and resolution ranking; device-side link/tag index from the replica (G1) with
   shared conformance fixtures the Go and TS parsers both pass.
 - **Done when**: resolution table tests + parser fuzz green; backlinks match the index on the real vault;
   rename produces the expected versions and the graph stays consistent; tags exclude code; backlinks work
