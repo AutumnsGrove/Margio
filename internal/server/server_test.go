@@ -222,6 +222,7 @@ func TestShellSecurityHeadersHappy(t *testing.T) {
 		"script-src 'self' " + wantHash,
 		"img-src 'self' blob: data: https:",
 		"style-src 'self' 'unsafe-inline'",
+		"font-src 'self' data:",
 		"connect-src 'self'",
 		"frame-ancestors 'none'",
 		"object-src 'none'",

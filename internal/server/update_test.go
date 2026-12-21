@@ -9,8 +9,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/AutumnsGrove/ink/internal/config"
 )
 
 func newUpdateServer(t *testing.T, dir string) http.Handler {
@@ -244,5 +242,4 @@ func TestUpdateRoutesExistWithoutDataLayer(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200", rec.Code)
 	}
-	var _ config.Config = cfg
 }
