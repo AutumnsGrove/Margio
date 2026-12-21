@@ -1122,3 +1122,21 @@ Settled 2026-12-21 from the pi-review pass on the note-menu slice (PR #22), each
 - **The session reloads backlinks after the sync.** Rename and Delete's Undo wait for their push to
   finish before reloading `/api/links/{path}`; loading before the move reached the server read an empty
   backlink set and lost the footer strip and backlink chips until the note was reopened.
+
+## D74 — The S6a gate calls: capture and the slip box (settled)
+
+Settled 2026-12-21 from Q&A round 11, before any S6a code.
+
+- **Capture remembers the last destination.** The quick capture sheet opens on the destination last used on
+  this device among New note, Fleeting and Today; a fresh device starts on the note-first New note (D22),
+  and `+` stays always in the middle.
+- **"Also log it in today's journal" stays off by default.** A new note or fleeting capture lands only in
+  its own file; flipping the toggle also appends the dated `- HH:MM <text>` line to today's journal. This
+  is D22's reading of "append to the journal with the date", confirmed.
+- **The new-note folder picker starts at Inbox each time.** Choosing a folder applies to that capture only;
+  destination memory does not carry the folder. A chosen folder path (typed or picked) still applies to
+  the note it creates.
+- **An empty slip box shows one quiet line.** "Nothing waiting here." under the title; no daily nudge, no
+  overdue count, no streak (D29).
+- **The box stays on `r110.adcc2a7` for now.** The merged scroll fix and note menu are not deployed yet;
+  refreshing the potato and updating the homelab docs wait for her ok.

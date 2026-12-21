@@ -455,3 +455,19 @@ Her report after opening the deployed S4 (`r110.adcc2a7`) and creating notes in 
   with S8b (G3).
 
 → D70.
+
+## Round 11 — 2026-12-21 — the S6a capture and slip box gate
+
+Asked with previews before any S6a code, the gate questions the mockups left open:
+
+- **Capture default destination:** **remember the last destination** (New note, Fleeting or Today) on this
+  device; a fresh install starts on the note-first New note (D22).
+- **Journal toggle:** the "Also log it in today's journal" toggle stays **off by default**; a new note or
+  fleeting capture lands only in its own file, and flipping the toggle also appends the dated `- HH:MM`
+  line to today's journal.
+- **Folder picker:** a new-note capture starts the picker at **Inbox each time**, even after choosing
+  another folder last time (destination memory is separate from the folder choice).
+- **Empty slip box:** one quiet line ("Nothing waiting here."), no nudge, no count, no streak.
+- **Potato:** leave the box where it is for now (no deploy of the merged scroll fix or note menu yet).
+
+→ D74.

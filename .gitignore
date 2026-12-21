@@ -25,3 +25,6 @@ web/playwright-report/
 
 # local agent worktrees
 .claude/
+
+# untracked agent handoff (read once, then delete)
+/HANDOFF.md
