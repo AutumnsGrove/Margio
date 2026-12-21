@@ -454,6 +454,8 @@ land in. "Done when" is the gate — a slice is not done because the code exists
   than the plan and what it means.
 - **Gates**: G5, G11 and G12 are decided and appended as decisions before the spike freezes the contract.
   This is the slice that de-risks the rest.
+- **Landed 2026-12-20** (D56–D59): the report is `docs/spikes/sync.md`; the cores are `internal/sync` and
+  `web/src/lib/sync`.
 
 ### S3 — Data layer
 
