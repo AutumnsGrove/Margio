@@ -9,11 +9,12 @@ The display name is **Inky Letters** — the notes are a bunch of letters, writt
 (D47). The internal name is **ink**: the repo, module, command, service and paths.
 
 **Status:** planning complete through Q&A round 7, the build brief and the buildout phases (2026-12-19),
-with the house-sheet alignment pass (2026-12-20); stage-0 skeleton landed. No feature code yet. **The next
-thing to build is Phase 1** (below). This file is the source of truth for **what** and **why**; if another
-doc disagrees, this one wins and the other doc is wrong. Settled calls are numbered in `docs/DECISIONS.md`
-(D1–D49), her own words are in `docs/qa-log.md`, and the build brief — invariants, concrete data model, HTTP
-API, limits, gates and per-slice acceptance criteria — is `docs/BUILD.md`.
+with the house-sheet alignment pass (2026-12-20); **Phase 1 landed and deployed** (the shell answers on the
+tailnet and updates itself: D54, D55). **Phase 2 is underway**: the sync gate is settled (D56–D58) and X1,
+the sync spike, is being built on `feat/the-sync-spike`. This file is the source of truth for **what** and
+**why**; if another doc disagrees, this one wins and the other doc is wrong. Settled calls are numbered in
+`docs/DECISIONS.md` (D1–D58), her own words are in `docs/qa-log.md`, and the build brief — invariants,
+concrete data model, HTTP API, limits, gates and per-slice acceptance criteria — is `docs/BUILD.md`.
 
 ## What it is for
 
@@ -113,9 +114,9 @@ Tables (the final columns land with the data layer slice; see `docs/BUILD.md` §
 The rest of the contract:
 
 - **Push**: `POST /api/sync/push` with a batch of outbox entries. See `docs/BUILD.md` §4 for the current
-  shapes (`note.create`, `note.update`, `note.delete`, `note.move`, `blob.put`); G5, G11 and G12 are settled
-  at the start of X1 before the contract freezes, and G5 adds the `note.append` shape (and its create-if-absent
-  companion) then.
+  shapes (`note.create`, `note.update`, `note.delete`, `note.move`, `blob.put`, `note.append` with
+  create-if-absent). G5, G11 and G12 are settled (D56–D58): append has no `base_hash`, a conflict blocks only
+  its own path, and every `/api/*` response carries the instance epoch.
   - If the note's `head_hash` equals `base_hash` → accept: store a new version, append to `sync_log`, return
     the new seq + head hash.
   - If it does not match → `409` conflict; nothing is overwritten. Return the server's current version so the
@@ -286,7 +287,7 @@ Why the phases are in this order:
 | S0 | — | Skeleton and rules: repo, docs, Go module, `/healthz`, Makefile, SvelteKit placeholder | **done 2026-12-18** — `make check` green, `/healthz` two fields, `/` serves the embedded shell |
 | S1 | 1 | A way in: Dockerfile, compose (caps + config surface), install, Host/Origin + `Tailscale-User-Login` identity lock (D9, D49), security + shell cache headers (G13), `ink healthcheck`, `snapshot` stub, `ci.yml` | **done 2026-12-20** — tests, fuzz, compose config caps and local container smoke green |
 | S9 | 1 | Release cycle: `docker-publish.yml` (`r<count>.<sha>`, multi-arch, SBOM, Trivy, `:latest` after the scan), watcher + systemd units, Meridian planning issue/tile/control target, homelab page + changelog + measured baseline, `INSTALL.md` + `UPDATE.md`, `ci.yml` up to the full house job set | **done 2026-12-20** — deployed on the potato on **8902** (`r56.f4815be`, image pinned by digest), watcher units active, Meridian #63 filed and tile/target/observe live with a restart receipt, homelab page/README/healthcheck updated, baseline 3.2 MiB against 256m/384m caps (port moved from reserved 8901 after Glimmer's bridge took it: D53) |
-| X1 | 2 | **Sync spike** (timeboxed): server version log + two fake clients, offline edits, conflict, lost response, crash mid-sync | not started |
+| X1 | 2 | **Sync spike** (timeboxed): server version log + two fake clients, offline edits, conflict, lost response, crash mid-sync | **in progress** — gate settled (D56–D58); `internal/sync` and `web/src/lib/sync` on `feat/the-sync-spike` |
 | S3 | 2 | Data layer: vault dir (folders), `attachments/` blobs, SQLite schema + migrations, FTS5 check, fs watcher, `snapshot`, `doctor`, `reindex` | not started |
 | S4 | 3 | Editor: CM6 live preview + Reading mode, extras (tasks, frontmatter, highlights/callouts, embeds, math, Mermaid), note open/save, writing-first shell, dark estate palette, settings shell with the update screen | not started |
 | S6a | 3 | Daily notes (`Journal/YYYY`), quick capture composer sheet, note-first capture into `Inbox/`, the slip box with move-to-folder (D22–D26, D40) | not started |
@@ -310,7 +311,7 @@ Each slice lands as a branch and a PR with docs in the same commit. Keep commits
 ## Remaining questions (deliberately open)
 
 Nothing blocks Phase 1; these are the ones left open on purpose and settled when their slice is scheduled.
-G5, G11 and G12 are settled at the start of X1; G14 and G16 before the S3 schema freezes; the G6 link audit,
+G5, G11 and G12 are settled (D56–D58); G14 and G16 before the S3 schema freezes; the G6 link audit,
 G13 renderer/log rules, G22 title rule and D35 frontmatter rule before S4; G15 before S3c; G1 at S8b. The rest:
 
 1. **Capture gesture**: the composer sheet and slip box are in the first usable cut (S6a); share-target from

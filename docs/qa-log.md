@@ -393,3 +393,15 @@ She settled on Inky Letters with a short internal name:
 > complex naming for our internal mechanisms"
 
 → D47 (supersedes D1, closes D21).
+
+## Round 8 — 2026-12-20 — the three sync gates (G5, G11, G12)
+
+Asked with previews before the sync spike froze the contract; she chose the recommended option on all three:
+
+- **G5 — daily note and capture**: **add the `note.append` op** (no `base_hash`; server appends to the current
+  head in one transaction; `create_if_absent` for today's note). → D56.
+- **G11 — one conflict blocks every other note**: **order per path**, not globally (a conflict is recorded and
+  blocks only its own path; other paths keep syncing; the resolution is a new outbox entry). → D57.
+- **G12 — server restored from an older backup**: **epoch + cursor check** (an instance id minted with
+  `ink.db`, sent as `X-Ink-Epoch`; a cursor above the server's `head_seq` counts as the same signal; the
+  client diffs and re-pushes, never wipes). → D58.
