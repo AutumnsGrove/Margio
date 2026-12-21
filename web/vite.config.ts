@@ -1,4 +1,5 @@
 import { sveltekit } from '@sveltejs/kit/vite';
+import { svelteTesting } from '@testing-library/svelte/vite';
 import adapter from '@sveltejs/adapter-static';
 import { defineConfig } from 'vitest/config';
 
@@ -6,6 +7,7 @@ import { defineConfig } from 'vitest/config';
 // web/vite.config.ts). The build lands in web/build and `make web` copies it into internal/webui/dist.
 export default defineConfig(async () => ({
   plugins: [
+    svelteTesting(),
     await sveltekit({
       adapter: adapter({
         pages: 'build',

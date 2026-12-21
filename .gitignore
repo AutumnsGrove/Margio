@@ -20,6 +20,8 @@ internal/webui/dist/*
 /data/
 /update-signal/
 web/build/
+web/test-results/
+web/playwright-report/
 
 # local agent worktrees
 .claude/

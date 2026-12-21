@@ -40,6 +40,7 @@ type Server struct {
 	csp        string
 	data       *store.Store
 	eng        *sync.Engine
+	updateDir  string
 }
 
 // Option configures a Server.
@@ -69,6 +70,7 @@ func New(version string, log *slog.Logger, static fs.FS, cfg config.Config, opts
 		hosts:      make(map[string]struct{}, len(cfg.AllowedHosts)),
 		origins:    make(map[string]struct{}, len(cfg.AllowedOrigins)),
 		ownerLogin: cfg.OwnerLogin,
+		updateDir:  cfg.UpdateDir,
 	}
 	for _, h := range cfg.AllowedHosts {
 		if h = strings.ToLower(strings.TrimSpace(h)); h != "" {
@@ -94,6 +96,8 @@ func New(version string, log *slog.Logger, static fs.FS, cfg config.Config, opts
 
 	s.mux.HandleFunc("GET /healthz", s.handleHealthz)
 	s.mux.HandleFunc("GET /api/busy", s.handleBusy)
+	s.mux.HandleFunc("GET /api/update", s.handleUpdateGet)
+	s.mux.HandleFunc("POST /api/update", s.handleUpdatePost)
 	if s.data != nil && s.eng != nil {
 		s.mux.HandleFunc("GET /api/status", s.handleStatus)
 		s.mux.HandleFunc("GET /api/notes", s.handleListNotes)
@@ -280,8 +284,9 @@ func etagMatches(header, etag string) bool {
 var scriptRE = regexp.MustCompile(`(?is)<script\b([^>]*)>(.*?)</script>`)
 
 // buildCSP builds the production Content-Security-Policy header. SvelteKit's static build emits one inline
-// boot script; its exact bytes are hashed so script-src stays 'self' without 'unsafe-inline'. style-src is
-// settled by test at S4 (D49).
+// boot script; its exact bytes are hashed so script-src stays 'self' without 'unsafe-inline'. style-src
+// allows inline styles because Svelte's style directives and KaTeX's spans set style attributes; img-src
+// allows https: only so a remote image the person tapped Load on can load, one tap each (G13, D65, D66).
 func buildCSP(index []byte) string {
 	hashes := make([]string, 0, 1)
 	seen := make(map[string]struct{}, 1)
@@ -306,8 +311,8 @@ func buildCSP(index []byte) string {
 		"default-src 'self'",
 		scriptSrc,
 		"style-src 'self' 'unsafe-inline'",
-		"img-src 'self' blob: data:",
-		"font-src 'self'",
+		"img-src 'self' blob: data: https:",
+		"font-src 'self' data:",
 		"connect-src 'self'",
 		"frame-ancestors 'none'",
 		"object-src 'none'",

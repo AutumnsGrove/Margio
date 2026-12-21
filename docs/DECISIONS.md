@@ -927,3 +927,122 @@ Settled 2026-12-21 from the pi-review pass on S3 (PR #16), each with a regressio
   found), refuses a collision with an existing note or fold-equal live path, renames to NFC and applies.
   On a normalisation-insensitive filesystem (macOS) the NFD and NFC names are one file (`vault.SameFile`) and
   that is not a collision.
+
+## D65 — The S4 gate calls (settled)
+
+Settled 2026-12-21 from Q&A round 9, before any S4 UI code. Each unblocks a gate named in `docs/BUILD.md` §7.
+
+- **Mockups approved as the UI spec; the rail icon set is kept as drawn** (`notes`, `search`, `daily`,
+  `inbox`, `book`, `graph`, `plus`, `prefs`; logo on top). The `ask` captions for screens after S4 stay open
+  until their slice.
+- **G22, a note's title is its filename** (basename without `.md`), as D63 provisionally set. One definition
+  feeds the FTS `title` column, `/api/notes`, the graph and the UI.
+- **G13, note paths may appear in the server's own logs on the box.** This supersedes the "route templates,
+  statuses and counts only" sentence in `CLAUDE.md` and `docs/STANDARDS.md`: a log line may name a note path,
+  never note content and never a secret, and fixtures, tests, CI logs and screenshots stay synthetic-only
+  (the public repo rule is unchanged).
+- **G13, remote images load one at a time**: each remote image needs its own tap; no remember-the-site
+  allow. `img-src 'self' blob: data:` stays the CSP, `referrerpolicy="no-referrer"` on external links, raw
+  HTML in notes is escaped (HTML off in the renderer), and any rendered output is sanitised regardless.
+- **D35, the app owns four frontmatter keys: `created`, `updated`, `tags`, `aliases`.** It may add or
+  maintain them in a sorted key order; every other key and its position is left verbatim, and a malformed
+  block is shown as text. An automatic rewrite is a version she can undo, never a silent in-place rewrite.
+- **Editor calls:** property values edit in place (one line rewritten); removing a property is Undo, not a
+  confirm; deleting a margin note renumbers the rest (`[^3]` → `[^2]`); the format bar is on desktop and
+  phone; suggestion chips appear only while typing is paused; tasks stay tickable in Reading mode; the note
+  list keeps bookmarks above three tabs (Notes, Folders, Tags).
+- **Update screen:** its own page under Settings > App; Update now is one tap (the server snapshots first and
+  rolls back on its own); an available update shows only on that page (no dot elsewhere); the build is named
+  by its image name (`r74.4e8c9f1`), also in the settings footer, the phone More page and the logo tooltip.
+- **S4 ships as one PR**, not split.
+- **G6 audit ran read-only over AutumnsGarden** (2,107 notes) on 2026-12-21; the counts and the link rules
+  they settle are in `docs/BUILD.md` §3.
+
+## D66 — The S4 implementation calls
+
+Settled 2026-12-21 while landing S4, each a small call the spec left open; all are reversible in a later slice.
+
+- **Reading mode uses markdown-it (`html: false`) + DOMPurify + KaTeX and `classHighlighter` spans** for
+  fenced code; icons are `@lucide/svelte`; the content hash is synchronous `@noble/hashes` SHA-256 (the
+  content address must be computed inside the same IndexedDB transaction as the edit; `crypto.subtle` is
+  async and would let the transaction auto-commit). STACK rows updated; package.json puts the bundled
+  runtime packages under `dependencies`.
+- **The CSP gains `font-src 'self' data:` and `img-src ... https:`** (plus the existing
+  `style-src 'unsafe-inline'`): KaTeX's bundled fonts are data-URI woff2 in its stylesheet, and a remote
+  image the person tapped Load on needs `https:` to load. Remote images still never get a `src` until their
+  own tap (G13, D65), one image at a time.
+- **The live preview is one CM6 `StateField`**, not a view plugin: block replacements (tables, Mermaid, the
+  folded frontmatter) may only come from a state field. Markers reveal on the line holding the cursor.
+- **Properties edit above the editor** (in place, one line rewritten, remove with Undo, `Tidy` runs the
+  D35 automatic rewrite as an explicit, undoable action with `updated` set to today). The frontmatter block
+  in the editor folds to a chip unless the cursor is inside it. A task checkbox writes the `[x]`/`[ ]`
+  marker in the source; in Reading mode `data-task-line` is the line in the whole note, frontmatter included.
+- **The local replica is a minimal IndexedDB store** (`web/src/lib/store`: notes, outbox, meta) behind the
+  sync client's `Replica` interface; S8a adds the blobs store, phone cache and service worker.
+  `web/src/lib/api/client.ts` is the one typed API module (components never fetch), and it implements the
+  sync `Transport`. Saves debounce 500 ms, commit locally then push.
+- **`GET`/`POST /api/update`** expose the S9 mailbox to the Updates screen without the data layer: `GET`
+  reports the build, `installed`/`not_installed` from the heartbeat, pending flags, and the parsed
+  `available.json`/`result`; `POST {action}` writes `requested` (`latest`) or `check` atomically and answers
+  `409 conflict` when no heartbeat means the updater is not installed. The app never names an image.
+- **The S4 shell builds the rail, the phone tab bar (Notes, Search, +, Today, More) and More**, and stub
+  screens for the destinations whose slices write later (Search, Today, Slip box, Literature, Graph) that say
+  what is coming. The settings shell carries the pages that do something now (Updates, Sync, This device, Your
+  data); the rest of the mockup's settings pages arrive with their slices, so the "which settings do you
+  really want" question stays open. Bookmarks have no syntax yet (D25 lands with S6a); the note list shows the
+  Bookmarks section empty.
+- **The layout breakpoint is 760 px** (rail above, tab bar at and below); main-nav controls are 44 px.
+  Mermaid renders lazily with `securityLevel: 'strict'`, and its SVG gets `role="img"` + an accessible name.
+- **The web build size budget rises to 10 MB** (the editor bundle), and the CI `e2e` job runs Chromium and
+  WebKit desktop plus WebKit phone against one real binary and one synthetic vault per project.
+
+## D67 — S4 review fixes
+
+Settled 2026-12-21 from the pi-review pass on S4 (PR #18), each with a regression test.
+
+- **Tidy frontmatter never loses a line.** `tidyFrontmatter` now lifts out only the spans of the four owned
+  properties and keeps every other line of the block byte-for-byte (comments, blank lines, unrecognised keys,
+  block-scalar continuation lines), then appends the owned keys in their fixed order.
+- **The note list follows `next_cursor`.** `listAllNotes` pages through `/api/notes` to the last page, so a
+  vault over the 1,000-note page limit shows every note in the list, Folders/Tags tabs, chips and collision
+  checks.
+- **Protocol-relative remote images are remote.** `remoteImageHost` treats `//host/...` as remote alongside
+  `http(s)://`, and both Reading mode and the live preview use that one predicate, so such an image waits
+  behind its own Load tap instead of fetching under the `img-src https:` CSP.
+- **Live preview wikilinks navigate.** The editor host delegates `[data-note]` clicks to
+  `session.openTarget`, the same path Reading mode uses.
+- **The callout marker range ends at the line.** `[!type] Title` is replaced from the marker to the end of
+  the line with the title widget: the title draws once and no newline is swallowed.
+- **CRLF notes stay CRLF.** The editor detects the note's line separator and sets `EditorState.lineSeparator`;
+  the change listener and the sync effect compare and emit via `state.sliceDoc()`, so a CRLF note round-trips
+  byte-for-byte through an edit.
+- **An API-opened note seeds the replica.** When `openNote` falls back to `GET /api/notes/{path}`, the fetched
+  head (hash included) is written to the replica so the next edit is an update against the real head rather
+  than a conflicting `note.create`.
+- **Deleting a margin note is wired into the UI.** Each footnote item in Reading mode has a Remove button;
+  `session.removeMarginNote` calls `deleteFootnote` (renumbering the rest, D65), saves, and offers Undo.
+
+## D68 — S4 review follow-up
+
+Settled 2026-12-21 from the second pi-review pass on S4 (PR #18), each with a regression test.
+
+- **Remote image detection resolves the src the way the browser does.** `remoteImageHost` parses the src with
+  `new URL(src, 'https://ink.invalid/')`; anything resolving to a different origin (`http(s)://`, `//`, `///`,
+  backslash forms) or to a non-http(s) scheme is gated behind the Load tap, while same-origin paths and the
+  CSP-allowed `blob:`/`data:` URLs stay local.
+- **Margin-note removal uses the source label, not the rendered index.** The Reading-mode renderer keeps
+  markdown-it-footnote's original `[^label]` on each item as `data-footnote-label`; the Remove button passes
+  that label to `deleteFootnote`, which deletes that label wherever it appears and renumbers numeric labels
+  after it (a named label is removed without renumbering), so notes with gaps or out-of-order references
+  delete the right margin note.
+
+## D69 — Remote image resolution under both page schemes
+
+Settled 2026-12-21 from the third pi-review pass on S4 (PR #18); supersedes D68's single-base sentence.
+
+- `remoteImageHost` resolves the src against **both** `https://ink.invalid/` and `http://ink.invalid/`: the app
+  is served over https behind `tailscale serve` and over http on loopback, in dev and in the e2e suite, and a
+  single-slash form like `https:/host/p.png` resolves off-origin on an http page while staying same-origin on
+  an https page. A src is remote if it resolves off-origin under either scheme (`http(s)://`, `//`, `///`,
+  backslash forms, the single-slash spellings) or to a non-http(s) scheme; same-origin paths and the
+  CSP-allowed `blob:`/`data:` URLs stay local. Tests cover each spelling and the Reading-mode gate.

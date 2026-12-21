@@ -17,7 +17,8 @@ disagree, this file wins here and the divergence belongs in `docs/DECISIONS.md`.
   contextcheck, exhaustive, revive, ineffassign, misspell, unconvert, unparam, unused), `govulncheck`; zero
   warnings.
 - Errors wrapped with `%w`; `errors.Is` / `errors.As` in tests; log **or** return, never both; log values,
-  never note content or note paths (a path is a title; logs carry route templates, statuses and counts only).
+  never note content; the server's own log may name a note path on the box (D65, G13), never in CI or test
+  output.
 - Context first, deadlines on every network call, one owner and a shutdown path per goroutine.
 - Functional core, imperative shell: pure functions get the table tests and fuzz targets.
 - An invariants/architecture test (`internal/archtest`) enforces the project's own rules mechanically

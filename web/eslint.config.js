@@ -19,4 +19,11 @@ export default [
       parserOptions: { parser: ts.parser },
     },
   },
+  {
+    // Svelte 5 rune modules (.svelte.ts) are TypeScript like any other module.
+    files: ['**/*.svelte.ts'],
+    languageOptions: {
+      parser: ts.parser,
+    },
+  },
 ];

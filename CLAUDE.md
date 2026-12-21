@@ -19,9 +19,10 @@ doc that is wrong — never quietly pick one. Workflow and read order live in `A
 - **Test first**: write the test, watch it fail for the right reason, least code, refactor. Every boundary
   gets **happy, bad and sad** routes named that way. Fuzz every parser and security-boundary validator. No
   sleeping, no wall clock, no network beyond `httptest`; inject clock and IDs; `-race -shuffle=on`.
-- **Public repo = public logs.** Synthetic notes only in fixtures, tests, CI logs, screenshots. No real note
-  content or note paths (a path is a title), no secrets, no keys, no `.env` in the repo, a log, an error or a
-  fixture. Logs carry route templates, statuses and counts only.
+- **Public repo = public logs.** Synthetic notes only in fixtures, tests, CI logs, screenshots; no real note
+  content anywhere, no secrets, no keys, no `.env` in the repo, a log, an error or a fixture. The server's own
+  log on the box may name a note path (D65, G13); logs carry no note content, and test/CI logs stay
+  synthetic-only.
 - **Secrets** live in `~/ink/.env` (mode 0600), names only in docs.
 - **No dependency without a `STACK.md` row.** Standard library first.
 - **Go**: pure Go, `CGO_ENABLED=0` except `go test -race`; `modernc.org/sqlite`, never `mattn/go-sqlite3`;

@@ -220,7 +220,9 @@ func TestShellSecurityHeadersHappy(t *testing.T) {
 	for _, want := range []string{
 		"default-src 'self'",
 		"script-src 'self' " + wantHash,
-		"img-src 'self' blob: data:",
+		"img-src 'self' blob: data: https:",
+		"style-src 'self' 'unsafe-inline'",
+		"font-src 'self' data:",
 		"connect-src 'self'",
 		"frame-ancestors 'none'",
 		"object-src 'none'",

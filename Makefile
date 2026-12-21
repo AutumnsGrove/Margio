@@ -16,7 +16,7 @@ GO_FILES   := $(shell find . -name '*.go' -not -path './$(WEB_DIR)/node_modules/
 GOVERSION  := $(shell $(GO) env GOVERSION)
 
 .DEFAULT_GOAL := check
-.PHONY: help check check-fast fmt fmt-check vet lint test test-watcher nocgo web web-check guard gitleaks build clean tidy version verify-embed fuzz-smoke
+.PHONY: help check check-fast fmt fmt-check vet lint test test-watcher nocgo web web-check web-e2e guard gitleaks build clean tidy version verify-embed fuzz-smoke
 
 help: ## Show this help
 	@grep -hE '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-14s\033[0m %s\n", $$1, $$2}'
@@ -91,6 +91,10 @@ web-check: ## svelte-check, lint, format and Vitest for the frontend (skipped un
 	else \
 	  cd $(WEB_DIR) && $(PNPM) install --frozen-lockfile && $(PNPM) run check && $(PNPM) run lint && $(PNPM) run format:check && $(PNPM) run test:unit; \
 	fi
+
+web-e2e: ## Playwright, axe and the walker against the real binary (needs `make web` and the binary)
+	@test -x $(BIN) || { echo "web-e2e: $(BIN) is missing; run make build"; exit 1; }
+	cd $(WEB_DIR) && $(PNPM) exec playwright test
 
 ## --- build ---------------------------------------------------------------------------------------------
 

@@ -405,3 +405,30 @@ Asked with previews before the sync spike froze the contract; she chose the reco
 - **G12 — server restored from an older backup**: **epoch + cursor check** (an instance id minted with
   `ink.db`, sent as `X-Ink-Epoch`; a cursor above the server's `head_seq` counts as the same signal; the
   client diffs and re-pushes, never wipes). → D58.
+
+## Round 9 — 2026-12-21 — the S4 gates and the mockup questions
+
+Asked after PR #17 merged the design agent's S4 states. The mockup captions' `ask` questions for screens
+after S4 stay open for their own slices (capture, slip box, More, Literature, palette, search, switcher,
+graph, conflict, trash, first sync, links-and-history wording).
+
+- **Mockups:** approved as the UI spec for S4. **Rail icon set:** keep as drawn (notes, search, today, slip
+  box with dot, literature book, graph, plus, settings; logo on top).
+- **G6 audit:** yes, read-only dry run over AutumnsGarden now (counts only). Ran 2026-12-21 over 2,107 notes;
+  results in `docs/BUILD.md` §3.
+- **G22 note title:** the filename.
+- **G13 logs:** note paths are allowed in the server's logs on the box; note content and secrets still never
+  logged.
+- **D35 frontmatter:** the app maintains created and updated plus tags and aliases, sorted, unknown keys
+  and their order untouched; an automatic rewrite is a version.
+- **Editor:** edit a property in place; removing a property is Undo, not a confirm; a deleted margin note
+  renumbers the rest; the format bar stays on desktop too; suggestion chips show only while paused; tasks
+  stay tickable in Reading mode; note list keeps bookmarks above three tabs (Notes, Folders, Tags).
+- **Remote images (G13):** one tap each, one at a time; no same-site allow.
+- **Updates screen:** own page under App; Update now is one tap; no dot anywhere outside the page; the build
+  is named by its image name (r74.4e8c9f1) as drawn.
+- **S4 shape:** one PR, not split.
+- **Potato:** yes to checking S3 on the box and updating the homelab docs (already recorded there in
+  homelab `bd2c986`; live on `r95.94674d0`).
+
+→ D65, the G6 rules in `docs/BUILD.md` §3, and the log rule in `CLAUDE.md` / `docs/STANDARDS.md`.

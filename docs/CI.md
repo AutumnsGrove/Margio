@@ -26,7 +26,9 @@ tooling and `STACK.md` rows in the same slice; the `guard` job runs the gitleaks
 embed placeholder, no committed build output, exit only under `cmd/`, STACK/import checks, fuzz seeds, no live
 provider in tests and action pinning). S9 brings the rest of the table as each job has a target (`nocgo`,
 `coverage` with `cmd/covercheck`/`internal/covercheck`, `deps`, `codeql`) and adds the watcher shell tests to
-the `go` job; `drift` and `e2e` arrive with generated code and the Playwright suite (S4 onwards).
+the `go` job; `e2e` arrived with the Playwright suite at S4 (builds the shell and the binary, installs Chromium
+and WebKit, runs `playwright test` against the real binary; the web size budget was raised to 10 MB for the
+editor bundle), and `drift` arrives when there is generated code.
 
 `.github/pi-review.json` is written by `/pi-review install` with the current schema defaults (the same
 shape `pixelsort-go` started from; `paths.exclude` is the only per-repo knob today), and the workflow is
@@ -61,8 +63,9 @@ history that leaves rebase as the only PR merge method.
 
 ## Public-repo rules that apply to every run
 
-- No real note content or note paths in a fixture, a test, a log, a job summary or a screenshot. Synthetic
-  notes only ("Synthetic note 1: the quick brown fox…").
+- No real note content or note paths in a fixture, a test, CI output, a job summary or a screenshot.
+  Synthetic notes only ("Synthetic note 1: the quick brown fox…"). The server's own log on the box may name
+  a note path (D65, G13).
 - No secrets in the repo or in CI output; `gitleaks` on the diff is the backstop.
 - No test or CI step reaches a live model provider or the internet beyond module/package downloads.
 - Action versions pinned by full commit SHA (the one exception is the pi-review caller, documented under

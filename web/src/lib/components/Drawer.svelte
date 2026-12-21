@@ -1,0 +1,130 @@
+<script lang="ts">
+  import { Plus, X } from '@lucide/svelte';
+
+  import { folderOf, titleOf } from '../app/paths';
+  import type { InkSession, NoteTab } from '../app/session.svelte';
+
+  let { session }: { session: InkSession } = $props();
+
+  const tabs: { id: NoteTab; label: string }[] = [
+    { id: 'notes', label: 'Notes' },
+    { id: 'folders', label: 'Folders' },
+    { id: 'tags', label: 'Tags' },
+  ];
+
+  const folders = $derived.by(() => {
+    const counts: Record<string, number> = {};
+    for (const n of session.notes) {
+      const f = folderOf(n.path) || '(top level)';
+      counts[f] = (counts[f] ?? 0) + 1;
+    }
+    return Object.entries(counts).sort((a, b) => a[0].localeCompare(b[0]));
+  });
+
+  const tags = $derived.by(() => {
+    const counts: Record<string, number> = {};
+    for (const n of session.notes) for (const t of n.tags) counts[t] = (counts[t] ?? 0) + 1;
+    return Object.entries(counts).sort((a, b) => b[1] - a[1]);
+  });
+
+  const kind = $derived(session.drawer === false ? 'notes' : session.drawer.kind);
+</script>
+
+<div class="scrim" role="presentation" onclick={() => (session.drawer = false)}></div>
+<aside class="panel" aria-label={kind === 'notes' ? 'Note list' : 'Links'}>
+  <div class="panel-head">
+    <h2>{kind === 'notes' ? 'Notes' : 'Links'}</h2>
+    {#if kind === 'notes'}
+      <button class="btn sm accent" type="button" onclick={() => session.newNote()}>
+        <Plus size={14} aria-hidden="true" /> New note
+      </button>
+    {/if}
+    <button
+      class="btn sm icon"
+      type="button"
+      aria-label="Close"
+      onclick={() => (session.drawer = false)}
+    >
+      <X size={18} aria-hidden="true" />
+    </button>
+  </div>
+
+  {#if kind === 'notes'}
+    <section aria-label="Bookmarks">
+      <p class="empty">No bookmarks yet. Bookmark a note to keep it here.</p>
+    </section>
+    <div class="tabs" role="tablist" aria-label="Note list views">
+      {#each tabs as t (t.id)}
+        <button
+          type="button"
+          role="tab"
+          aria-selected={session.noteTab === t.id}
+          onclick={() => (session.noteTab = t.id)}
+        >
+          {t.label}
+        </button>
+      {/each}
+    </div>
+    <div class="scroll" role="tabpanel" aria-label={session.noteTab}>
+      {#if session.notes.length === 0}
+        <p class="empty">Your vault is empty. Press New note to write the first one.</p>
+      {:else if session.noteTab === 'notes'}
+        {#each session.notes as note (note.path)}
+          <button
+            class="note-item"
+            type="button"
+            aria-current={session.currentPath === note.path ? 'true' : 'false'}
+            onclick={() => session.openNote(note.path)}
+          >
+            <span class="t">{note.title}</span>
+            {#if folderOf(note.path)}<span class="p">{folderOf(note.path)}</span>{/if}
+          </button>
+        {/each}
+      {:else if session.noteTab === 'folders'}
+        {#each folders as [name, count] (name)}
+          <div class="note-item">
+            <span class="t">{name}</span>
+            <span class="p">{count} {count === 1 ? 'note' : 'notes'}</span>
+          </div>
+        {:else}
+          <p class="empty">No folders yet.</p>
+        {/each}
+      {:else}
+        {#each tags as [tag, count] (tag)}
+          <div class="note-item">
+            <span class="t">#{tag}</span>
+            <span class="p">{count} {count === 1 ? 'note' : 'notes'}</span>
+          </div>
+        {:else}
+          <p class="empty">No tags yet.</p>
+        {/each}
+      {/if}
+    </div>
+  {:else}
+    <div class="scroll">
+      <section class="card" aria-label="Backlinks">
+        <h2>Linked from</h2>
+        {#if (session.links?.backlinks ?? []).length === 0}
+          <p class="faint">Nothing links here yet.</p>
+        {:else}
+          {#each session.links?.backlinks ?? [] as b (b.path)}
+            <button class="note-item" type="button" onclick={() => session.openNote(b.path)}>
+              <span class="t">{titleOf(b.path)}</span>
+              <span class="p">{b.kind}</span>
+            </button>
+          {/each}
+        {/if}
+      </section>
+      <section class="card" aria-label="Links out">
+        <h2>Links out</h2>
+        {#if (session.links?.outgoing ?? []).length === 0}
+          <p class="faint">This note links nowhere yet.</p>
+        {:else}
+          {#each session.links?.outgoing ?? [] as o (o.dst_raw)}
+            <p>{o.dst_raw} <span class="faint">{o.dst_path ? '' : 'not written yet'}</span></p>
+          {/each}
+        {/if}
+      </section>
+    </div>
+  {/if}
+</aside>
