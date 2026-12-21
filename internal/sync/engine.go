@@ -53,7 +53,7 @@ func (e *Engine) Push(ctx context.Context, req PushRequest) (PushResponse, error
 		}
 		resp.Epoch = epoch
 		ts := e.stamp()
-		if err := tx.TouchDevice(ctx, req.Device, ts); err != nil {
+		if err = tx.TouchDevice(ctx, req.Device, ts); err != nil {
 			return err
 		}
 		last, err := tx.LastMutationID(ctx, req.Device.ID)
@@ -83,11 +83,12 @@ func (e *Engine) Push(ctx context.Context, req PushRequest) (PushResponse, error
 			case stored != nil:
 				// A blocked id sent again: nothing was applied the first time, so it is evaluated
 				// afresh. The device counter does not move: the id is already below it.
-				res, err := e.evaluateOpen(ctx, tx, req.Device, ts, op, blockedPaths)
+				var res Result
+				res, err = e.evaluateOpen(ctx, tx, req.Device, ts, op, blockedPaths)
 				if err != nil {
 					return err
 				}
-				if err := tx.RecordMutation(ctx, req.Device.ID, res, ts); err != nil {
+				if err = tx.RecordMutation(ctx, req.Device.ID, res, ts); err != nil {
 					return err
 				}
 				resp.Results = append(resp.Results, res)
@@ -236,10 +237,10 @@ func (e *Engine) applyDelete(ctx context.Context, tx Tx, device string, ts int64
 	}
 	cur.Deleted = true
 	cur.UpdatedAt = ts
-	if err := tx.SaveFile(ctx, *cur); err != nil {
+	if err = tx.SaveFile(ctx, *cur); err != nil {
 		return Result{}, err
 	}
-	if err := tx.AddVersion(ctx, Version{
+	if err = tx.AddVersion(ctx, Version{
 		FileID: cur.ID, Hash: cur.HeadHash, Size: cur.Size, TS: ts, Device: device,
 		ParentHash: op.BaseHash, Kind: LogDelete,
 	}); err != nil {
@@ -293,10 +294,10 @@ func (e *Engine) applyMove(ctx context.Context, tx Tx, device string, ts int64, 
 	}
 	cur.Deleted = true
 	cur.UpdatedAt = ts
-	if err := tx.SaveFile(ctx, *cur); err != nil {
+	if err = tx.SaveFile(ctx, *cur); err != nil {
 		return Result{}, err
 	}
-	if err := tx.AddVersion(ctx, Version{
+	if err = tx.AddVersion(ctx, Version{
 		FileID: movedRow.ID, Hash: cur.HeadHash, Size: cur.Size, TS: ts, Device: device,
 		ParentHash: op.BaseHash, Kind: LogMove,
 	}); err != nil {
@@ -348,7 +349,8 @@ func (e *Engine) applyBlobPut(ctx context.Context, tx Tx, device string, ts int6
 
 	var fileID int64
 	if cur == nil {
-		row, err := tx.CreateFile(ctx, File{
+		var row *File
+		row, err = tx.CreateFile(ctx, File{
 			Path: op.Path, Kind: FileAttachment, HeadHash: op.Hash, Size: blob.Size,
 			CreatedAt: ts, UpdatedAt: ts,
 		})
@@ -358,12 +360,12 @@ func (e *Engine) applyBlobPut(ctx context.Context, tx Tx, device string, ts int6
 		fileID = row.ID
 	} else {
 		cur.HeadHash, cur.Size, cur.Deleted, cur.UpdatedAt = op.Hash, blob.Size, false, ts
-		if err := tx.SaveFile(ctx, *cur); err != nil {
+		if err = tx.SaveFile(ctx, *cur); err != nil {
 			return Result{}, err
 		}
 		fileID = cur.ID
 	}
-	if err := tx.AddVersion(ctx, Version{
+	if err = tx.AddVersion(ctx, Version{
 		FileID: fileID, Hash: op.Hash, Size: blob.Size, TS: ts, Device: device, Kind: LogCreate,
 	}); err != nil {
 		return Result{}, err
@@ -395,7 +397,8 @@ func (e *Engine) acceptNote(
 	var fileID int64
 	switch {
 	case cur == nil:
-		row, err := tx.CreateFile(ctx, File{
+		var row *File
+		row, err = tx.CreateFile(ctx, File{
 			Path: op.Path, Kind: FileNote, HeadHash: hash, Size: size, CreatedAt: ts, UpdatedAt: ts,
 		})
 		if err != nil {
@@ -406,18 +409,18 @@ func (e *Engine) acceptNote(
 		// A tombstoned path re-created by note.create or a create-if-absent append: a fresh note on the
 		// same row, with the history intact (docs/BUILD.md §3).
 		cur.HeadHash, cur.Size, cur.Deleted, cur.UpdatedAt = hash, size, false, ts
-		if err := tx.SaveFile(ctx, *cur); err != nil {
+		if err = tx.SaveFile(ctx, *cur); err != nil {
 			return Result{}, err
 		}
 		fileID = cur.ID
 	default:
 		cur.HeadHash, cur.Size, cur.UpdatedAt = hash, size, ts
-		if err := tx.SaveFile(ctx, *cur); err != nil {
+		if err = tx.SaveFile(ctx, *cur); err != nil {
 			return Result{}, err
 		}
 		fileID = cur.ID
 	}
-	if err := tx.AddVersion(ctx, Version{
+	if err = tx.AddVersion(ctx, Version{
 		FileID: fileID, Hash: hash, Size: size, TS: ts, Device: device, ParentHash: parentHash, Kind: kind,
 	}); err != nil {
 		return Result{}, err

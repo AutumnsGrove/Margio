@@ -281,7 +281,8 @@ func (c *simClient) pull(ctx context.Context, t *testing.T, f *fixture) {
 	for _, e := range resp.Ops {
 		switch e.Kind {
 		case LogCreate, LogUpdate, LogRestore:
-			body, err := c.eng.Content(ctx, e.HeadHash)
+			var body string
+			body, err = c.eng.Content(ctx, e.HeadHash)
 			if err != nil {
 				t.Fatalf("pull content: %v", err)
 			}

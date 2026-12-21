@@ -320,7 +320,7 @@ func blocked(op Op) Result {
 	return Result{MutationID: op.MutationID, Result: ResultBlocked, Path: op.Path}
 }
 
-// wrapInvalid wraps ErrInvalid with a sentence that names the problem and never a note's content.
-func wrapInvalid(format string, args ...any) error {
-	return fmt.Errorf("%w: "+format, append([]any{ErrInvalid}, args...)...)
+// wrapInvalid wraps ErrInvalid with a short reason that names the problem and never a note's content.
+func wrapInvalid(reason string) error {
+	return fmt.Errorf("%w: %s", ErrInvalid, reason)
 }
