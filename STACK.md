@@ -11,12 +11,18 @@ The S0 and S1 frontend rows below are already in `web/package.json`; everything 
 `net/http` with the pattern mux, `log/slog`, `database/sql`, `embed`, `crypto/sha256`, `encoding/json`,
 `context`, `os/signal`. These cover the server, logging, JSON, hashing and embedding; they earn no row.
 
+## Go — present (S3)
+
+| Module | Slice | Licence | Why | Cost |
+|---|---|---|---|---|
+| `modernc.org/sqlite` v1.64.0 | S3 | BSD-3-Clause | The pure-Go SQLite driver. `CGO_ENABLED=0` holds and the potato needs no C toolchain. The same choice as Warbler, Sepia, AmberSync. **FTS5 is compiled in by default** in v1.64.0 (`-DSQLITE_ENABLE_FTS5` in the generated lib, checked by `internal/store`'s FTS5 test), so there is no `sqlite_fts5` build tag to pass in the Makefile or CI | About 5 MB of binary, no cgo, no C library to patch |
+| `github.com/fsnotify/fsnotify` v1.10.1 | S3 | BSD-3-Clause | The filesystem watcher that picks up `.md` files written by other tools and becomes `fs` versions (D8) | Small, pure Go; one dependency for a hard-to-write watcher |
+| `golang.org/x/text` v0.45.0 | S3 | BSD-3-Clause | Unicode NFC normalisation (`unicode/norm`) and case folding (`cases.Fold`) for vault paths (D62, G16). The standard library has no normalisation tables | A few hundred KB; the Go team's own extended library |
+
 ## Go — planned
 
 | Module | Slice | Licence | Why | Cost |
 |---|---|---|---|---|
-| `modernc.org/sqlite` | S3 | BSD-3-Clause | The pure-Go SQLite driver. `CGO_ENABLED=0` holds and the potato needs no C toolchain. The same choice as Warbler, Sepia, AmberSync. **Verify FTS5** (`sqlite_fts5` build tag) before designing search around it | About 5 MB of binary, no cgo, no C library to patch |
-| `github.com/fsnotify/fsnotify` | S3 | BSD-3-Clause | The filesystem watcher that picks up `.md` files written by other tools and becomes `fs` versions (D8) | Small, pure Go; one dependency for a hard-to-write watcher |
 | `github.com/sergi/go-diff` (or an in-tree Myers diff) | X1/S8a | MIT | Line-granularity diffs for the explicit three-way merge action and version-history diff stats. Decide at the spike: if only line diffs are needed, a small in-tree Myers implementation may beat the dependency | Small, pure Go |
 | `github.com/AutumnsGrove/nova` (`decide`) | S11 | MIT | The house contract for "ask a model, validate the response" that Sepia, Ivy and Polaris already share, if AI lands | Pure Go; pinned to a tag and moved only on purpose |
 

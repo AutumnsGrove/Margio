@@ -27,13 +27,16 @@ const module = "github.com/AutumnsGrove/ink/"
 // package above them. sqlc's package has no tests by design and is covered through the repositories.
 var generated = []string{"internal/store/db"}
 
-// floors are the critical packages and their statement-coverage floors, highest bar first. S9 sets the first
-// three; later slices add their own packages as they land. Lowering a floor is a last resort: docs/CI.md
-// records the reason and the date beside it.
+// floors are the critical packages and their statement-coverage floors, highest bar first. S9 set the first
+// three; S3 added the data layer (store, vault) and the sync core. Lowering a floor is a last resort:
+// docs/CI.md records the reason and the date beside it.
 var floors = []floor{
 	{pkg: "internal/config", percent: 90},
 	{pkg: "internal/cli", percent: 80},
 	{pkg: "internal/server", percent: 80},
+	{pkg: "internal/vault", percent: 80},
+	{pkg: "internal/sync", percent: 75},
+	{pkg: "internal/store", percent: 65},
 }
 
 // floor is one package's bar.

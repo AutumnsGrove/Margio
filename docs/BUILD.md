@@ -81,8 +81,9 @@ web/src/routes/           SvelteKit routes: capture, note, search, graph, confli
 Import rules the architecture test enforces: each `cmd/<name>` imports only its matching internal package
 (`cmd/ink` → `internal/cli`, `cmd/covercheck` → `internal/covercheck`); nothing outside `internal/cli` imports
 `internal/webui`; no `os.Exit` outside `cmd/`; no `database/sql` outside `internal/store`; no `net/http` route
-handling outside `internal/server`; `internal/sync` imports only the standard library and `internal/store`
-types it is given; `web/src/lib/sync` imports no Svelte/DOM module.
+handling outside `internal/server`; `internal/sync` imports only the standard library, `golang.org/x/text` for
+NFC (D62) and `internal/vault` for the shared path rules; `internal/vault` is a leaf (no store, sync, HTTP or
+SQL); `web/src/lib/sync` imports no Svelte/DOM module.
 
 ## 3. Data model (sketch — final columns at S3, rules stay)
 
@@ -96,7 +97,8 @@ CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);  -- schema_versio
 -- Every file in the vault: notes (.md) and attachments.
 CREATE TABLE files (
   id         INTEGER PRIMARY KEY,
-  path       TEXT NOT NULL UNIQUE,           -- vault-relative, '/'-separated, no leading slash
+  path       TEXT NOT NULL UNIQUE,           -- vault-relative, '/'-separated, no leading slash, NFC (D62)
+  path_fold  TEXT NOT NULL UNIQUE,           -- case-folded path, the collision key (D62)
   kind       TEXT NOT NULL CHECK (kind IN ('note','attachment')),
   head_hash  TEXT NOT NULL,                  -- sha256 hex of the exact bytes at head
   size       INTEGER NOT NULL CHECK (size >= 0),
@@ -121,7 +123,8 @@ CREATE TABLE versions (
   ts          INTEGER NOT NULL,
   device      TEXT NOT NULL,                 -- device id, 'fs', 'import', 'reindex', 'ingest:<service>'
   parent_hash TEXT,                          -- base_hash the mutation declared; NULL for creation; the head an append was applied to (D56)
-  kind        TEXT NOT NULL CHECK (kind IN ('create','update','delete','move','restore'))
+  kind        TEXT NOT NULL CHECK (kind IN ('create','update','delete','move','restore')),
+  coalesce    INTEGER NOT NULL DEFAULT 0 CHECK (coalesce IN (0,1)) -- 1: a plain update a later one may replace (D61)
 );
 CREATE INDEX versions_by_file ON versions(file_id, id);
 
@@ -186,8 +189,8 @@ Rules that ride with the schema:
 - **Paths**: vault-relative, `/` separators, UTF-8, at most 512 bytes, no leading or trailing `/`, no segment
   `.` or `..`, no `\` or NUL. A note path ends in `.md`. Only `attachments/` is reserved (pasted images);
   every other folder is a user folder. Folders are implicit in paths — an empty folder does not sync.
-  NFC normalisation, case-fold collisions and invalid UTF-8 are settled here before the schema freezes
-  (G16).
+  Paths are normalised to Unicode NFC on the way in; a path whose case-folded form collides with a different
+  live path is refused as `conflict: exists`, and `files.path_fold` holds the folded, NFC path (D62, G16).
 - **Wikilink resolution (D10)**: `[[Note]]` resolves by basename (without `.md`) among live notes, case-
   insensitively; a path in the link (`[[projects/ink/sync]]`) resolves exactly; ambiguity prefers the
   same folder, then the shortest path, then lexicographic order; unresolved is a dangling link (kept in the
@@ -200,9 +203,12 @@ Rules that ride with the schema:
 - **Daily notes**: `Journal/YYYY/YYYY-MM-DD.md`; created on first write through a normal outbox mutation.
 - **Delete then re-create**: a tombstoned path may be re-created with `note.create` (`base_hash` absent).
   `update`/`move` against a tombstoned file is refused with a deleted conflict — never a silent resurrection.
-- **History retention**: v1 keeps every version and every `sync_log` row. `ink prune` (later slice) is the
-  only thing that removes them, and when it does, `/api/sync/since` answers `410 resync_required` below the
-  retained floor.
+- **History retention**: consecutive `note.update` ops by one device on one path inside 5 minutes coalesce
+  into one `versions` row — the window's first version stays and its last row (a `coalesce = 1` row) is
+  replaced in place; an append, a create, a delete or a move closes the window (D61, D64, G14). `sync_log` still keeps one row per accepted op and `note_contents` every content its log row needs,
+  so the cursor and pull are unchanged. v1 keeps every other version and every `sync_log` row. `ink prune`
+  (later slice) is the only thing that removes them, and when it does, `/api/sync/since` answers `410
+  resync_required` below the retained floor.
 - **Import attribution**: the importer writes versions attributed to `import` (or `reindex` for a rebuild)
   and never invents an `fs` version for a file it wrote itself.
 
@@ -229,8 +235,8 @@ vault-relative with `/` separators, each segment URL-escaped.
 | `GET /api/contents/{hash}` | identity | Raw bytes of any stored note version (`text/markdown; charset=utf-8`) — the merge base/head/incoming. |
 | `POST /api/contents/batch` | identity + Origin | `{hashes:[...]}` (at most 100) → `{contents:[{hash, content}], missing:[hash]}`. Many note bodies in one gzipped response, for first sync and the phone's catch-up. A malformed hash is `invalid`; the response is capped at 8 MiB and a request that would exceed it returns what fits, with the rest in `missing`. Read-only. |
 | `GET /api/blobs/{hash}` | identity | Raw attachment bytes with `blobs.media_type`; `Cache-Control: private, no-store` — the IndexedDB replica is the offline store, never the browser HTTP cache (D49). |
-| `GET /api/sync/since?seq=N&limit=` | identity | `{head_seq, ops:[{seq, ts, device, path, from_path?, kind, head_hash, deleted}], more}`; `410 resync_required` if `N` is below the retained floor. `limit` default 200, max 1000. |
-| `GET /api/sync/snapshot?device=` | identity | `{head_seq, files:[{path, kind, head_hash, size, deleted, updated_at}], next_mutation_id?}` — full live state for bootstrap/resync; `device` adds the id that device's next new op must carry (D59), so a client that detected an instance mismatch can renumber its pending outbox. |
+| `GET /api/sync/since?seq=N&limit=` | identity | `{epoch, head_seq, ops:[{seq, ts, device, path, from_path?, kind, head_hash, deleted}], more}`; `410 resync_required` if `N` is below the retained floor. `limit` default 200, max 1000. The `epoch` body field mirrors `X-Ink-Epoch` (D58; the client reads the body). |
+| `GET /api/sync/snapshot?device=` | identity | `{epoch, head_seq, files:[{path, kind, head_hash, size, deleted, updated_at}], next_mutation_id?}` — full live state for bootstrap/resync; `device` adds the id that device's next new op must carry (D59), so a client that detected an instance mismatch can renumber its pending outbox. |
 | `POST /api/sync/push` | identity + Origin | A batch of outbox ops from one device (below). |
 | `PUT /api/blobs/{hash}` | identity + Origin | Raw attachment bytes, idempotent by hash; size and media type checked; hash mismatch → `invalid`. |
 | `POST /api/ingest` | service bearer token | `{path?, title, body, metadata?}` → writes/overwrites the service's canonical note (S12). Allowlisted Host; no identity header; absent Origin accepted, mismatched refused (D49). |
@@ -252,8 +258,8 @@ vault-relative with `/` separators, each segment URL-escaped.
 - The server walks the batch in order (D57, G11): a non-ok result blocks **only that path**. A `conflict`
   (or `not_found`, `invalid`, `too_large`) is recorded in `mutations` so the device's id counter stays
   contiguous; later ops in the batch on the same path come back `blocked` without being applied; ops on other
-  paths are applied and `ok`. The response is `200` with `{results:[{mutation_id, result, …}]}`, one entry
-  per op in order. `note.create` on a live path → `conflict` (`exists`). `update`/`delete`/`move` with a
+  paths are applied and `ok`. The response is `200` with `{epoch, results:[{mutation_id, result, …}]}`, one
+  entry per op in order. `note.create` on a live path → `conflict` (`exists`). `update`/`delete`/`move` with a
   stale `base_hash` → `conflict`; against a tombstoned file → `conflict` (`deleted`). `blob.put` with no
   matching uploaded bytes → `invalid`. A `conflict` carries `{path, base_hash, head_hash, head_deleted}`.
   `note.append` (D56, G5) has **no `base_hash`**: the server appends `content` verbatim to the current head
@@ -477,8 +483,8 @@ land in. "Done when" is the gate — a slice is not done because the code exists
   CLI: `snapshot` (real `VACUUM INTO`, replacing the S1 no-op), `doctor` (binding, data dir writable, `.env`
   mode/owner via the read-only mount, db mode, backup heartbeat — exits non-zero with an actionable sentence
   naming each check), `reindex` (rebuild index from the vault without minting versions). Version retention
-  policy from G14 (coalescing consecutive same-device updates) and the G16 path edge cases (NFC, case-fold
-  collisions, invalid UTF-8) are decided here, before the schema freezes.
+  (D61, G14: coalescing consecutive same-device updates) and the path edge cases (D62, G16: NFC, case-fold
+  collisions, invalid UTF-8) were settled before the schema froze.
 - **Done when**: a `.md` dropped into the vault is indexed and versioned `fs` within 1 s; the push/pull path
   persists versions + `sync_log` in one transaction; deleting `ink.db` and running `reindex` restores
   identical notes/links/tags/FTS and heads on a seeded vault; the app's own writes do not echo back as `fs`

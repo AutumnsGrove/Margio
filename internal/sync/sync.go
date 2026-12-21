@@ -12,8 +12,8 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"strings"
-	"unicode/utf8"
+
+	"github.com/AutumnsGrove/ink/internal/vault"
 )
 
 // Op kinds a push batch may carry.
@@ -63,6 +63,7 @@ const (
 	EpochHeader   = "X-Ink-Epoch"
 	DeviceFS      = "fs"
 	DeviceImport  = "import"
+	DeviceReindex = "reindex"
 	epochHexBytes = 16
 )
 
@@ -141,7 +142,9 @@ type File struct {
 	Deleted   bool   `json:"deleted"`
 }
 
-// Version is one immutable history row (the versions table).
+// Version is one history row (the versions table). Coalesce is not persisted: the engine sets it on a
+// plain note.update so the store may fold the row into the previous update of the same device inside the
+// 5-minute window (D61). Every other op (append, create, delete, move, restore, reindex) is a boundary.
 type Version struct {
 	FileID     int64
 	Hash       string
@@ -150,6 +153,7 @@ type Version struct {
 	Device     string
 	ParentHash string
 	Kind       string
+	Coalesce   bool
 }
 
 // LogEntry is one row of the append-only sync log; Seq is the monotonic cursor.
@@ -206,6 +210,8 @@ type Tx interface {
 	Epoch(ctx context.Context) (string, error)
 	HeadSeq(ctx context.Context) (int64, error)
 	File(ctx context.Context, path string) (*File, error)
+	// FileFold returns the live file whose case-folded path equals fold, or nil (D62, G16).
+	FileFold(ctx context.Context, fold string) (*File, error)
 	NoteContent(ctx context.Context, hash string) (string, error)
 	Blob(ctx context.Context, hash string) (Blob, error)
 	Mutation(ctx context.Context, device string, id int64) (*Result, error)
@@ -241,42 +247,12 @@ func ValidHash(s string) bool {
 	return true
 }
 
-// PathProblem names what is wrong with a vault-relative path, or returns "" when it is valid. The rules are
-// docs/BUILD.md §3: UTF-8, '/'-separated, at most 512 bytes, no leading or trailing slash, no empty, '.' or
-// '..' segment, no backslash or NUL; a note path ends in ".md" and keeps a name before the extension.
-// G16 (NFC normalisation, case-fold collisions) is settled before the S3 schema freezes and is not here.
-func PathProblem(p string, note bool) string {
-	switch {
-	case p == "":
-		return "empty"
-	case len(p) > MaxPathBytes:
-		return "too_long"
-	case !utf8.ValidString(p):
-		return "not_utf8"
-	case strings.ContainsRune(p, 0):
-		return "nul"
-	case strings.ContainsRune(p, '\\'):
-		return "backslash"
-	case strings.HasPrefix(p, "/") || strings.HasSuffix(p, "/"):
-		return "slash"
-	case strings.Contains(p, "//"):
-		return "empty_segment"
-	}
-	for _, seg := range strings.Split(p, "/") {
-		if seg == "." || seg == ".." {
-			return "dot_segment"
-		}
-	}
-	if note {
-		if !strings.HasSuffix(p, ".md") {
-			return "not_markdown"
-		}
-		if strings.HasSuffix(p, "/.md") || p == ".md" {
-			return "empty_name"
-		}
-	}
-	return ""
-}
+// PathProblem names what is wrong with a vault-relative path, or returns "" when it is valid. The rules
+// live in internal/vault (docs/BUILD.md §3, D62) so the engine, the store, the watcher and the importer all
+// use one definition: UTF-8, NFC, '/'-separated, at most 512 bytes, no leading or trailing slash, no empty,
+// '.' or '..' segment, no backslash or NUL; a note path ends in ".md" and keeps a name before the
+// extension. Case-fold collisions against a live file are a store lookup, not a string rule.
+func PathProblem(p string, note bool) string { return vault.PathProblem(p, note) }
 
 // ValidMediaType reports whether the media type is one of the four image types v1 accepts.
 func ValidMediaType(m string) bool {

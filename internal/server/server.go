@@ -20,6 +20,8 @@ import (
 	"time"
 
 	"github.com/AutumnsGrove/ink/internal/config"
+	"github.com/AutumnsGrove/ink/internal/store"
+	"github.com/AutumnsGrove/ink/internal/sync"
 )
 
 // Server is the HTTP service: the route table, guards, cache and security headers, the build string it
@@ -36,12 +38,26 @@ type Server struct {
 	index      []byte
 	shellETag  string
 	csp        string
+	data       *store.Store
+	eng        *sync.Engine
+}
+
+// Option configures a Server.
+type Option func(*Server)
+
+// WithData wires the data layer: the API routes, the epoch header and the sync engine. Without it the
+// server serves /healthz, /api/busy and the shell only (S1's shape, used by the S1 tests).
+func WithData(s *store.Store, eng *sync.Engine) Option {
+	return func(srv *Server) {
+		srv.data = s
+		srv.eng = eng
+	}
 }
 
 // New builds the route table for a given build version and validated configuration. log must be non-nil.
 // static is the built frontend (webui.Dist in the real binary); nil or an FS with no index.html means the
 // shell was never built, and / answers 404 until `make web` fills it.
-func New(version string, log *slog.Logger, static fs.FS, cfg config.Config) *Server {
+func New(version string, log *slog.Logger, static fs.FS, cfg config.Config, opts ...Option) *Server {
 	if log == nil {
 		log = slog.Default()
 	}
@@ -72,9 +88,29 @@ func New(version string, log *slog.Logger, static fs.FS, cfg config.Config) *Ser
 		}
 	}
 	s.csp = buildCSP(s.index)
+	for _, opt := range opts {
+		opt(s)
+	}
 
 	s.mux.HandleFunc("GET /healthz", s.handleHealthz)
 	s.mux.HandleFunc("GET /api/busy", s.handleBusy)
+	if s.data != nil && s.eng != nil {
+		s.mux.HandleFunc("GET /api/status", s.handleStatus)
+		s.mux.HandleFunc("GET /api/notes", s.handleListNotes)
+		s.mux.HandleFunc("GET /api/notes/{path...}", s.handleGetNote)
+		s.mux.HandleFunc("GET /api/versions/{path...}", s.handleVersions)
+		s.mux.HandleFunc("GET /api/search", s.handleSearch)
+		s.mux.HandleFunc("GET /api/tags", s.handleTags)
+		s.mux.HandleFunc("GET /api/links/{path...}", s.handleLinks)
+		s.mux.HandleFunc("GET /api/graph", s.handleGraph)
+		s.mux.HandleFunc("GET /api/contents/{hash}", s.handleContent)
+		s.mux.HandleFunc("POST /api/contents/batch", s.handleContentsBatch)
+		s.mux.HandleFunc("GET /api/blobs/{hash}", s.handleGetBlob)
+		s.mux.HandleFunc("PUT /api/blobs/{hash}", s.handlePutBlob)
+		s.mux.HandleFunc("GET /api/sync/since", s.handleSyncSince)
+		s.mux.HandleFunc("GET /api/sync/snapshot", s.handleSyncSnapshot)
+		s.mux.HandleFunc("POST /api/sync/push", s.handleSyncPush)
+	}
 	s.mux.Handle("GET /", s.staticHandler())
 	return s
 }
@@ -128,6 +164,10 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	h.Set("Content-Security-Policy", s.csp)
 	if r.URL.Path == "/api" || strings.HasPrefix(r.URL.Path, "/api/") {
 		h.Set("Cache-Control", "no-store")
+		// Every /api/* response carries the instance epoch (D58); /healthz stays exactly its two fields.
+		if s.data != nil {
+			h.Set(sync.EpochHeader, s.data.Epoch())
+		}
 	}
 
 	if r.URL.Path == "/healthz" {

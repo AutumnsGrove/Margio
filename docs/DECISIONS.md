@@ -820,3 +820,110 @@ family — each one let a client act on a server whose log no longer said what t
   explicit content defaults to the **conflicted op's own content**, then the replica.
 
 All four are client rules in `web/src/lib/sync/client.ts`; the wire contract is unchanged.
+
+## D61 — Version history coalesces a same-device editing window (G14, settled)
+
+Settled 2026-12-21 by Autumn, before the S3 schema froze. Saves debounce at about 500 ms; without a rule a
+day of editing one journal note becomes thousands of `versions` rows in the history screen.
+
+- **The window.** A run of accepted `note.update` ops by **one device** on **one path** inside **5 minutes**
+  is one history entry. The window's first version (the base before the first update — the create, or
+  whatever version preceded it) stays; the window's **last** version is a single row that is **replaced in
+  place** as more updates arrive: same `versions.id`, new `hash`/`size`/`ts`, `parent_hash` kept from the
+  first update of the window. The history is therefore `[base, current head]`, not one row per save.
+- **What closes the window** (the next update inserts a fresh row): a write by another device, a non-update
+  op on the path (`create`, `delete`, `move`, `restore`), an `append` (each capture line keeps its own
+  version — the journal's history of moments is the point of `note.append`), a mechanical link-rewrite
+  version (G20), or 5 minutes since the window's last coalesced write.
+- **What is not coalesced.** `note.append`, `create`, `delete`, `move`, `restore`, importer and ingest
+  versions. The rule applies to `fs`-device updates like any other device.
+- **The sync contract is untouched.** `sync_log` keeps **one row per accepted op** with its own `seq` and
+  `head_hash` (the cursor is per op, D60's `cursorMark` fingerprints the row at the cursor, and the client
+  pulls content for each entry's `head_hash`), and `note_contents` keeps every accepted content while its log
+  row exists. Coalescing is a `versions`-table rule only; `ink prune` (later slice, `410` below the retained
+  floor) is the one thing that reclaims content and log rows.
+- The store enforces it inside the same transaction as the op (one query on the path's newest version row);
+  no client change.
+
+Reason: G14. The alternative — keep every save forever — makes history unreadable and the DB grow without
+bound; diffs are a later optimisation and not needed for v1.
+
+## D62 — Paths are NFC, and a case-fold collision is refused (G16, settled)
+
+Settled 2026-12-21 by Autumn, before the S3 schema froze. The desktop replica lives on a case-insensitive
+macOS filesystem and macOS hands out NFD names, so a path has to mean one thing everywhere.
+
+- **NFC everywhere.** Every path entering the vault — a push op, ingest, the importer, the fs watcher — is
+  normalised to Unicode NFC **before** validation, storage and comparison. A device that sent an NFD path
+  gets the normalised `path`/`to_path` back in the op result and uses that spelling in its replica.
+- **Invalid UTF-8 and the structural rules stay refused** with `invalid` and the reason already in
+  `PathProblem` (`not_utf8`, `nul`, `backslash`, `slash`, `empty_segment`, `dot_segment`, `too_long`,
+  `not_markdown`, `empty_name`). Over 512 bytes is `too_long`; a note over 1 MiB is `too_large`.
+- **Case-fold collisions are refused, by name.** After NFC normalisation, a path whose case-folded form
+  equals that of a different **live** file is refused as `conflict` with reason `exists`, carrying the live
+  file's `head_hash` (so the client shows it as an ordinary conflict on that note). This covers every
+  segment (`Projects/a.md` vs `projects/a.md`) and a move whose destination collides. A tombstoned path does
+  not collide (it is not on disk). The `files` table carries `path_fold TEXT NOT NULL UNIQUE` (the folded,
+  NFC path) so the check is an index lookup and two racing pushes cannot both win.
+- **Reported, not guessed.** The importer dry run lists every path it normalised, every collision and every
+  refused path by rule; nothing is silently renamed. URL-awkward characters are allowed — paths travel in
+  JSON bodies and escaped query params, never as raw URL path segments.
+
+Reason: G16. Normalising only (or allowing case variants) would let two notes share one file on the Mac
+replica and lose words the first time it synced.
+
+## D63 — The S3 data-layer calls
+
+Settled 2026-12-21 while landing S3, each a small call the spec left open; all are reversible in a later
+slice without touching the schema.
+
+- **A note's title is its filename** (basename without `.md`) until G22 is settled at S4. One definition
+  (`vault.Title`) feeds the FTS `title` column, `/api/notes` and `/api/graph`.
+- **Attachment bytes live under `<data>/blobs/<hash>`**, not in the vault directory, until S3c decides the
+  attachments layout (G15): `PUT /api/blobs/{hash}` arrives before the `blob.put` op names a path, so the
+  blob store is hash-addressed; `blobs.path` is that relative path and `GET /api/blobs/{hash}` serves it.
+- **`doctor`'s backup heartbeat is a warning until S10.** No backup job exists yet, so an absent
+  `data/backups/heartbeat` is reported `warn` and does not fail the run; a heartbeat that exists and is more
+  than 48 hours old is a failure, because that means backups stopped. Every other check (config, data dir,
+  `.env` mode/owner/keys, database mode and readability) fails with an actionable sentence.
+- **Reindex attributes versions to `reindex`** and mints nothing when a file's bytes equal the recorded
+  head, so a second run is a no-op and deleting `ink.db` then reindexing restores the same heads. Live notes
+  missing from the disk are tombstoned as `reindex`. A file on disk whose name is not NFC is renamed to its
+  NFC form on the way in (D62).
+- **Links are resolved at write time** against the live files (D10's ranking: exact path, same folder,
+  shortest, lexicographic) and re-resolved when a note is created, deleted or re-created and at the end of
+  reindex; backlinks are deduplicated per (source, kind). S5 owns the full link syntax and incremental
+  resolution.
+- **Sync JSON bodies carry `epoch`** beside the `X-Ink-Epoch` header on push, since and snapshot: the header
+  is the contract (D58), the body field is what the TS client in `web/src/lib/sync` already reads.
+- **Vault filesystem calls go through `os.Root`** (`internal/vault`, `os.OpenRoot`): the OS-level
+  containment replaces the string-based `Resolve` check, so no request-derived path can leave the vault
+  even through a symlink (and CodeQL's `go/path-injection` sees no unguarded `os.*` call). A write over a
+  symlink replaces the link with a regular file; a read or remove through one is refused or removes only
+  the link.
+- **FTS5 is compiled into `modernc.org/sqlite` v1.64.0 by default** (`-DSQLITE_ENABLE_FTS5` in the generated
+  library, pinned by the store's FTS5 test), so no `sqlite_fts5` build tag is needed in the Makefile or CI.
+  The guard's STACK-row check covers direct `require`s; transitive `// indirect` modules ride with the
+  direct row (`modernc.org/sqlite` pulls nine).
+
+## D64 — Four data-safety fixes from the S3 review
+
+Settled 2026-12-21 from the pi-review pass on S3 (PR #16), each with a regression test.
+
+- **Every recorded mutation advances the device counter, `blocked` included.** D57 records a blocked id so the
+  device's ids stay contiguous, but the SQLite store only advanced `devices.last_mutation_id` for terminal
+  results; a batch ending in a blocked op left the counter behind and the next push was refused `409 gap`.
+  The in-memory store advanced unconditionally, which hid it from the G11 test.
+- **An append closes the D61 coalescing window.** Append versions are stored with kind `update` (there is no
+  separate append kind), so the store could not tell a coalescable update from an append and a same-device
+  update inside five minutes replaced the append's row. `versions` gains `coalesce INTEGER NOT NULL DEFAULT
+  0`: only a row with `coalesce = 1` (a plain device/fs `note.update`) may be replaced in place; appends,
+  creates, deletes, moves, restores and reindex rows set 0. Migration `0001` is amended before it ships.
+- **Reindex and the fs watcher accept a non-NFC name as the disk reports it.** `vault.NameProblem` is the
+  structural rule set without the NFC check; `vault.ReadName`/`Exists`/`Rename`/`SameFile` operate on the raw
+  name through `os.Root`. Reindex works in two passes: collect every name and refuse any two that normalise
+  or case-fold to one path (`store.ErrCollision`) before renaming or writing anything, so an NFD/NFC duplicate
+  can never overwrite a note. `ReconcilePath` reads the name the watcher reported (so an NFD drop on Linux is
+  found), refuses a collision with an existing note or fold-equal live path, renames to NFC and applies.
+  On a normalisation-insensitive filesystem (macOS) the NFD and NFC names are one file (`vault.SameFile`) and
+  that is not a collision.

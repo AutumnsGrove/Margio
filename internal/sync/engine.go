@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"sort"
 	"time"
+
+	"github.com/AutumnsGrove/ink/internal/vault"
 )
 
 // Engine is the pure sync core: Push, Since, Snapshot and Content over a Store. It holds no state of its
@@ -64,6 +66,7 @@ func (e *Engine) Push(ctx context.Context, req PushRequest) (PushResponse, error
 		blockedPaths := make(map[string]bool, len(req.Ops))
 
 		for _, op := range req.Ops {
+			op = normaliseOp(op)
 			if op.MutationID <= 0 {
 				return wrapInvalid("mutation_id must be positive")
 			}
@@ -153,12 +156,41 @@ func (e *Engine) apply(ctx context.Context, tx Tx, device string, ts int64, op O
 	}
 }
 
+// normaliseOp brings an op's paths to NFC before anything looks at them (D62): a device that sent NFD
+// (macOS) gets the normalised path back in its result and uses that spelling.
+func normaliseOp(op Op) Op {
+	op.Path = vault.Normalize(op.Path)
+	if op.ToPath != "" {
+		op.ToPath = vault.Normalize(op.ToPath)
+	}
+	return op
+}
+
+// foldConflict refuses a path whose case-folded form belongs to a different live file (D62): two paths
+// that fold together would be one file on a case-insensitive macOS replica. The result is an ordinary
+// conflict carrying the live file's head, so the client shows it on that note.
+func foldConflict(ctx context.Context, tx Tx, op Op, path string) (Result, bool, error) {
+	other, err := tx.FileFold(ctx, vault.Fold(path))
+	if err != nil {
+		return Result{}, false, err
+	}
+	if other != nil && other.Path != path {
+		return conflict(op, other, "exists"), true, nil
+	}
+	return Result{}, false, nil
+}
+
 func (e *Engine) applyCreate(ctx context.Context, tx Tx, device string, ts int64, op Op) (Result, error) {
 	if p := PathProblem(op.Path, true); p != "" {
 		return refuse(op, ResultInvalid, p), nil
 	}
 	if len(op.Content) > MaxNoteBytes {
 		return refuse(op, ResultTooLarge, "note"), nil
+	}
+	if res, hit, err := foldConflict(ctx, tx, op, op.Path); err != nil {
+		return Result{}, err
+	} else if hit {
+		return res, nil
 	}
 	cur, err := tx.File(ctx, op.Path)
 	if err != nil {
@@ -167,7 +199,7 @@ func (e *Engine) applyCreate(ctx context.Context, tx Tx, device string, ts int64
 	if cur != nil && !cur.Deleted {
 		return conflict(op, cur, "exists"), nil
 	}
-	return e.acceptNote(ctx, tx, device, ts, op, op.Content, LogCreate, "")
+	return e.acceptNote(ctx, tx, device, ts, op, op.Content, LogCreate, "", false)
 }
 
 func (e *Engine) applyUpdate(ctx context.Context, tx Tx, device string, ts int64, op Op) (Result, error) {
@@ -176,6 +208,11 @@ func (e *Engine) applyUpdate(ctx context.Context, tx Tx, device string, ts int64
 	}
 	if len(op.Content) > MaxNoteBytes {
 		return refuse(op, ResultTooLarge, "note"), nil
+	}
+	if res, hit, err := foldConflict(ctx, tx, op, op.Path); err != nil {
+		return Result{}, err
+	} else if hit {
+		return res, nil
 	}
 	cur, err := tx.File(ctx, op.Path)
 	if err != nil {
@@ -187,7 +224,8 @@ func (e *Engine) applyUpdate(ctx context.Context, tx Tx, device string, ts int64
 	if op.BaseHash == "" || op.BaseHash != cur.HeadHash {
 		return conflict(op, cur, "stale"), nil
 	}
-	return e.acceptNote(ctx, tx, device, ts, op, op.Content, LogUpdate, op.BaseHash)
+	// D61: a plain update is eligible for the 5-minute same-device coalescing window.
+	return e.acceptNote(ctx, tx, device, ts, op, op.Content, LogUpdate, op.BaseHash, true)
 }
 
 // applyAppend is D56: append content verbatim to the current head, with no base_hash check. Nothing is
@@ -196,6 +234,11 @@ func (e *Engine) applyUpdate(ctx context.Context, tx Tx, device string, ts int64
 func (e *Engine) applyAppend(ctx context.Context, tx Tx, device string, ts int64, op Op) (Result, error) {
 	if p := PathProblem(op.Path, true); p != "" {
 		return refuse(op, ResultInvalid, p), nil
+	}
+	if res, hit, err := foldConflict(ctx, tx, op, op.Path); err != nil {
+		return Result{}, err
+	} else if hit {
+		return res, nil
 	}
 	cur, err := tx.File(ctx, op.Path)
 	if err != nil {
@@ -208,7 +251,7 @@ func (e *Engine) applyAppend(ctx context.Context, tx Tx, device string, ts int64
 		if len(op.Content) > MaxNoteBytes {
 			return refuse(op, ResultTooLarge, "note"), nil
 		}
-		return e.acceptNote(ctx, tx, device, ts, op, op.Content, LogCreate, "")
+		return e.acceptNote(ctx, tx, device, ts, op, op.Content, LogCreate, "", false)
 	}
 	head, err := tx.NoteContent(ctx, cur.HeadHash)
 	if err != nil {
@@ -218,12 +261,18 @@ func (e *Engine) applyAppend(ctx context.Context, tx Tx, device string, ts int64
 	if len(joined) > MaxNoteBytes {
 		return refuse(op, ResultTooLarge, "note"), nil
 	}
-	return e.acceptNote(ctx, tx, device, ts, op, joined, LogUpdate, cur.HeadHash)
+	// An append keeps its own version (D61): each capture line is a moment in the journal's history.
+	return e.acceptNote(ctx, tx, device, ts, op, joined, LogUpdate, cur.HeadHash, false)
 }
 
 func (e *Engine) applyDelete(ctx context.Context, tx Tx, device string, ts int64, op Op) (Result, error) {
 	if p := PathProblem(op.Path, true); p != "" {
 		return refuse(op, ResultInvalid, p), nil
+	}
+	if res, hit, err := foldConflict(ctx, tx, op, op.Path); err != nil {
+		return Result{}, err
+	} else if hit {
+		return res, nil
 	}
 	cur, err := tx.File(ctx, op.Path)
 	if err != nil {
@@ -265,6 +314,16 @@ func (e *Engine) applyMove(ctx context.Context, tx Tx, device string, ts int64, 
 	}
 	if op.ToPath == op.Path {
 		return refuse(op, ResultInvalid, "to_path_same"), nil
+	}
+	if res, hit, err := foldConflict(ctx, tx, op, op.Path); err != nil {
+		return Result{}, err
+	} else if hit {
+		return res, nil
+	}
+	if res, hit, err := foldConflict(ctx, tx, op, op.ToPath); err != nil {
+		return Result{}, err
+	} else if hit {
+		return res, nil
 	}
 	cur, err := tx.File(ctx, op.Path)
 	if err != nil {
@@ -329,6 +388,11 @@ func (e *Engine) applyBlobPut(ctx context.Context, tx Tx, device string, ts int6
 	if !ValidMediaType(op.MediaType) {
 		return refuse(op, ResultInvalid, "media_type"), nil
 	}
+	if res, hit, err := foldConflict(ctx, tx, op, op.Path); err != nil {
+		return Result{}, err
+	} else if hit {
+		return res, nil
+	}
 	blob, err := tx.Blob(ctx, op.Hash)
 	if err != nil {
 		if errors.Is(err, ErrNotFound) {
@@ -383,7 +447,7 @@ func (e *Engine) applyBlobPut(ctx context.Context, tx Tx, device string, ts int6
 // LogCreate or LogUpdate (the versions table has no separate append kind: an append is an update whose
 // parent is the head it appended to, D56).
 func (e *Engine) acceptNote(
-	ctx context.Context, tx Tx, device string, ts int64, op Op, content, kind, parentHash string,
+	ctx context.Context, tx Tx, device string, ts int64, op Op, content, kind, parentHash string, coalesce bool,
 ) (Result, error) {
 	hash := Hash(content)
 	size := int64(len(content))
@@ -422,6 +486,7 @@ func (e *Engine) acceptNote(
 	}
 	if err = tx.AddVersion(ctx, Version{
 		FileID: fileID, Hash: hash, Size: size, TS: ts, Device: device, ParentHash: parentHash, Kind: kind,
+		Coalesce: coalesce,
 	}); err != nil {
 		return Result{}, err
 	}
@@ -523,4 +588,63 @@ func (e *Engine) Content(ctx context.Context, hash string) (string, error) {
 		return "", err
 	}
 	return content, nil
+}
+
+// ApplyLocal records a change that came from the vault directory itself rather than a device's outbox:
+// the filesystem watcher (device "fs", D8) or a rebuild from the directory (device "reindex"). The
+// directory is the truth, so there is no mutation ledger and no conflict: content identical to the head
+// is a no-op (that hash compare is what keeps the app's own writes from echoing back as fs versions),
+// anything else becomes one version and one log row attributed to device. exists=false means the file is
+// gone from the directory, which tombstones a live note.
+func (e *Engine) ApplyLocal(ctx context.Context, device, path string, content []byte, exists bool) error {
+	path = vault.Normalize(path)
+	if p := PathProblem(path, true); p != "" {
+		return wrapInvalid(p)
+	}
+	return e.store.Update(ctx, func(tx Tx) error {
+		ts := e.stamp()
+		cur, err := tx.File(ctx, path)
+		if err != nil {
+			return err
+		}
+		if !exists {
+			if cur == nil || cur.Deleted {
+				return nil
+			}
+			cur.Deleted = true
+			cur.UpdatedAt = ts
+			if err = tx.SaveFile(ctx, *cur); err != nil {
+				return err
+			}
+			if err = tx.AddVersion(ctx, Version{
+				FileID: cur.ID, Hash: cur.HeadHash, Size: cur.Size, TS: ts, Device: device,
+				ParentHash: cur.HeadHash, Kind: LogDelete,
+			}); err != nil {
+				return err
+			}
+			_, err = tx.AppendLog(ctx, LogEntry{TS: ts, Device: device, Path: path, Kind: LogDelete, Deleted: true})
+			return err
+		}
+		text := string(content)
+		hash := Hash(text)
+		if cur != nil && !cur.Deleted && cur.HeadHash == hash {
+			return nil // the app's own write: already the head, nothing to version
+		}
+		other, err := tx.FileFold(ctx, vault.Fold(path))
+		if err != nil {
+			return err
+		}
+		if other != nil && other.Path != path {
+			return wrapInvalid("case_fold_collision")
+		}
+		op := Op{Kind: KindCreate, Path: path, Content: text}
+		kind, parent := LogCreate, ""
+		if cur != nil && !cur.Deleted {
+			kind, parent = LogUpdate, cur.HeadHash
+		}
+		// D61: fs updates coalesce like any device; reindex versions never do.
+		coalesce := device == DeviceFS && kind == LogUpdate
+		_, err = e.acceptNote(ctx, tx, device, ts, op, text, kind, parent, coalesce)
+		return err
+	})
 }

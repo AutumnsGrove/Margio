@@ -136,10 +136,14 @@ func TestPropertyRandomInterleavingsConverge(t *testing.T) {
 				}
 			}
 
-			// 2. Conservation: one version and one log row per accepted op, and nothing else.
+			// 2. Conservation: one log row per accepted op and never more versions than accepted ops.
+			// Versions can be fewer: D61 coalesces consecutive same-device updates inside 5 minutes.
 			versions, logLen := f.counts()
-			if versions != acceptedOK || logLen != acceptedOK {
-				t.Fatalf("versions=%d log=%d accepted=%d; want all equal", versions, logLen, acceptedOK)
+			if logLen != acceptedOK {
+				t.Fatalf("log=%d accepted=%d; want equal", logLen, acceptedOK)
+			}
+			if versions > acceptedOK {
+				t.Fatalf("versions=%d accepted=%d; versions cannot exceed accepted ops", versions, acceptedOK)
 			}
 
 			// 3. No accepted content is ever lost: every accepted head hash still resolves, and text
