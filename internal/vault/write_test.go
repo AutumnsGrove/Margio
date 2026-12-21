@@ -123,3 +123,107 @@ func TestRootConfinesSymlinks(t *testing.T) {
 		t.Fatalf("outside file changed by Remove: %q, %v", got, err)
 	}
 }
+
+func TestReadNameExistsSameFileRename(t *testing.T) {
+	dir := t.TempDir()
+	// Missing names.
+	if _, err := ReadName(dir, "a.md"); !os.IsNotExist(err) {
+		t.Errorf("ReadName missing = %v, want not-exist", err)
+	}
+	if ok, err := Exists(dir, "a.md"); err != nil || ok {
+		t.Errorf("Exists missing = %v, %v; want false, nil", ok, err)
+	}
+	if err := AtomicWrite(dir, "a.md", []byte("x\n")); err != nil {
+		t.Fatalf("AtomicWrite: %v", err)
+	}
+	if got, err := ReadName(dir, "a.md"); err != nil || string(got) != "x\n" {
+		t.Errorf("ReadName = %q, %v", got, err)
+	}
+	if ok, err := Exists(dir, "a.md"); err != nil || !ok {
+		t.Errorf("Exists = %v, %v; want true", ok, err)
+	}
+	// ReadName accepts a non-NFC name: the fs watcher reads names as the disk reports them (D62).
+	nfd := "Cafe\u0301.md"
+	if err := os.WriteFile(filepath.Join(dir, nfd), []byte("nfd\n"), 0o600); err != nil {
+		t.Fatalf("write nfd: %v", err)
+	}
+	if got, err := ReadName(dir, nfd); err != nil || string(got) != "nfd\n" {
+		t.Errorf("ReadName(nfd) = %q, %v", got, err)
+	}
+	if _, err := Read(dir, nfd); err == nil {
+		t.Error("Read accepted a non-NFC name; only ReadName should")
+	}
+	// Structural rules still apply to the raw helpers.
+	for _, bad := range []string{"", "../escape.md", "/abs.md", `a\b.md`, "a\x00b.md", "a//b.md"} {
+		if _, err := ReadName(dir, bad); err == nil {
+			t.Errorf("ReadName(%q) succeeded", bad)
+		}
+		if _, err := Exists(dir, bad); err == nil {
+			t.Errorf("Exists(%q) succeeded", bad)
+		}
+		if err := Rename(dir, bad, "b.md"); err == nil {
+			t.Errorf("Rename(%q, b.md) succeeded", bad)
+		}
+		if err := Rename(dir, "a.md", bad); err == nil {
+			t.Errorf("Rename(a.md, %q) succeeded", bad)
+		}
+		if _, err := SameFile(dir, bad, "a.md"); err == nil {
+			t.Errorf("SameFile(%q) succeeded", bad)
+		}
+	}
+	// Rename moves a file; a missing source is an error.
+	if err := Rename(dir, "a.md", "moved/b.md"); err == nil {
+		t.Fatal("Rename into a missing folder succeeded")
+	}
+	if err := Rename(dir, "a.md", "b.md"); err != nil {
+		t.Fatalf("Rename: %v", err)
+	}
+	if ok, _ := Exists(dir, "a.md"); ok {
+		t.Error("a.md still exists after Rename")
+	}
+	if err := Rename(dir, "missing.md", "c.md"); err == nil {
+		t.Error("Rename of a missing file succeeded")
+	}
+	// SameFile: same file, different files, one missing.
+	if same, err := SameFile(dir, "b.md", "b.md"); err != nil || !same {
+		t.Errorf("SameFile(b.md, b.md) = %v, %v; want true", same, err)
+	}
+	if same, err := SameFile(dir, "b.md", nfd); err != nil || same {
+		t.Errorf("SameFile(b.md, nfd) = %v, %v; want false", same, err)
+	}
+	if same, err := SameFile(dir, "b.md", "missing.md"); err != nil || same {
+		t.Errorf("SameFile(b.md, missing) = %v, %v; want false, nil", same, err)
+	}
+	// A vault directory that does not exist is an error, not a silent no-op.
+	if _, err := Read(t.TempDir()+"/nope", "a.md"); err == nil {
+		t.Error("Read from a missing vault directory succeeded")
+	}
+	if err := AtomicWrite(t.TempDir()+"/nope", "a.md", []byte("x")); err == nil {
+		t.Error("AtomicWrite into a missing vault directory succeeded")
+	}
+	if err := Remove(t.TempDir()+"/nope", "a.md"); err == nil {
+		t.Error("Remove from a missing vault directory succeeded")
+	}
+}
+
+func TestNameProblemAllowsNonNFC(t *testing.T) {
+	nfd := "Cafe\u0301.md"
+	if got := PathProblem(nfd, true); got != "not_nfc" {
+		t.Errorf("PathProblem(nfd) = %q, want not_nfc", got)
+	}
+	if got := NameProblem(nfd, true); got != "" {
+		t.Errorf("NameProblem(nfd) = %q, want valid", got)
+	}
+	// NameProblem still enforces every other rule.
+	for path, want := range map[string]string{
+		"": "empty", "/x.md": "slash", "a//b.md": "empty_segment", "../x.md": "dot_segment",
+		"a\\b.md": "backslash", "a\x00b.md": "nul", "notes.txt": "not_markdown", ".md": "empty_name",
+	} {
+		if got := NameProblem(path, true); got != want {
+			t.Errorf("NameProblem(%q) = %q, want %q", path, got, want)
+		}
+	}
+	if got := NameProblem(string([]byte{0xff})+".md", true); got != "not_utf8" {
+		t.Errorf("NameProblem(invalid utf8) = %q, want not_utf8", got)
+	}
+}

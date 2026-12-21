@@ -105,7 +105,8 @@ func reportable(rel string) bool {
 func (w *Watcher) watchTree(dir string, report bool) error {
 	return filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
-			if errors.Is(err, os.ErrNotExist) {
+			// A subfolder that vanished mid-walk is fine; the folder this walk started from must exist.
+			if errors.Is(err, os.ErrNotExist) && path != dir {
 				return nil
 			}
 			return err

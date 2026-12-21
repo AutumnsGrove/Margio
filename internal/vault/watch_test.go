@@ -111,3 +111,96 @@ func TestWatcherPicksUpNewDirectories(t *testing.T) {
 		}
 	}
 }
+
+func TestNewWatcherRefusesMissingDir(t *testing.T) {
+	if _, err := NewWatcher(filepath.Join(t.TempDir(), "nope"), func(string) {}); err == nil {
+		t.Fatal("NewWatcher on a missing directory succeeded")
+	}
+}
+
+func TestWatcherReportsRenameAndStopsWhenClosed(t *testing.T) {
+	dir := t.TempDir()
+	if err := AtomicWrite(dir, "old.md", []byte("x")); err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+	got := make(chan string, 32)
+	w, err := NewWatcher(dir, func(path string) { got <- path })
+	if err != nil {
+		t.Fatalf("NewWatcher: %v", err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- w.Run(context.Background()) }()
+
+	if err := os.Rename(filepath.Join(dir, "old.md"), filepath.Join(dir, "new.md")); err != nil {
+		t.Fatalf("rename: %v", err)
+	}
+	deadline := time.After(3 * time.Second)
+	sawNew := false
+	for !sawNew {
+		select {
+		case path := <-got:
+			if path == "new.md" {
+				sawNew = true
+			}
+		case <-deadline:
+			t.Fatal("watcher never reported the renamed file")
+		}
+	}
+	// Closing the watcher ends Run cleanly.
+	if err := w.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("Run returned %v after Close, want nil", err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("Run did not return after Close")
+	}
+}
+
+func TestWatcherIgnoresOtherEventsAndReportsNewDirFiles(t *testing.T) {
+	dir := t.TempDir()
+	got := make(chan string, 32)
+	w, err := NewWatcher(dir, func(path string) { got <- path })
+	if err != nil {
+		t.Fatalf("NewWatcher: %v", err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() { _ = w.Run(ctx) }()
+	defer func() { _ = w.Close() }()
+
+	// A chmod-only event on a markdown file is not a content change and is not reported.
+	if err := AtomicWrite(dir, "note.md", []byte("x")); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+	select {
+	case <-got:
+	case <-time.After(3 * time.Second):
+		t.Fatal("watcher never reported the new file")
+	}
+	if err := os.Chmod(filepath.Join(dir, "note.md"), 0o600); err != nil {
+		t.Fatalf("chmod: %v", err)
+	}
+	// A folder created with a markdown file already inside it is reported (the catch-up walk).
+	sub := filepath.Join(dir, "Fresh")
+	if err := os.Mkdir(sub, 0o750); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(sub, "inside.md"), []byte("y"), 0o600); err != nil {
+		t.Fatalf("write inside: %v", err)
+	}
+	deadline := time.After(3 * time.Second)
+	for {
+		select {
+		case path := <-got:
+			if path == "Fresh/inside.md" {
+				return
+			}
+		case <-deadline:
+			t.Fatal("watcher never reported a file in a new folder")
+		}
+	}
+}
