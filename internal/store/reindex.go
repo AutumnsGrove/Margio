@@ -186,7 +186,7 @@ func (s *Store) ReconcilePath(ctx context.Context, eng *sync.Engine, raw string)
 				return nil, false, false, renErr
 			}
 		}
-		return []byte(content), true, true, nil
+		return content, true, true, nil
 	})
 }
 

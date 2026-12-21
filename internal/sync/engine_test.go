@@ -1119,10 +1119,10 @@ func TestApplyLocalSourceReadsInsideTheWriteTransaction(t *testing.T) {
 		t.Fatal("the source read ran outside the write transaction")
 	}
 	// apply=false is a clean no-op; exists=false tombstones the live note.
-	if err := eng.ApplyLocalSource(ctx, DeviceFS, "Inbox/slip.md", func() ([]byte, bool, bool, error) {
+	if skipErr := eng.ApplyLocalSource(ctx, DeviceFS, "Inbox/slip.md", func() ([]byte, bool, bool, error) {
 		return nil, false, false, nil
-	}); err != nil {
-		t.Fatalf("skip: %v", err)
+	}); skipErr != nil {
+		t.Fatalf("skip: %v", skipErr)
 	}
 	err = st.View(ctx, func(tx Tx) error {
 		f, ferr := tx.File(ctx, "Inbox/slip.md")
@@ -1137,10 +1137,10 @@ func TestApplyLocalSourceReadsInsideTheWriteTransaction(t *testing.T) {
 	if err != nil {
 		t.Fatalf("View: %v", err)
 	}
-	if err := eng.ApplyLocalSource(ctx, DeviceFS, "Inbox/slip.md", func() ([]byte, bool, bool, error) {
+	if delErr := eng.ApplyLocalSource(ctx, DeviceFS, "Inbox/slip.md", func() ([]byte, bool, bool, error) {
 		return nil, false, true, nil
-	}); err != nil {
-		t.Fatalf("tombstone: %v", err)
+	}); delErr != nil {
+		t.Fatalf("tombstone: %v", delErr)
 	}
 	err = st.View(ctx, func(tx Tx) error {
 		f, ferr := tx.File(ctx, "Inbox/slip.md")
