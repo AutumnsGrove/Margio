@@ -820,3 +820,54 @@ family — each one let a client act on a server whose log no longer said what t
   explicit content defaults to the **conflicted op's own content**, then the replica.
 
 All four are client rules in `web/src/lib/sync/client.ts`; the wire contract is unchanged.
+
+## D61 — Version history coalesces a same-device editing window (G14, settled)
+
+Settled 2026-12-21 by Autumn, before the S3 schema froze. Saves debounce at about 500 ms; without a rule a
+day of editing one journal note becomes thousands of `versions` rows in the history screen.
+
+- **The window.** A run of accepted `note.update` ops by **one device** on **one path** inside **5 minutes**
+  is one history entry. The window's first version (the base before the first update — the create, or
+  whatever version preceded it) stays; the window's **last** version is a single row that is **replaced in
+  place** as more updates arrive: same `versions.id`, new `hash`/`size`/`ts`, `parent_hash` kept from the
+  first update of the window. The history is therefore `[base, current head]`, not one row per save.
+- **What closes the window** (the next update inserts a fresh row): a write by another device, a non-update
+  op on the path (`create`, `delete`, `move`, `restore`), an `append` (each capture line keeps its own
+  version — the journal's history of moments is the point of `note.append`), a mechanical link-rewrite
+  version (G20), or 5 minutes since the window's last coalesced write.
+- **What is not coalesced.** `note.append`, `create`, `delete`, `move`, `restore`, importer and ingest
+  versions. The rule applies to `fs`-device updates like any other device.
+- **The sync contract is untouched.** `sync_log` keeps **one row per accepted op** with its own `seq` and
+  `head_hash` (the cursor is per op, D60's `cursorMark` fingerprints the row at the cursor, and the client
+  pulls content for each entry's `head_hash`), and `note_contents` keeps every accepted content while its log
+  row exists. Coalescing is a `versions`-table rule only; `ink prune` (later slice, `410` below the retained
+  floor) is the one thing that reclaims content and log rows.
+- The store enforces it inside the same transaction as the op (one query on the path's newest version row);
+  no client change.
+
+Reason: G14. The alternative — keep every save forever — makes history unreadable and the DB grow without
+bound; diffs are a later optimisation and not needed for v1.
+
+## D62 — Paths are NFC, and a case-fold collision is refused (G16, settled)
+
+Settled 2026-12-21 by Autumn, before the S3 schema froze. The desktop replica lives on a case-insensitive
+macOS filesystem and macOS hands out NFD names, so a path has to mean one thing everywhere.
+
+- **NFC everywhere.** Every path entering the vault — a push op, ingest, the importer, the fs watcher — is
+  normalised to Unicode NFC **before** validation, storage and comparison. A device that sent an NFD path
+  gets the normalised `path`/`to_path` back in the op result and uses that spelling in its replica.
+- **Invalid UTF-8 and the structural rules stay refused** with `invalid` and the reason already in
+  `PathProblem` (`not_utf8`, `nul`, `backslash`, `slash`, `empty_segment`, `dot_segment`, `too_long`,
+  `not_markdown`, `empty_name`). Over 512 bytes is `too_long`; a note over 1 MiB is `too_large`.
+- **Case-fold collisions are refused, by name.** After NFC normalisation, a path whose case-folded form
+  equals that of a different **live** file is refused as `conflict` with reason `exists`, carrying the live
+  file's `head_hash` (so the client shows it as an ordinary conflict on that note). This covers every
+  segment (`Projects/a.md` vs `projects/a.md`) and a move whose destination collides. A tombstoned path does
+  not collide (it is not on disk). The `files` table carries `path_fold TEXT NOT NULL UNIQUE` (the folded,
+  NFC path) so the check is an index lookup and two racing pushes cannot both win.
+- **Reported, not guessed.** The importer dry run lists every path it normalised, every collision and every
+  refused path by rule; nothing is silently renamed. URL-awkward characters are allowed — paths travel in
+  JSON bodies and escaped query params, never as raw URL path segments.
+
+Reason: G16. Normalising only (or allowing case variants) would let two notes share one file on the Mac
+replica and lose words the first time it synced.

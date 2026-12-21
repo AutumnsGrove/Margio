@@ -96,7 +96,8 @@ CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);  -- schema_versio
 -- Every file in the vault: notes (.md) and attachments.
 CREATE TABLE files (
   id         INTEGER PRIMARY KEY,
-  path       TEXT NOT NULL UNIQUE,           -- vault-relative, '/'-separated, no leading slash
+  path       TEXT NOT NULL UNIQUE,           -- vault-relative, '/'-separated, no leading slash, NFC (D62)
+  path_fold  TEXT NOT NULL UNIQUE,           -- case-folded path, the collision key (D62)
   kind       TEXT NOT NULL CHECK (kind IN ('note','attachment')),
   head_hash  TEXT NOT NULL,                  -- sha256 hex of the exact bytes at head
   size       INTEGER NOT NULL CHECK (size >= 0),
@@ -186,8 +187,8 @@ Rules that ride with the schema:
 - **Paths**: vault-relative, `/` separators, UTF-8, at most 512 bytes, no leading or trailing `/`, no segment
   `.` or `..`, no `\` or NUL. A note path ends in `.md`. Only `attachments/` is reserved (pasted images);
   every other folder is a user folder. Folders are implicit in paths — an empty folder does not sync.
-  NFC normalisation, case-fold collisions and invalid UTF-8 are settled here before the schema freezes
-  (G16).
+  Paths are normalised to Unicode NFC on the way in; a path whose case-folded form collides with a different
+  live path is refused as `conflict: exists`, and `files.path_fold` holds the folded, NFC path (D62, G16).
 - **Wikilink resolution (D10)**: `[[Note]]` resolves by basename (without `.md`) among live notes, case-
   insensitively; a path in the link (`[[projects/ink/sync]]`) resolves exactly; ambiguity prefers the
   same folder, then the shortest path, then lexicographic order; unresolved is a dangling link (kept in the
@@ -200,9 +201,12 @@ Rules that ride with the schema:
 - **Daily notes**: `Journal/YYYY/YYYY-MM-DD.md`; created on first write through a normal outbox mutation.
 - **Delete then re-create**: a tombstoned path may be re-created with `note.create` (`base_hash` absent).
   `update`/`move` against a tombstoned file is refused with a deleted conflict — never a silent resurrection.
-- **History retention**: v1 keeps every version and every `sync_log` row. `ink prune` (later slice) is the
-  only thing that removes them, and when it does, `/api/sync/since` answers `410 resync_required` below the
-  retained floor.
+- **History retention**: consecutive `note.update` ops by one device on one path inside 5 minutes coalesce
+  into one `versions` row — the window's first version stays and its last row is replaced in place (D61,
+  G14). `sync_log` still keeps one row per accepted op and `note_contents` every content its log row needs,
+  so the cursor and pull are unchanged. v1 keeps every other version and every `sync_log` row. `ink prune`
+  (later slice) is the only thing that removes them, and when it does, `/api/sync/since` answers `410
+  resync_required` below the retained floor.
 - **Import attribution**: the importer writes versions attributed to `import` (or `reindex` for a rebuild)
   and never invents an `fs` version for a file it wrote itself.
 
@@ -477,8 +481,8 @@ land in. "Done when" is the gate — a slice is not done because the code exists
   CLI: `snapshot` (real `VACUUM INTO`, replacing the S1 no-op), `doctor` (binding, data dir writable, `.env`
   mode/owner via the read-only mount, db mode, backup heartbeat — exits non-zero with an actionable sentence
   naming each check), `reindex` (rebuild index from the vault without minting versions). Version retention
-  policy from G14 (coalescing consecutive same-device updates) and the G16 path edge cases (NFC, case-fold
-  collisions, invalid UTF-8) are decided here, before the schema freezes.
+  (D61, G14: coalescing consecutive same-device updates) and the path edge cases (D62, G16: NFC, case-fold
+  collisions, invalid UTF-8) were settled before the schema froze.
 - **Done when**: a `.md` dropped into the vault is indexed and versioned `fs` within 1 s; the push/pull path
   persists versions + `sync_log` in one transaction; deleting `ink.db` and running `reindex` restores
   identical notes/links/tags/FTS and heads on a seeded vault; the app's own writes do not echo back as `fs`

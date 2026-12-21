@@ -311,7 +311,7 @@ Each slice lands as a branch and a PR with docs in the same commit. Keep commits
 ## Remaining questions (deliberately open)
 
 Nothing blocks Phase 1; these are the ones left open on purpose and settled when their slice is scheduled.
-G5, G11 and G12 are settled (D56–D58); G14 and G16 before the S3 schema freezes; the G6 link audit,
+G5, G11, G12, G14 and G16 are settled (D56–D58, D61, D62); the G6 link audit,
 G13 renderer/log rules, G22 title rule and D35 frontmatter rule before S4; G15 before S3c; G1 at S8b. The rest:
 
 1. **Capture gesture**: the composer sheet and slip box are in the first usable cut (S6a); share-target from
