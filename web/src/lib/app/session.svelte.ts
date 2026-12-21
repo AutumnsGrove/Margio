@@ -363,14 +363,14 @@ export class InkSession {
   }
 
   /** Deletes a margin note (its reference and definition) and renumbers the rest (D65). */
-  async removeMarginNote(n: number): Promise<void> {
+  async removeMarginNote(label: string): Promise<void> {
     const before = this.content;
-    const next = deleteFootnote(this.content, n);
+    const next = deleteFootnote(this.content, label);
     if (next === before) return;
     this.content = next;
     await this.flushSave();
     this.toast = {
-      message: `Removed margin note ${n}`,
+      message: `Removed margin note ${label}`,
       undo: () => {
         this.content = before;
         void this.flushSave();

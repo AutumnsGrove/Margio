@@ -1021,3 +1021,17 @@ Settled 2026-12-21 from the pi-review pass on S4 (PR #18), each with a regressio
   than a conflicting `note.create`.
 - **Deleting a margin note is wired into the UI.** Each footnote item in Reading mode has a Remove button;
   `session.removeMarginNote` calls `deleteFootnote` (renumbering the rest, D65), saves, and offers Undo.
+
+## D68 — S4 review follow-up
+
+Settled 2026-12-21 from the second pi-review pass on S4 (PR #18), each with a regression test.
+
+- **Remote image detection resolves the src the way the browser does.** `remoteImageHost` parses the src with
+  `new URL(src, 'https://ink.invalid/')`; anything resolving to a different origin (`http(s)://`, `//`, `///`,
+  backslash forms) or to a non-http(s) scheme is gated behind the Load tap, while same-origin paths and the
+  CSP-allowed `blob:`/`data:` URLs stay local.
+- **Margin-note removal uses the source label, not the rendered index.** The Reading-mode renderer keeps
+  markdown-it-footnote's original `[^label]` on each item as `data-footnote-label`; the Remove button passes
+  that label to `deleteFootnote`, which deletes that label wherever it appears and renumbers numeric labels
+  after it (a named label is removed without renumbering), so notes with gaps or out-of-order references
+  delete the right margin note.

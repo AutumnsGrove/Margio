@@ -26,20 +26,25 @@ export function addFootnote(
 }
 
 /**
- * Deletes footnote `n` (both the reference and its definition) and renumbers the ones after it down by one,
- * so `[^3]` becomes `[^2]`. Definitions keep their order; other text is untouched.
+ * Deletes footnote `label` (both every reference and its definition). A numeric label also renumbers the
+ * ones after it down by one, so `[^3]` becomes `[^2]` (D65); a named label (`[^note]`) is simply removed.
+ * Definitions keep their order; other text is untouched.
  */
-export function deleteFootnote(text: string, n: number): string {
-  const escaped = String(n).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+export function deleteFootnote(text: string, label: string | number): string {
+  const labelText = String(label);
+  const escaped = labelText.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   // The definition line first (anchored at the line start), then any references in the text.
   let out = text
     .replace(new RegExp(`^\\[\\^${escaped}\\]:[^\\n]*\\n?`, 'gm'), '')
     .replace(new RegExp(`\\[\\^${escaped}\\]`, 'g'), '');
-  // Renumber every number greater than n down by one, in references and definitions.
-  out = out.replace(/\[\^(\d+)\]/g, (whole, num: string) => {
-    const k = Number(num);
-    return k > n ? `[^${k - 1}]` : whole;
-  });
+  if (/^\d+$/.test(labelText)) {
+    const n = Number(labelText);
+    // Renumber every number greater than n down by one, in references and definitions.
+    out = out.replace(/\[\^(\d+)\]/g, (whole, num: string) => {
+      const k = Number(num);
+      return k > n ? `[^${k - 1}]` : whole;
+    });
+  }
   // Tidy a doubled blank line left where the definition was.
   return out.replace(/\n{3,}$/, '\n\n');
 }

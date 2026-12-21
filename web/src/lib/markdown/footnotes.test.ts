@@ -26,6 +26,21 @@ describe('footnotes (D34 margin notes)', () => {
     expect(after).toBe('One[^1] two three[^2].\n\n[^1]: first\n[^2]: third\n');
   });
 
+  it('deletes by source label even when labels have gaps or are out of order', () => {
+    const before =
+      'Two first[^2] then one[^1] and three[^3].\n\n[^1]: first\n[^2]: second\n[^3]: third\n';
+    // [^2] is the first reference but its label is 2: deleting label 2 removes the middle definition,
+    // renumbers 3 down to 2, and leaves label 1 alone.
+    expect(deleteFootnote(before, '2')).toBe(
+      'Two first then one[^1] and three[^2].\n\n[^1]: first\n[^2]: third\n',
+    );
+  });
+
+  it('removes a named footnote without renumbering numeric ones', () => {
+    const before = 'Body[^n] and more[^1].\n\n[^n]: named\n[^1]: one\n';
+    expect(deleteFootnote(before, 'n')).toBe('Body and more[^1].\n\n[^1]: one\n');
+  });
+
   it('leaves the note alone when the number does not exist', () => {
     const before = 'Just text.\n';
     expect(deleteFootnote(before, 4)).toBe(before);

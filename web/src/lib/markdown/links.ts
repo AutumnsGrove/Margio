@@ -85,21 +85,30 @@ export function scanWikiLinks(text: string): WikiLink[] {
 }
 
 /**
- * The host of a remote image URL, for the "load from <host>" control (never the full URL in copy).
- * http(s):// and protocol-relative `//host/...` both count as remote: the production CSP allows
- * `img-src https:`, so a protocol-relative src would resolve over HTTPS and fetch without a tap.
+ * The host of a remote image URL, for the "load from <host>" control (never the full URL in copy). The
+ * src is resolved against a fixed placeholder origin exactly as a browser would resolve it on the page, so
+ * every spelling the browser would send off-origin counts as remote: `https://`, `//`, `///`, backslashes,
+ * and the odd-scheme forms. Anything that resolves to the same origin (a vault path, `/api/blobs/...`) and
+ * the `blob:`/`data:` URLs the CSP allows are local; any other scheme is gated too.
  */
+const LOCAL_ORIGIN = 'https://ink.invalid/';
+
 export function remoteImageHost(src: string): string | undefined {
   const s = src.trim();
+  if (s === '') return undefined;
+  if (/^(blob|data):/i.test(s)) return undefined;
   let url: URL;
   try {
-    if (s.startsWith('//') && !s.startsWith('///')) url = new URL(`https:${s}`);
-    else if (/^https?:\/\//i.test(s)) url = new URL(s);
-    else return undefined;
+    url = new URL(s, LOCAL_ORIGIN);
   } catch {
     return undefined;
   }
-  return url.host || undefined;
+  if (url.protocol === 'http:' || url.protocol === 'https:') {
+    if (url.origin === new URL(LOCAL_ORIGIN).origin) return undefined;
+    return url.host || 'the web';
+  }
+  // Any other scheme (javascript:, file:, ...) is never loaded on its own either.
+  return url.protocol.replace(/:$/, '') || 'the web';
 }
 
 /** True for an `http(s)://` image source: these never load on their own (G13, D65). */

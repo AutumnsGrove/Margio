@@ -74,10 +74,20 @@ describe('remote images', () => {
     expect(remoteImageHost('not a url')).toBeUndefined();
   });
 
-  it('treats a protocol-relative src as remote too', () => {
+  it('resolves the src like the browser does: every off-origin spelling is remote', () => {
     expect(isRemoteImage('//tracker.example/pixel.png')).toBe(true);
     expect(remoteImageHost('//tracker.example/pixel.png')).toBe('tracker.example');
     expect(remoteImageHost('  //tracker.example/p.png  ')).toBe('tracker.example');
-    expect(remoteImageHost('///not-a-host')).toBeUndefined();
+    // The browser resolves each of these to https://tracker.example/p.png on an https page.
+    expect(remoteImageHost('///tracker.example/p.png')).toBe('tracker.example');
+    expect(remoteImageHost('\\\\tracker.example\\p.png')).toBe('tracker.example');
+    // Same-origin paths and the CSP's allowed URL kinds stay local.
+    expect(remoteImageHost('/api/blobs/abc')).toBeUndefined();
+    expect(remoteImageHost('files/trail.png')).toBeUndefined();
+    expect(remoteImageHost('https:/tracker.example/p.png')).toBeUndefined();
+    expect(remoteImageHost('data:image/png;base64,AAAA')).toBeUndefined();
+    expect(remoteImageHost('blob:https://ink.invalid/x')).toBeUndefined();
+    // Any other scheme is gated rather than loaded.
+    expect(remoteImageHost('javascript:alert(1)')).toBe('javascript');
   });
 });

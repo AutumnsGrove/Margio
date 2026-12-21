@@ -22,15 +22,16 @@
   $effect(() => {
     if (!host || !html) return;
     // One Remove control per margin note; the shell renumbers the rest (D65).
-    for (const item of host.querySelectorAll('li.footnote-item')) {
+    for (const item of host.querySelectorAll<HTMLLIElement>('li.footnote-item')) {
       if (item.querySelector('.fn-remove')) continue;
-      const n = /^fn(\d+)$/.exec(item.id)?.[1];
-      if (!n) continue;
+      // The source label (not the rendered fnN sequence) is what the edit must match.
+      const label = item.dataset.footnoteLabel;
+      if (!label) continue;
       const button = document.createElement('button');
       button.type = 'button';
       button.className = 'fn-remove';
-      button.dataset.removeFootnote = n;
-      button.textContent = `Remove margin note ${n}`;
+      button.dataset.removeFootnote = label;
+      button.textContent = `Remove margin note ${label}`;
       item.append(button);
     }
     for (const pre of host.querySelectorAll('pre.mermaid')) {
@@ -66,7 +67,7 @@
     }
     const remove = el.closest<HTMLElement>('[data-remove-footnote]');
     if (remove) {
-      void session.removeMarginNote(Number(remove.dataset.removeFootnote));
+      void session.removeMarginNote(remove.dataset.removeFootnote ?? '');
       return;
     }
     const load = el.closest<HTMLElement>('.rimg-load');

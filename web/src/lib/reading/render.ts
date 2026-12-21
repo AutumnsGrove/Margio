@@ -57,6 +57,18 @@ function buildRenderer(highlights: Map<string, string>, lineOffset = 0): Markdow
   const md = new MarkdownIt({ html: false, linkify: false, typographer: false, breaks: false });
   md.use(footnote);
 
+  // Keep the source label on each footnote item: markdown-it-footnote's `fnN` ids are sequence numbers,
+  // while the note's own `[^label]` is what an edit must match (labels can have gaps or be out of order).
+  const footnoteOpen = md.renderer.rules.footnote_open;
+  if (footnoteOpen) {
+    md.renderer.rules.footnote_open = (tokens, idx, options, env, self) => {
+      const html = footnoteOpen(tokens, idx, options, env, self);
+      const label = (tokens[idx].meta as { label?: string } | null)?.label;
+      if (label === undefined) return html;
+      return html.replace('<li ', `<li data-footnote-label="${escapeHtml(String(label))}" `);
+    };
+  }
+
   md.renderer.rules.fence = (tokens, idx) => {
     const tok = tokens[idx];
     const info = tok.info.trim();

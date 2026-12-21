@@ -56,6 +56,18 @@ describe('renderReading: the basics', () => {
     expect(el.textContent).toContain('A margin note.');
   });
 
+  it('carries the source footnote label on each item, even with gaps or out-of-order refs', async () => {
+    const el = await render(
+      'Second[^2] then first[^1] and third[^3].\n\n[^1]: one\n[^2]: two\n[^3]: three\n',
+    );
+    const items = [...el.querySelectorAll('li.footnote-item')];
+    expect(items.map((li) => li.getAttribute('data-footnote-label'))).toEqual(['2', '1', '3']);
+    const named = await render('Body[^note].\n\n[^note]: named one\n');
+    expect(named.querySelector('li.footnote-item')?.getAttribute('data-footnote-label')).toBe(
+      'note',
+    );
+  });
+
   it('drops a javascript: link', async () => {
     const el = await render('[bad](javascript:alert(1))');
     const a = el.querySelector('a');
