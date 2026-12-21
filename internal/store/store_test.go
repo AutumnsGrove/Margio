@@ -1052,3 +1052,46 @@ func TestReindexRenamesNoteInNFDFolder(t *testing.T) {
 		t.Errorf("NFD path still on disk: exists=%v err=%v", exists, existsErr)
 	}
 }
+
+func TestListNotesHidesTheAppFolder(t *testing.T) {
+	s := newTestStore(t)
+	eng, _ := newTestEngine(s)
+	ctx := context.Background()
+	seed := []struct {
+		id            int64
+		path, content string
+	}{
+		{1, "_ink/settings.md", "---\ntimezone: America/New_York\nday_start: 0\n---\n"},
+		{2, "Inbox/thought.md", "A fleeting thought. #fleeting\n"},
+		{3, "xink/kept.md", "A folder whose name merely ends in ink.\n"},
+	}
+	for _, n := range seed {
+		if res := pushOne(t, eng, "dev1", n.id, sync.Op{Kind: sync.KindCreate, Path: n.path, Content: n.content}); res.Result != sync.ResultOK {
+			t.Fatalf("seed %s: %+v", n.path, res)
+		}
+	}
+	notes, _, err := s.ListNotes(ctx, "", "", "", 10)
+	if err != nil {
+		t.Fatalf("ListNotes: %v", err)
+	}
+	var paths []string
+	for _, n := range notes {
+		paths = append(paths, n.Path)
+	}
+	if !slices.Contains(paths, "Inbox/thought.md") || !slices.Contains(paths, "xink/kept.md") {
+		t.Fatalf("ListNotes paths = %v, want the inbox and xink notes", paths)
+	}
+	if slices.Contains(paths, "_ink/settings.md") {
+		t.Fatalf("ListNotes leaked the app folder: %v", paths)
+	}
+	// The folder and tag filters must not expose it either.
+	for _, folder := range []string{"_ink", ""} {
+		if got, _, ferr := s.ListNotes(ctx, folder, "", "", 10); ferr != nil || slices.ContainsFunc(got, func(n NoteSummary) bool { return n.Path == "_ink/settings.md" }) {
+			t.Fatalf("ListNotes(folder=%q) = %+v, %v", folder, got, ferr)
+		}
+	}
+	// A direct read still works: sync, versions and the settings page need it.
+	if note, err := s.NoteByPath(ctx, "_ink/settings.md"); err != nil || !strings.Contains(note.Content, "timezone:") {
+		t.Fatalf("NoteByPath(_ink/settings.md) = %+v, %v", note, err)
+	}
+}

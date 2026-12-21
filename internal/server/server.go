@@ -41,6 +41,7 @@ type Server struct {
 	data       *store.Store
 	eng        *sync.Engine
 	updateDir  string
+	now        func() time.Time
 }
 
 // Option configures a Server.
@@ -52,6 +53,13 @@ func WithData(s *store.Store, eng *sync.Engine) Option {
 	return func(srv *Server) {
 		srv.data = s
 		srv.eng = eng
+	}
+}
+
+// WithClock replaces the server's clock, which dates /api/today (D42, D75). Tests inject it.
+func WithClock(now func() time.Time) Option {
+	return func(srv *Server) {
+		srv.now = now
 	}
 }
 
@@ -71,6 +79,7 @@ func New(version string, log *slog.Logger, static fs.FS, cfg config.Config, opts
 		origins:    make(map[string]struct{}, len(cfg.AllowedOrigins)),
 		ownerLogin: cfg.OwnerLogin,
 		updateDir:  cfg.UpdateDir,
+		now:        time.Now,
 	}
 	for _, h := range cfg.AllowedHosts {
 		if h = strings.ToLower(strings.TrimSpace(h)); h != "" {
@@ -100,6 +109,7 @@ func New(version string, log *slog.Logger, static fs.FS, cfg config.Config, opts
 	s.mux.HandleFunc("POST /api/update", s.handleUpdatePost)
 	if s.data != nil && s.eng != nil {
 		s.mux.HandleFunc("GET /api/status", s.handleStatus)
+		s.mux.HandleFunc("GET /api/today", s.handleToday)
 		s.mux.HandleFunc("GET /api/notes", s.handleListNotes)
 		s.mux.HandleFunc("GET /api/notes/{path...}", s.handleGetNote)
 		s.mux.HandleFunc("GET /api/versions/{path...}", s.handleVersions)

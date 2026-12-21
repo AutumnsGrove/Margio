@@ -116,6 +116,9 @@ func (s *Store) ListNotes(ctx context.Context, folder, tag, cursor string, limit
 		args  []any
 	)
 	where = append(where, `f.deleted = 0`, `f.kind = 'note'`)
+	// _ink/ is the vault's app folder (D47, D75): its files sync, version and read by path, but they are
+	// never listed as notes (the settings file and future app data).
+	where = append(where, `substr(f.path, 1, 5) <> '_ink/'`)
 	if folder != "" {
 		where = append(where, `f.path LIKE ? ESCAPE '\'`)
 		args = append(args, likeEscape(folder)+"/%")
