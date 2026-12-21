@@ -844,6 +844,12 @@ pre.mermaid {
 
 /* Settings */
 .prefs {
+  /* Settings, Updates, More and the placeholder screens are direct children of .main (overflow: hidden):
+     the panel fills the column and scrolls its own content, or a short screen clips the bottom of it. */
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  width: 100%;
   max-width: 560px;
   margin: 0 auto;
   padding: 16px 20px 64px;
