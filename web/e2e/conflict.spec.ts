@@ -50,8 +50,9 @@ async function replaceNote(page: Page, content: string): Promise<void> {
   await page.keyboard.insertText(content);
 }
 
-/** Waits for the debounced local save and the failed push, so the edit is in the outbox. */
+/** Waits for the debounced local save and the failed push, so the edit is in the replica and the outbox. */
 async function waitOfflineSaved(page: Page): Promise<void> {
+  await expect(page.getByText('Saved', { exact: true })).toBeVisible({ timeout: 15_000 });
   await expect(page.getByText('Offline', { exact: true })).toBeVisible({ timeout: 15_000 });
 }
 

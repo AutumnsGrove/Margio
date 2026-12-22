@@ -1239,8 +1239,10 @@ Settled 2026-12-22 from the S8a plan review, Q&A round 14 and the build.
   failed precache fails the install rather than half-caching a shell. Navigations serve the cached shell at
   once and revalidate in the background (`cache: 'no-cache'`), announcing `shell-updated` when it changed;
   a `refresh-shell` message lets Reload update the cache before it reloads. `/api/*`, `/healthz`, non-GET,
-  cross-origin and every other path are never intercepted or cached. Registered in production builds only,
-  from `+layout.svelte`.
+  cross-origin and every other path are never intercepted or cached. SvelteKit's own generated shell
+  registers `/service-worker.js` on load (the static fallback carries the inline registration); the app
+  does not register it a second time, because two registrations in one load made Chromium install a second
+  worker.
 - **The sync triggers and pacing.** `web/src/lib/sync/loop.ts`: boot and manual syncs, `online`,
   `visibilitychange`→visible, a 30 s poll while visible, and a 500 ms debounce after a local write. Network
   failures back off 2 s → 60 s (capped, 0.8–1.0 jitter) and reset on the first success; a manual sync drops

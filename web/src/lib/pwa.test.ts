@@ -7,7 +7,7 @@ import masterSvg from '../../static/app-icon.svg?raw';
 // The manifest half of the installable-app rule (homelab project-start 2.16): the manifest is installable,
 // every icon it names exists at the size it claims, maskable art has its own entries and never shares a file
 // with "any", and the colours agree with the page and the master icon. The service worker's own test lives
-// in lib/sw/shell.test.ts (S8a) and the registration is in routes/+layout.svelte.
+// in lib/sw/shell.test.ts (S8a); SvelteKit's generated shell registers it.
 
 interface Icon {
   src: string;
