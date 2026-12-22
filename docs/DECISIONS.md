@@ -1336,3 +1336,18 @@ note content, and no real vault text is read.
 - Side finding for S5: reindexing 2,110 notes with no links takes ~14 s, but with a few wikilinks a note
   the same reindex goes past 3 minutes — `resolveLink` runs a `LIKE` scan over every live file for every
   link (`internal/store/index.go`). Right when the link index is S5's subject, not now.
+
+## D81 — Where S8b's history, trash and first-sync screens live
+
+Settled 2026-12-22 from her taste answers while S8b was being built (Q&A round 16).
+
+- **History is in both places.** The Links drawer gains a tab row — Links | History — and the note's ⋯ menu
+  gains a History row that opens the same versions list, diff and Restore controls as its own screen with
+  a Back to note button. The diff shows the selected version against the one before it (first version =
+  all additions), long unchanged runs collapse to an ellipsis with three lines of context, and Restoring
+  selects the new head the restore writes. Versions are newest first, as the server returns them.
+- **Trash is reachable from Settings > Your data and the phone's More tab**, nowhere else (no note-list
+  footer button). A trash row shows the title, the folder, and "deleted <when> on <device>", where another
+  device's id is shown as "Another device" since the API carries ids, not names.
+- **The first-sync screen shows itself on a fresh device** while the index and bodies arrive, then stays
+  reachable from Settings > Your data; it never blocks the phone's cold-start capture sheet.

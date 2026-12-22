@@ -4,12 +4,14 @@
   import Conflict from './Conflict.svelte';
   import DailyScreen from './DailyScreen.svelte';
   import Drawer from './Drawer.svelte';
+  import HistoryScreen from './HistoryScreen.svelte';
   import More from './More.svelte';
   import NoteColumn from './NoteColumn.svelte';
   import Placeholder from './Placeholder.svelte';
   import Rail from './Rail.svelte';
   import Settings from './Settings.svelte';
   import SlipBox from './SlipBox.svelte';
+  import TrashScreen from './TrashScreen.svelte';
   import TabBar from './TabBar.svelte';
   import Toast from './Toast.svelte';
   import Updates from './Updates.svelte';
@@ -58,7 +60,7 @@
     </main>
   </div>
 {:else}
-  <div class="app">
+  <div class="app" data-ready={session.ready}>
     <Rail {session} />
     <main class="main">
       {#if session.screen === 'note'}
@@ -75,6 +77,10 @@
         <SlipBox {session} />
       {:else if session.screen === 'conflict'}
         <Conflict {session} />
+      {:else if session.screen === 'history'}
+        <HistoryScreen {session} />
+      {:else if session.screen === 'trash'}
+        <TrashScreen {session} />
       {:else}
         {@const p = placeholders[session.screen]}
         <Placeholder title={p?.title ?? ''} body={p?.body ?? ''} {session} />

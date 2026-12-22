@@ -78,6 +78,7 @@
       void session.refreshToday();
       return;
     }
+    if (id === 'data') void session.refreshTrash();
     session.prefsPage = id;
   }
 
@@ -328,9 +329,17 @@
       <ChevronLeft size={15} aria-hidden="true" /> Settings
     </button>
     <h1>Your data</h1>
-    <p class="dim">
-      Notes are plain markdown files in the vault directory on the server. Nothing here locks them
-      in. Export and backup arrive with their own slices.
-    </p>
+    <div class="card">
+      <h2>Your data</h2>
+      <div class="row2">
+        <button class="btn sm" type="button" onclick={() => void session.openTrash()}>
+          Trash ({session.trash.length})
+        </button>
+      </div>
+      <p class="faint">
+        The vault is plain markdown on the server. Deleted notes stay in the trash and come back
+        with Restore.
+      </p>
+    </div>
   {/if}
 </section>

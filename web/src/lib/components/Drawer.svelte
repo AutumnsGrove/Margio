@@ -3,6 +3,7 @@
 
   import { folderOf, titleOf } from '../app/paths';
   import type { InkSession, NoteTab } from '../app/session.svelte';
+  import HistoryPanel from './HistoryPanel.svelte';
 
   let { session }: { session: InkSession } = $props();
 
@@ -28,12 +29,20 @@
   });
 
   const kind = $derived(session.drawer === false ? 'notes' : session.drawer.kind);
+  // The Links drawer also carries the note's version history as a second tab (S8b, G3).
+  let linkTab = $state<'links' | 'history'>('links');
+
+  $effect(() => {
+    if (session.drawer !== false && session.drawer.kind === 'links' && linkTab === 'history') {
+      void session.loadHistory(session.currentPath);
+    }
+  });
 </script>
 
 <div class="scrim" role="presentation" onclick={() => (session.drawer = false)}></div>
 <aside class="panel" aria-label={kind === 'notes' ? 'Note list' : 'Links'}>
   <div class="panel-head">
-    <h2>{kind === 'notes' ? 'Notes' : 'Links'}</h2>
+    <h2>{kind === 'notes' ? 'Notes' : linkTab === 'links' ? 'Links' : 'History'}</h2>
     {#if kind === 'notes'}
       <button class="btn sm accent" type="button" onclick={() => session.openCapture('note')}>
         <Plus size={14} aria-hidden="true" /> New note
@@ -101,30 +110,54 @@
       {/if}
     </div>
   {:else}
-    <div class="scroll">
-      <section class="card" aria-label="Backlinks">
-        <h2>Linked from</h2>
-        {#if (session.links?.backlinks ?? []).length === 0}
-          <p class="faint">Nothing links here yet.</p>
-        {:else}
-          {#each session.links?.backlinks ?? [] as b (b.path)}
-            <button class="note-item" type="button" onclick={() => session.openNote(b.path)}>
-              <span class="t">{titleOf(b.path)}</span>
-              <span class="p">{b.kind}</span>
-            </button>
-          {/each}
-        {/if}
-      </section>
-      <section class="card" aria-label="Links out">
-        <h2>Links out</h2>
-        {#if (session.links?.outgoing ?? []).length === 0}
-          <p class="faint">This note links nowhere yet.</p>
-        {:else}
-          {#each session.links?.outgoing ?? [] as o (o.dst_raw)}
-            <p>{o.dst_raw} <span class="faint">{o.dst_path ? '' : 'not written yet'}</span></p>
-          {/each}
-        {/if}
-      </section>
+    <div class="tabs" role="tablist" aria-label="Note details">
+      <button
+        type="button"
+        role="tab"
+        aria-selected={linkTab === 'links'}
+        onclick={() => (linkTab = 'links')}
+      >
+        Links
+      </button>
+      <button
+        type="button"
+        role="tab"
+        aria-selected={linkTab === 'history'}
+        onclick={() => (linkTab = 'history')}
+      >
+        History
+      </button>
     </div>
+    {#if linkTab === 'history'}
+      <div class="scroll">
+        <HistoryPanel {session} />
+      </div>
+    {:else}
+      <div class="scroll">
+        <section class="card" aria-label="Backlinks">
+          <h2>Linked from</h2>
+          {#if (session.links?.backlinks ?? []).length === 0}
+            <p class="faint">Nothing links here yet.</p>
+          {:else}
+            {#each session.links?.backlinks ?? [] as b (b.path)}
+              <button class="note-item" type="button" onclick={() => session.openNote(b.path)}>
+                <span class="t">{titleOf(b.path)}</span>
+                <span class="p">{b.kind}</span>
+              </button>
+            {/each}
+          {/if}
+        </section>
+        <section class="card" aria-label="Links out">
+          <h2>Links out</h2>
+          {#if (session.links?.outgoing ?? []).length === 0}
+            <p class="faint">This note links nowhere yet.</p>
+          {:else}
+            {#each session.links?.outgoing ?? [] as o (o.dst_raw)}
+              <p>{o.dst_raw} <span class="faint">{o.dst_path ? '' : 'not written yet'}</span></p>
+            {/each}
+          {/if}
+        </section>
+      </div>
+    {/if}
   {/if}
 </aside>

@@ -44,7 +44,16 @@ import { IdbReplica, newDeviceId } from '../store/replica';
 import { SyncClient, type ClientSyncReport, type ResolutionChoice } from '../sync/client';
 import { SyncLoop, originLock } from '../sync/loop';
 import { recentPaths, textBytes, type SizingMode } from '../sync/sizing';
-import type { OutboxEntry } from '../sync/types';
+import type { OutboxEntry, VersionRow } from '../sync/types';
+import {
+  deviceLabel,
+  diffCounts,
+  formatWhen,
+  versionDiff,
+  versionKindLabel,
+  versionSummary,
+  type DiffLine,
+} from './history';
 
 export type SyncDot = 'saved' | 'saving' | 'syncing' | 'offline' | 'conflict' | 'failed';
 
@@ -59,7 +68,9 @@ export type ScreenName =
   | 'inbox'
   | 'literature'
   | 'graph'
-  | 'conflict';
+  | 'conflict'
+  | 'history'
+  | 'trash';
 
 export type { ConflictKind, ConflictView } from './conflict';
 
@@ -115,6 +126,8 @@ export class InkSession {
   private updateTimer: ReturnType<typeof setTimeout> | null = null;
 
   booting = $state(true);
+  /** True once the first background sync pass after boot has finished (or failed offline). */
+  ready = $state(false);
   bootError = $state<string | null>(null);
   /** The build this shell was served with (stamped into the page, G10). */
   build = $state('');
@@ -151,6 +164,25 @@ export class InkSession {
   });
   /** Per conflict: whether a clean merge can be one tap, and its merged text (G7). */
   conflictPreviews = $state<Record<number, { clean: boolean; merged: string }>>({});
+  // --- version history and trash (S8b, G3) --------------------------------------------------------------
+  /** The note whose history is loaded (the note drawer's History tab or the full screen). */
+  historyPath = $state<string | null>(null);
+  versions = $state<VersionRow[]>([]);
+  versionsLoading = $state(false);
+  versionsError = $state<string | null>(null);
+  versionSel = $state<number | null>(null);
+  versionDiff = $state<DiffLine[]>([]);
+  versionDiffLoading = $state(false);
+  restoreAskId = $state<number | null>(null);
+  trash = $state<
+    {
+      path: string;
+      title: string;
+      folder: string;
+      deletedAt: number;
+      deletedByLabel: string;
+    }[]
+  >([]);
   /** The conflict the conflict screen is showing. */
   conflictView = $state<ConflictView | null>(null);
   links = $state<LinkInfo | null>(null);
@@ -242,7 +274,11 @@ export class InkSession {
       }
     }
     await this.refreshToday();
-    await this.syncNow();
+    try {
+      await this.syncNow();
+    } finally {
+      this.ready = true;
+    }
   }
 
   // --- this device: sizing, persist and storage stats (D39, D44, G4, D79) ------------------------------
@@ -1369,12 +1405,228 @@ export class InkSession {
 
   // --- navigation --------------------------------------------------------------------------------------
 
+  // --- version history (S8b, G3) ------------------------------------------------------------------------
+
+  /**
+   * Loads the note's version list from the server and shows the newest version's diff. History is server
+   * data: offline it says so and the note keeps working (D79).
+   */
+  async loadHistory(path?: string | null): Promise<void> {
+    const target = path ?? this.currentPath;
+    if (!target) return;
+    if (this.historyPath !== target) {
+      this.historyPath = target;
+      this.versionSel = null;
+      this.versionDiff = [];
+      this.restoreAskId = null;
+    }
+    this.versionsLoading = true;
+    this.versionsError = null;
+    try {
+      if (!this.api) throw new Error('no api');
+      const { versions } = await this.api.versions(target);
+      this.versions = versions;
+      const sel = versions.find((v) => v.id === this.versionSel) ?? versions[0];
+      if (!sel) {
+        this.versionSel = null;
+        this.versionDiff = [];
+        return;
+      }
+      await this.selectVersion(sel.id);
+    } catch {
+      this.versions = [];
+      this.versionDiff = [];
+      this.versionsError =
+        'History needs a connection to your server. Your notes keep working offline.';
+    } finally {
+      this.versionsLoading = false;
+    }
+  }
+
+  /** Selects one version and diffs it against the version before it. */
+  async selectVersion(id: number): Promise<void> {
+    this.versionSel = id;
+    const idx = this.versions.findIndex((v) => v.id === id);
+    const row = this.versions[idx];
+    this.restoreAskId = null;
+    this.versionDiff = [];
+    if (!row || !this.api) return;
+    this.versionDiffLoading = true;
+    try {
+      const transport = this.api.transport;
+      const cur = await transport.content(row.hash);
+      const prev = idx >= 0 ? this.versions[idx + 1] : undefined;
+      const before = prev ? await transport.content(prev.hash) : null;
+      if (this.versionSel === id) this.versionDiff = versionDiff(before, cur);
+    } catch {
+      if (this.versionSel === id) this.versionDiff = [];
+    } finally {
+      if (this.versionSel === id) this.versionDiffLoading = false;
+    }
+  }
+
+  /** The summary of the selected version, for the changes header. */
+  selectedVersionNote(): string {
+    const row = this.versions.find((v) => v.id === this.versionSel);
+    if (!row) return '';
+    return versionSummary(row.kind, diffCounts(this.versionDiff));
+  }
+
+  versionKind(kind: string): string {
+    return versionKindLabel(kind);
+  }
+
+  versionWhen(ts: number): string {
+    return formatWhen(ts);
+  }
+
+  versionDevice(device: string): string {
+    return deviceLabel(device, this.deviceId, this.deviceNameLabel());
+  }
+
+  private deviceNameLabel(): string {
+    try {
+      return localStorage.getItem('ink-device-name') ?? 'This browser';
+    } catch {
+      return 'This device';
+    }
+  }
+
+  askRestoreVersion(id: number): void {
+    this.restoreAskId = id;
+  }
+
+  cancelRestoreVersion(): void {
+    this.restoreAskId = null;
+  }
+
+  /** Opens the note's history as its own screen (from the note menu). */
+  async openHistoryScreen(): Promise<void> {
+    if (!this.currentPath) return;
+    await this.flushSave();
+    this.drawer = false;
+    this.moreOpen = false;
+    this.screen = 'history';
+    await this.loadHistory(this.currentPath);
+  }
+
+  backFromHistory(): void {
+    this.screen = 'note';
+  }
+
+  /**
+   * Restores a version as a NEW version on top of today's head (G3): nothing is removed from history.
+   * Goes through the ordinary sync outbox, so it queues offline like any edit.
+   */
+  async restoreVersion(id: number): Promise<void> {
+    const row = this.versions.find((v) => v.id === id);
+    const path = this.historyPath;
+    if (!row || !path || !this.client || !this.api) return;
+    let content: string;
+    try {
+      content = await this.api.transport.content(row.hash);
+    } catch {
+      this.toast = { message: 'That version could not be loaded. Connect and try again.' };
+      return;
+    }
+    try {
+      const current = this.replica ? await this.replica.read((tx) => tx.getNote(path)) : undefined;
+      if (current && !current.deleted) await this.client.update(path, content);
+      else await this.client.create(path, content);
+    } catch {
+      this.toast = { message: 'That version could not be restored.' };
+      return;
+    }
+    this.restoreAskId = null;
+    this.toast = { message: 'Restored as a new version' };
+    if (this.currentPath === path && this.content === this.savedContent) {
+      this.content = content;
+      this.savedContent = content;
+    }
+    this.pushSoon();
+    // After the restore lands, show the new head: it is the newest version in the list.
+    this.versionSel = null;
+    void this.syncNow().then(async () => {
+      if (this.historyPath === path) await this.loadHistory(path);
+      await this.refreshNotes();
+    });
+  }
+
+  // --- trash (S8b, G3): deleted notes are tombstones and can always come back ---------------------------
+
+  /** Reads the tombstoned rows of the replica's index for the Trash screen. */
+  async refreshTrash(): Promise<void> {
+    if (!this.replica) return;
+    const rows = await this.replica.read((tx) => tx.allNotes());
+    const meta = await this.replica.read((tx) => tx.getMeta());
+    const selfId = meta?.deviceId ?? this.deviceId;
+    const selfName = meta?.deviceName ?? this.deviceNameLabel();
+    this.trash = rows
+      .filter((n) => n.deleted && !n.path.startsWith('_ink/'))
+      .map((n) => ({
+        path: n.path,
+        title: titleOf(n.path),
+        folder: folderOf(n.path),
+        deletedAt: n.deletedAt ?? n.updatedAt,
+        deletedByLabel: deviceLabel(n.deletedBy ?? '', selfId, selfName),
+      }))
+      .sort((a, b) => b.deletedAt - a.deletedAt);
+  }
+
+  /** Opens the Trash screen and loads its list. */
+  async openTrash(): Promise<void> {
+    await this.refreshTrash();
+    this.screen = 'trash';
+    this.drawer = false;
+    this.moreOpen = false;
+  }
+
+  /**
+   * Restores a trashed note to its old path with its last words, fetched from the head hash when this
+   * device does not hold the body (D79). It is a normal `note.create`, so it queues offline too.
+   */
+  async restoreFromTrash(path: string): Promise<void> {
+    if (!this.client || !this.replica || !this.api) return;
+    const row = await this.replica.read((tx) => tx.getNote(path));
+    const title = titleOf(path);
+    if (!row || !row.deleted) {
+      this.toast = { message: `${title} is not in the trash.` };
+      return;
+    }
+    if (this.notes.some((n) => foldPath(n.path) === foldPath(path))) {
+      this.toast = { message: `${title} could not be restored: that name is taken now.` };
+      return;
+    }
+    let content: string;
+    try {
+      content = await this.api.transport.content(row.hash);
+    } catch {
+      this.toast = { message: 'Connect to restore this note.' };
+      return;
+    }
+    try {
+      await this.client.create(path, content);
+    } catch {
+      this.toast = { message: `${title} could not be restored.` };
+      return;
+    }
+    this.toast = { message: `Restored ${title}` };
+    await this.refreshTrash();
+    this.pushSoon();
+    await this.openNote(path);
+    void this.syncNow();
+  }
+
   go(screen: ScreenName): void {
     if (screen === 'prefs') this.prefsPage = 'root';
     if (screen === 'daily') {
       this.drawer = false;
       this.moreOpen = false;
       void this.openToday();
+      return;
+    }
+    if (screen === 'trash') {
+      void this.openTrash();
       return;
     }
     this.screen = screen;
