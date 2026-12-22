@@ -241,7 +241,9 @@ Rules that ride with the schema:
 
 ## 4. HTTP API (v1 contract — shapes frozen at S3)
 
-Every `/api/*` response carries `X-Ink-Epoch` (D58; `/healthz` stays exactly its two fields).
+Every `/api/*` response carries `X-Ink-Epoch` (D58) and `X-Ink-Build` (G10: the build the server is serving;
+the shell it serves is stamped with the same build; `/healthz` stays exactly its two fields and carries no
+header).
 JSON UTF-8. Errors are `{"error":{"code":"…","message":"…"}}` with a short message that never contains note
 content: `invalid` 400, `unauthorized` 401, `forbidden` 403, `not_found` 404, `method_not_allowed` 405,
 `conflict` 409, `gap` 409, `resync_required` 410, `too_large` 413, `internal` 500. Note paths in routes are
