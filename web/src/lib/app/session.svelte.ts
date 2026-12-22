@@ -45,6 +45,7 @@ import { SyncClient, type ClientSyncReport, type ResolutionChoice } from '../syn
 import { SyncLoop, originLock } from '../sync/loop';
 import { recentPaths, textBytes, type SizingMode } from '../sync/sizing';
 import type { OutboxEntry, VersionRow } from '../sync/types';
+import { buildZip, exportName } from './zip';
 import {
   deviceLabel,
   diffCounts,
@@ -1404,6 +1405,60 @@ export class InkSession {
   }
 
   // --- navigation --------------------------------------------------------------------------------------
+
+  // --- export (S8b, G8, D79) ----------------------------------------------------------------------------
+
+  /**
+   * Downloads every live note body this device holds as a zip, straight from the replica — the server may
+   * be down or the browser offline. Returns how many notes went in.
+   */
+  async exportAll(): Promise<number> {
+    if (!this.replica) return 0;
+    const rows = await this.replica.read((tx) => tx.allNotes());
+    const live = rows.filter(
+      (n) => !n.deleted && n.hasBody !== false && !n.path.startsWith('_ink/'),
+    );
+    const enc = new TextEncoder();
+    const zip = buildZip(
+      live.map((n) => ({
+        path: n.path,
+        data: enc.encode(n.content),
+        mtime: new Date(n.updatedAt),
+      })),
+    );
+    this.download(
+      exportName(new Date()),
+      new Blob([zip.buffer as ArrayBuffer], { type: 'application/zip' }),
+    );
+    this.toast = {
+      message: `Exported ${live.length} ${live.length === 1 ? 'note' : 'notes'}`,
+    };
+    return live.length;
+  }
+
+  /** Downloads the open note's words as a markdown file (the old-outbox warning's export). */
+  exportCurrent(): boolean {
+    if (!this.currentPath) {
+      this.toast = { message: 'Open the note you want to export first.' };
+      return false;
+    }
+    const name = this.currentPath.split('/').pop() ?? 'note.md';
+    const bytes = new Uint8Array(new TextEncoder().encode(this.content));
+    this.download(name, new Blob([bytes], { type: 'text/markdown;charset=utf-8' }));
+    this.toast = { message: `Exported ${name}` };
+    return true;
+  }
+
+  private download(filename: string, blob: Blob): void {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
 
   // --- version history (S8b, G3) ------------------------------------------------------------------------
 

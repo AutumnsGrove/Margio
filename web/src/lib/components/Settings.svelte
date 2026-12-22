@@ -184,6 +184,9 @@
             export the note now.
           </span>
         </div>
+        <button class="btn sm" type="button" onclick={() => session.exportCurrent()}>
+          Export note
+        </button>
       </div>
     {/if}
     <div class="card">
@@ -332,13 +335,17 @@
     <div class="card">
       <h2>Your data</h2>
       <div class="row2">
+        <button class="btn sm" type="button" onclick={() => void session.exportAll()}>
+          Export all notes
+        </button>
         <button class="btn sm" type="button" onclick={() => void session.openTrash()}>
           Trash ({session.trash.length})
         </button>
       </div>
       <p class="faint">
-        The vault is plain markdown on the server. Deleted notes stay in the trash and come back
-        with Restore.
+        The vault is plain markdown on the server. This export is a zip of the notes on this device
+        and works even if the server is down. Deleted notes stay in the trash and come back with
+        Restore.
       </p>
     </div>
   {/if}
