@@ -859,22 +859,42 @@ export class SyncClient {
    * body is not on this device and the network cannot reach it.
    */
   async openBody(path: string): Promise<string | null> {
-    const note = await this.replica.read((tx) => tx.getNote(path));
-    if (!note || note.deleted) return null;
-    const now = this.clock.now();
-    if (holdsBody(note)) {
-      await this.touch(path, now);
-      return note.content;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const note = await this.replica.read((tx) => tx.getNote(path));
+      if (!note || note.deleted) return null;
+      const now = this.clock.now();
+      if (holdsBody(note)) {
+        await this.touch(path, now);
+        return note.content;
+      }
+      if (!note.hash) return null;
+      const content = await this.transport.content(note.hash);
+      const landed = await this.replica.transaction(async (tx) => {
+        const cur = await tx.getNote(path);
+        if (!cur || cur.deleted) return null;
+        // A sync pull may have brought a newer head while the body was fetching: never roll the row
+        // back to the hash this fetch started from (the cursor already passed the newer op).
+        if (cur.hash !== note.hash) return cur;
+        const next: NoteRecord = {
+          ...cur,
+          hash: note.hash,
+          content,
+          hasBody: true,
+          openedAt: now,
+        };
+        await tx.putNote(next);
+        return next;
+      });
+      if (!landed) return null;
+      if (landed.hash === note.hash) {
+        // The path being opened is protected from eviction during this enforce (it may not yet be the
+        // session's currentPath in titles mode or at the medium caps).
+        await this.enforceSizing([path]);
+        return content;
+      }
+      // A newer head landed mid-fetch: go round again with the new hash (it may already have a body).
     }
-    if (!note.hash) return null;
-    const content = await this.transport.content(note.hash);
-    await this.replica.transaction(async (tx) => {
-      const cur = await tx.getNote(path);
-      if (!cur || cur.deleted) return;
-      await tx.putNote({ ...cur, hash: note.hash, content, hasBody: true, openedAt: now });
-    });
-    await this.enforceSizing();
-    return content;
+    throw new Error(`sync: ${path} kept changing while opening`);
   }
 
   /** Records that a note was opened on this device (LRU for the medium cache). */
@@ -912,7 +932,7 @@ export class SyncClient {
         got++;
       }
     });
-    if (got > 0) await this.enforceSizing();
+    if (got > 0) await this.enforceSizing(rows.keys());
     return got;
   }
 
@@ -980,9 +1000,11 @@ export class SyncClient {
     return this.replica.read((tx) => tx.allAttachments());
   }
 
-  /** Drops bodies beyond this device's sizing policy, keeping their index rows (D44, D79). */
-  async enforceSizing(): Promise<void> {
-    const policy = await this.effectivePolicy();
+  /** Drops bodies beyond this device's sizing policy, keeping their index rows (D44, D79). Paths passed
+   * in (a note being opened or just prefetched) are protected for this pass even if the caller has not
+   * recorded them as the open note yet. */
+  async enforceSizing(extraProtected: Iterable<string> = []): Promise<void> {
+    const policy = await this.effectivePolicy(extraProtected);
     const notes = await this.replica.read((tx) => tx.allNotes());
     const { evict } = selectBodies(notes, policy);
     if (evict.length === 0) return;
@@ -999,9 +1021,10 @@ export class SyncClient {
   }
 
   /** The sizing policy plus every path with an unresolved outbox entry: those are never evicted. */
-  private async effectivePolicy(): Promise<SizingPolicy> {
+  private async effectivePolicy(extra: Iterable<string> = []): Promise<SizingPolicy> {
     const outbox = await this.replica.read((tx) => tx.outbox());
     const protectedPaths = new Set(this.sizing.protectedPaths ?? []);
+    for (const p of extra) protectedPaths.add(p);
     for (const p of touchedPaths(outbox)) protectedPaths.add(p);
     return { ...this.sizing, protectedPaths };
   }

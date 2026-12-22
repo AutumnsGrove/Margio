@@ -183,11 +183,21 @@ export class InkSession {
   firstSync = $state<{
     fresh: boolean;
     interrupted: boolean;
+    /** True once a sync pass has succeeded, so the index (all live notes) is here in full. */
+    indexSynced: boolean;
     serverTotal: number;
     total: number;
     held: number;
     needed: number;
-  }>({ fresh: false, interrupted: false, serverTotal: 0, total: 0, held: 0, needed: 0 });
+  }>({
+    fresh: false,
+    interrupted: false,
+    indexSynced: false,
+    serverTotal: 0,
+    total: 0,
+    held: 0,
+    needed: 0,
+  });
   trash = $state<
     {
       path: string;
@@ -310,20 +320,37 @@ export class InkSession {
     }
   }
 
-  /** True when the index and the bodies this device's sizing wants have all arrived. */
+  /** True when the index and the bodies this device's sizing wants have all arrived. The index is
+   * settled by a successful sync pass (the server's count includes `_ink/` notes and may drift), so
+   * after that only the wanted bodies decide. Before it, the server's count is the best guide. */
   firstSyncComplete(): boolean {
     const f = this.firstSync;
-    const total = Math.max(f.serverTotal, f.total);
-    if (total === 0) return true;
-    if (f.total < total) return false;
+    if (!f.indexSynced) {
+      if (f.serverTotal === 0 && f.total === 0) return true;
+      return f.total > 0 && f.total >= f.serverTotal;
+    }
+    if (f.total === 0) return true;
     if (this.deviceSizing === 'titles') return true;
     return f.held >= f.needed;
+  }
+
+  /** The list itself has arrived (every live note's title and path). */
+  firstSyncListDone(): boolean {
+    const f = this.firstSync;
+    if (f.indexSynced) return true;
+    return f.total > 0 && f.total >= Math.max(f.serverTotal, 1);
+  }
+
+  /** The notes total to show: the synced count once the index is complete, the server's before it. */
+  firstSyncTotal(): number {
+    const f = this.firstSync;
+    return f.indexSynced ? f.total : Math.max(f.serverTotal, f.total);
   }
 
   /** 0 to 100 for the first-sync progress bar: the index first, then the bodies. */
   firstSyncPercent(): number {
     const f = this.firstSync;
-    if (f.serverTotal > 0 && f.total < f.serverTotal) {
+    if (!f.indexSynced && f.serverTotal > 0 && f.total < f.serverTotal) {
       return Math.max(0, Math.round((f.total / f.serverTotal) * 100));
     }
     if (this.firstSyncComplete()) return 100;
@@ -516,6 +543,8 @@ export class InkSession {
     if (this.conflicts.length > 0 || report.conflicts > 0) this.syncDot = 'conflict';
     else if (report.failed > 0) this.syncDot = 'failed';
     else this.syncDot = 'saved';
+    // A successful pass means the whole index is here, whatever the server's `_ink/`-inclusive count says.
+    this.firstSync.indexSynced = true;
     if (this.firstSync.interrupted && this.firstSyncComplete()) this.firstSync.interrupted = false;
     if (this.currentPath && this.content === this.savedContent) await this.reloadFromReplica();
   }
@@ -633,12 +662,16 @@ export class InkSession {
   }
 
   private async reloadFromReplica(): Promise<void> {
-    if (!this.replica || !this.currentPath) return;
-    const note = await this.replica.read((tx) => tx.getNote(this.currentPath as string));
-    if (note && !note.deleted) {
-      this.content = note.content;
-      this.savedContent = note.content;
-    }
+    const path = this.currentPath;
+    if (!this.replica || !path) return;
+    const note = await this.replica.read((tx) => tx.getNote(path));
+    if (!note || note.deleted) return;
+    // Never clobber editor words typed while the read was in flight: if the path changed or there are
+    // unsaved edits now, the next save flushes and pushes them instead.
+    if (this.currentPath !== path || this.content !== this.savedContent) return;
+    if (note.content === this.savedContent) return;
+    this.content = note.content;
+    this.savedContent = note.content;
   }
 
   async openNote(path: string): Promise<void> {
@@ -1081,6 +1114,7 @@ export class InkSession {
       .sort((a, b) => b.updated_at - a.updated_at);
     if (moves && this.currentPath === path) {
       this.currentPath = target;
+      this.applySizing();
       void this.loadLinks(target);
     }
     this.pushSoon();
@@ -1127,6 +1161,7 @@ export class InkSession {
       .sort((a, b) => b.updated_at - a.updated_at);
     if (moves && this.currentPath === path) {
       this.currentPath = target;
+      this.applySizing();
       void this.loadLinks(target);
     }
     this.pushSoon();
@@ -1270,6 +1305,7 @@ export class InkSession {
     }
     const now = Date.now();
     this.currentPath = target.path;
+    this.applySizing();
     this.notes = this.notes
       .map((n) =>
         n.path === from ? { ...n, path: target.path, title: target.title, updated_at: now } : n,
@@ -1300,6 +1336,7 @@ export class InkSession {
       return;
     }
     this.currentPath = null;
+    this.applySizing();
     this.content = '';
     this.savedContent = '';
     this.links = null;

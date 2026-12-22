@@ -5,12 +5,10 @@
 
   let { session }: { session: InkSession } = $props();
 
-  const total = $derived(Math.max(session.firstSync.serverTotal, session.firstSync.total));
+  const total = $derived(session.firstSyncTotal());
   const percent = $derived(session.firstSyncPercent());
   const done = $derived(session.firstSyncComplete());
-  const listDone = $derived(
-    session.firstSync.total > 0 && session.firstSync.total >= Math.max(total, 1),
-  );
+  const listDone = $derived(session.firstSyncListDone());
 </script>
 
 <section class="prefs firstsync" aria-label="Setting up this device">

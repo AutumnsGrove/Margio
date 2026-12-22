@@ -1351,3 +1351,27 @@ Settled 2026-12-22 from her taste answers while S8b was being built (Q&A round 1
   device's id is shown as "Another device" since the API carries ids, not names.
 - **The first-sync screen shows itself on a fresh device** while the index and bodies arrive, then stays
   reachable from Settings > Your data; it never blocks the phone's cold-start capture sheet.
+
+## D82 — S8b review fixes: opening bodies, protecting the open note, first-sync completion
+
+Fixed 2026-12-22 after the pi-review round and the first e2e run on PR #27.
+
+- **`openBody` never rolls a head back.** The body fetch is by hash outside the transaction; inside it the
+  row is written only when `cur.hash` still equals the hash fetched. If a pull landed a newer head while
+  the fetch was in flight, the write is skipped and the open goes round again with the new hash (up to
+  three tries, then an error rather than a stale word). Same guard style as `prefetch`.
+- **The path being opened/prefetched is protected during its enforce.** `enforceSizing(extraProtected)`
+  takes paths to keep for that pass, and `openBody(path)` / `prefetch(paths)` pass their own paths; the
+  session also re-applies its sizing (`applySizing()`) whenever `currentPath` changes (delete, rename,
+  move, slip-box moves), so titles mode and the medium caps never evict the open note mid-open and the
+  next `reloadFromReplica` cannot blank the editor.
+- **First-sync completion follows a successful sync pass, not `/api/status`'s count.** The server's
+  `notes` count includes `_ink/` notes and can drift; `firstSync.indexSynced` becomes true when a sync
+  pass succeeds, and from then on completion depends only on the index being here and the bodies this
+  device's sizing wants having arrived. Before that, the server count is the guide. The screen shows the
+  synced total once the index is complete.
+- **`reloadFromReplica` never clobbers in-flight typing.** The replica read is asynchronous; the row is
+  only written to the editor when the same note is still open and `content === savedContent` after the
+  read too. Previously a sync that finished between the click and the first keystroke could reset the
+  editor to the replica's older text and leave the debounced save with nothing to push (the CI e2e
+  failure on `menu.spec` "delete confirms once"). Regression test in `session.test.ts`.

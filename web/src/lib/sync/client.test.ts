@@ -1137,7 +1137,7 @@ describe('the phone cache and attachments (S8b)', () => {
     expect(phone.replica.note('two.md')).toMatchObject({ content: '', hasBody: false });
   });
 
-  it('titles mode keeps index rows only and evicts an opened body unless it is protected', async () => {
+  it('titles mode keeps index rows only and protects a note while it is being opened', async () => {
     const server = new FakeServer();
     const a = makeClient('dev-a', server);
     await a.ready;
@@ -1150,14 +1150,12 @@ describe('the phone cache and attachments (S8b)', () => {
     await phone.client.sync();
     expect(phone.replica.note('notes/a.md')?.hasBody).toBe(false);
 
-    // Open while not protected: the body arrives, then enforce evicts it straight back to the index.
-    expect(await phone.client.openBody('notes/a.md')).toBe('words\n');
-    expect(phone.replica.note('notes/a.md')?.hasBody).toBe(false);
-
-    // Protected: opening hydrates and keeps the body.
-    phone.client.setSizing({ mode: 'titles', protectedPaths: ['notes/a.md'] });
+    // Open while not yet recorded as the session's open note: the body arrives and the enforce that
+    // follows protects the path being opened, so titles mode does not evict it straight back.
     expect(await phone.client.openBody('notes/a.md')).toBe('words\n');
     expect(phone.replica.note('notes/a.md')?.hasBody).toBe(true);
+
+    // Once the session stops protecting it, the next enforce drops the body but keeps the row and hash.
     const before = phone.replica.note('notes/a.md')!;
     phone.client.setSizing({ mode: 'titles' });
     await phone.client.enforceSizing();
@@ -1166,6 +1164,56 @@ describe('the phone cache and attachments (S8b)', () => {
       content: '',
       hash: before.hash,
     });
+  });
+
+  it('openBody does not roll a newer head back while its older body is in flight', async () => {
+    const server = new FakeServer();
+    const a = makeClient('dev-a', server);
+    await a.ready;
+    await a.client.create('notes/race.md', 'old words\n');
+    await a.client.sync();
+
+    const phone = makeClient('dev-b', server);
+    await phone.ready;
+    phone.client.setSizing({ mode: 'medium' });
+    await phone.client.sync();
+
+    // Another device updates the note; the phone has not pulled it yet.
+    await a.client.update('notes/race.md', 'new words\n');
+    await a.client.sync();
+    const newerHash = await hashHex('new words\n');
+    const olderHash = await hashHex('old words\n');
+
+    // Mid-way through the phone's fetch of the OLD body, a pull lands the newer head (index only).
+    const orig = server.content.bind(server);
+    let raced = false;
+    server.content = async (hash) => {
+      const body = await orig(hash);
+      if (!raced && hash === olderHash) {
+        raced = true;
+        await phone.replica.transaction(async (tx) => {
+          await tx.putNote({
+            path: 'notes/race.md',
+            hash: newerHash,
+            content: '',
+            updatedAt: 99,
+            deleted: false,
+            hasBody: false,
+          });
+        });
+      }
+      return body;
+    };
+
+    // openBody must not overwrite the newer row with the stale older body: it goes round again with the
+    // new hash and ends up with the newer words, hash and open time.
+    expect(await phone.client.openBody('notes/race.md')).toBe('new words\n');
+    expect(phone.replica.note('notes/race.md')).toMatchObject({
+      hash: newerHash,
+      content: 'new words\n',
+      hasBody: true,
+    });
+    expect(phone.replica.note('notes/race.md')?.openedAt).toBeGreaterThan(0);
   });
 
   it('medium evicts least recently opened bodies at the cap, never touching protected or outbox paths', async () => {
