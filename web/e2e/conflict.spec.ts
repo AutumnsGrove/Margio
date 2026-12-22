@@ -45,10 +45,18 @@ async function secondDevice(
   return { page, close: () => context.close() };
 }
 
-async function replaceNote(page: Page, content: string): Promise<void> {
-  await page.locator('.cm-content').click();
-  await page.keyboard.press('ControlOrMeta+A');
-  await page.keyboard.insertText(content);
+/**
+ * Types at the end of the line that holds `line`, one line per `\n`. Deterministic on every browser: it
+ * never depends on select-all landing, and it leaves the rest of the note alone.
+ */
+async function typeAtEndOfLine(page: Page, line: string, text: string): Promise<void> {
+  await page.locator('.cm-line', { hasText: line }).first().click();
+  await page.keyboard.press('End');
+  const lines = text.split('\n');
+  for (let i = 0; i < lines.length; i++) {
+    if (i > 0) await page.keyboard.press('Enter');
+    if (lines[i] !== '') await page.keyboard.type(lines[i]);
+  }
 }
 
 /** Waits for the debounced local save: the edit is in the replica and its outbox entry is waiting. */
@@ -122,20 +130,13 @@ test.describe('conflicts (S8a, D77)', () => {
 
       await page.context().setOffline(true);
       await other.page.context().setOffline(true);
-      await replaceNote(
-        page,
-        baseBody(title)
-          .replace('Room: back studio', 'Room: upstairs studio')
-          .replace('- apron\n', '- apron\n- tape\n'),
-      );
-      await replaceNote(
-        other.page,
-        baseBody(title)
-          .replace('Room: back studio', 'Room: garden room')
-          .replace('Ends at 4 pm', 'Ends at 3 pm'),
-      );
-      await waitOfflineSaved(page, path, 'Room: upstairs studio');
-      await waitOfflineSaved(other.page, path, 'Room: garden room');
+      // Both change the Room line (a real clash); A also adds a line at the end, B adds "- tape".
+      await typeAtEndOfLine(page, 'Room: back studio', ' upstairs');
+      await typeAtEndOfLine(page, 'Ends at 4 pm', '\nExtra: bring the key');
+      await typeAtEndOfLine(other.page, 'Room: back studio', ' garden');
+      await typeAtEndOfLine(other.page, '- apron', '\n- tape');
+      await waitOfflineSaved(page, path, 'Room: back studio upstairs');
+      await waitOfflineSaved(other.page, path, 'Room: back studio garden');
 
       await goOnlineAndPush(page);
       await goOnlineAndPush(other.page);
@@ -174,12 +175,12 @@ test.describe('conflicts (S8a, D77)', () => {
       await other.page.getByRole('button', { name: 'Merge', exact: true }).click();
       await expect(other.page.getByText('Both changed this')).toBeVisible();
       await other.page.getByRole('button', { name: 'Use mine' }).click();
-      // B's own words are "garden room"; A's are "upstairs studio". Use mine picks B's line and keeps
-      // A's non-overlapping change from the other side.
+      // B's own words are "Room: back studio garden"; A's are "Room: back studio upstairs". Use mine
+      // picks B's line and keeps the non-overlapping changes from both sides.
       const result = other.page.locator('.result pre');
-      await expect(result).toContainText('Room: garden room');
+      await expect(result).toContainText('Room: back studio garden');
       await expect(result).toContainText('- tape');
-      await expect(result).toContainText('Ends at 3 pm');
+      await expect(result).toContainText('Extra: bring the key');
       await axe(other.page);
 
       await other.page.getByRole('button', { name: 'Save and sync' }).click();
@@ -188,9 +189,9 @@ test.describe('conflicts (S8a, D77)', () => {
       await expect(other.page.getByText('One note needs you.')).toHaveCount(0);
 
       const merged = await noteContent(request, path);
-      expect(merged).toContain('Room: garden room');
+      expect(merged).toContain('Room: back studio garden');
       expect(merged).toContain('- tape');
-      expect(merged).toContain('Ends at 3 pm');
+      expect(merged).toContain('Extra: bring the key');
 
       // Both devices' versions stay in history (the merged one is the new head).
       const versionsRes = await request.get(
@@ -205,8 +206,8 @@ test.describe('conflicts (S8a, D77)', () => {
       // A pulls the merged head on its next sync and reads the same words.
       await page.reload();
       await openNote(page, title);
-      await expect(page.locator('.cm-content')).toContainText('Room: garden room');
-      await expect(page.locator('.cm-content')).toContainText('Ends at 3 pm');
+      await expect(page.locator('.cm-content')).toContainText('Room: back studio garden');
+      await expect(page.locator('.cm-content')).toContainText('Extra: bring the key');
     } finally {
       await other.close();
       await deleteNotes(page, request, [path]);
@@ -234,10 +235,11 @@ test.describe('conflicts (S8a, D77)', () => {
 
       await page.context().setOffline(true);
       await other.page.context().setOffline(true);
-      await replaceNote(page, baseBody(title).replace('- apron\n', '- apron\n- tape\n'));
-      await replaceNote(other.page, baseBody(title).replace('Ends at 4 pm', 'Ends at 3 pm'));
-      await waitOfflineSaved(page, path, '- tape');
-      await waitOfflineSaved(other.page, path, 'Ends at 3 pm');
+      // Non-overlapping edits: A adds a line at the end, B adds "- tape" after the apron line.
+      await typeAtEndOfLine(page, 'Ends at 4 pm', '\nExtra: bring the key');
+      await typeAtEndOfLine(other.page, '- apron', '\n- tape');
+      await waitOfflineSaved(page, path, 'Extra: bring the key');
+      await waitOfflineSaved(other.page, path, '- tape');
 
       await goOnlineAndPush(page);
       await goOnlineAndPush(other.page);
@@ -250,7 +252,7 @@ test.describe('conflicts (S8a, D77)', () => {
 
       const merged = await noteContent(request, path);
       expect(merged).toContain('- tape');
-      expect(merged).toContain('Ends at 3 pm');
+      expect(merged).toContain('Extra: bring the key');
     } finally {
       await other.close();
       await deleteNotes(page, request, [path]);
@@ -278,7 +280,7 @@ test.describe('conflicts (S8a, D77)', () => {
 
       // B edits offline while A deletes the note.
       await other.page.context().setOffline(true);
-      await replaceNote(other.page, `${baseBody(title)}Another line.\n`);
+      await typeAtEndOfLine(other.page, 'Ends at 4 pm', '\nAnother line.');
       await waitOfflineSaved(other.page, path, 'Another line.');
 
       await page.getByRole('button', { name: 'Note actions' }).click();
@@ -327,16 +329,10 @@ test.describe('conflicts (S8a, D77)', () => {
 
       await page.context().setOffline(true);
       await other.page.context().setOffline(true);
-      await replaceNote(
-        page,
-        baseBody(title).replace('Room: back studio', 'Room: upstairs studio'),
-      );
-      await replaceNote(
-        other.page,
-        baseBody(title).replace('Room: back studio', 'Room: garden room'),
-      );
-      await waitOfflineSaved(page, path, 'Room: upstairs studio');
-      await waitOfflineSaved(other.page, path, 'Room: garden room');
+      await typeAtEndOfLine(page, 'Room: back studio', ' upstairs');
+      await typeAtEndOfLine(other.page, 'Room: back studio', ' garden');
+      await waitOfflineSaved(page, path, 'Room: back studio upstairs');
+      await waitOfflineSaved(other.page, path, 'Room: back studio garden');
 
       await goOnlineAndPush(page);
       await goOnlineAndPush(other.page);
@@ -350,7 +346,7 @@ test.describe('conflicts (S8a, D77)', () => {
       await other.page.getByRole('button', { name: 'Save and sync' }).click();
       await expect(other.page.getByRole('heading', { name: 'Sync', exact: true })).toBeVisible();
 
-      expect(await noteContent(request, path)).toContain('Room: garden room');
+      expect(await noteContent(request, path)).toContain('Room: back studio garden');
       // The other version is still on the server as history.
       const versionsRes = await request.get(
         `/api/versions/${path
