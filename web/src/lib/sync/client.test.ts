@@ -16,6 +16,7 @@ import type {
   ReplicaTx,
   SinceResponse,
   SnapshotResponse,
+  BatchContentsResponse,
   Transport,
 } from './types';
 
@@ -363,6 +364,33 @@ class FakeServer implements Transport {
     const body = this.contents.get(hash);
     if (body === undefined) throw new SyncError('not_found', hash);
     return body;
+  }
+
+  blobBatchCalls = 0;
+  blobs = new Map<string, Blob>();
+  uploaded = new Set<string>();
+
+  async contentsBatch(hashes: string[]): Promise<BatchContentsResponse> {
+    this.blobBatchCalls++;
+    const contents: { hash: string; content: string }[] = [];
+    const missing: string[] = [];
+    for (const hash of hashes) {
+      const body = this.contents.get(hash);
+      if (body === undefined) missing.push(hash);
+      else contents.push({ hash, content: body });
+    }
+    return { contents, missing };
+  }
+
+  async blob(hash: string): Promise<Blob> {
+    const b = this.blobs.get(hash);
+    if (!b) throw new SyncError('not_found', hash);
+    return b;
+  }
+
+  async putBlob(hash: string, bytes: Blob): Promise<void> {
+    this.blobs.set(hash, bytes);
+    this.uploaded.add(hash);
   }
 
   live(): Record<string, string> {

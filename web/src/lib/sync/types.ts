@@ -155,10 +155,33 @@ export interface Replica {
   transaction<T>(fn: (tx: ReplicaTx) => Promise<T>): Promise<T>;
 }
 
-/** The network half: the shapes of the four sync endpoints the client uses. */
+/** One version row from GET /api/versions/{path} (docs/BUILD.md §4). */
+export interface VersionRow {
+  id: number;
+  hash: string;
+  size: number;
+  ts: number;
+  device: string;
+  kind: string;
+  parent_hash?: string;
+}
+
+/** POST /api/contents/batch: many note bodies in one response, the rest named missing. */
+export interface BatchContentsResponse {
+  contents: { hash: string; content: string }[];
+  missing: string[];
+}
+
+/** The network half: the sync endpoints the client uses, plus batch bodies and attachment blobs. */
 export interface Transport {
   push(req: PushRequest): Promise<PushResponse>;
   since(after: number, limit?: number): Promise<SinceResponse>;
   snapshot(deviceId: string): Promise<SnapshotResponse>;
   content(hash: string): Promise<string>;
+  /** Many bodies at once (at most 100 hashes a call); used when a device hydrates a batch of notes. */
+  contentsBatch(hashes: string[]): Promise<BatchContentsResponse>;
+  /** One attachment's bytes; fetched on demand into the replica, never through the HTTP cache. */
+  blob(hash: string): Promise<Blob>;
+  /** Uploads an attachment's bytes by hash before its `blob.put` op is pushed. */
+  putBlob(hash: string, bytes: Blob): Promise<void>;
 }

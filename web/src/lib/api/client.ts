@@ -6,11 +6,13 @@
 import type { TodayInfo } from '../app/daily';
 import { SyncError } from '../sync/types';
 import type {
+  BatchContentsResponse,
   PushRequest,
   PushResponse,
   SinceResponse,
   SnapshotResponse,
   Transport,
+  VersionRow,
 } from '../sync/types';
 
 export interface Status {
@@ -107,6 +109,10 @@ export interface InkApi {
   listNotes(q?: ListNotesQuery): Promise<{ notes: NoteSummary[]; next_cursor?: string }>;
   getNote(path: string): Promise<NoteHead>;
   links(path: string): Promise<LinkInfo>;
+  versions(path: string): Promise<{ versions: VersionRow[] }>;
+  contentsBatch(hashes: string[]): Promise<BatchContentsResponse>;
+  getBlob(hash: string): Promise<Blob>;
+  putBlob(hash: string, bytes: Blob, mediaType?: string): Promise<void>;
   update(): Promise<UpdateState>;
   requestUpdate(action: 'update' | 'check'): Promise<void>;
   /** The sync client's network half. */
@@ -182,7 +188,31 @@ export function createApi(fetchFn: FetchFn = fetch, onBuild?: (build: string) =>
       }
       return res.text();
     },
+    contentsBatch,
+    blob,
+    putBlob,
   };
+
+  async function contentsBatch(hashes: string[]): Promise<BatchContentsResponse> {
+    return call<BatchContentsResponse>('POST', '/api/contents/batch', { hashes });
+  }
+
+  async function blob(hash: string): Promise<Blob> {
+    const res = await fetchFn(`/api/blobs/${encodeURIComponent(hash)}`);
+    noteBuild(res);
+    if (!res.ok) throw new ApiError('not_found', res.status, 'blob not found');
+    return res.blob();
+  }
+
+  async function putBlob(hash: string, bytes: Blob, mediaType = 'application/octet-stream'): Promise<void> {
+    const res = await fetchFn(`/api/blobs/${encodeURIComponent(hash)}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': mediaType },
+      body: bytes,
+    });
+    noteBuild(res);
+    if (!res.ok) throw new ApiError('invalid', res.status, 'blob upload failed');
+  }
 
   return {
     status: () => call<Status>('GET', '/api/status'),
@@ -201,6 +231,11 @@ export function createApi(fetchFn: FetchFn = fetch, onBuild?: (build: string) =>
     },
     getNote: (path: string) => call<NoteHead>('GET', `/api/notes/${noteHref(path)}`),
     links: (path: string) => call<LinkInfo>('GET', `/api/links/${noteHref(path)}`),
+    versions: (path: string) =>
+      call<{ versions: VersionRow[] }>('GET', `/api/versions/${noteHref(path)}`),
+    contentsBatch,
+    getBlob: blob,
+    putBlob,
     update: () => call<UpdateState>('GET', '/api/update'),
     requestUpdate: async (action: 'update' | 'check') => {
       await call<{ requested: string }>('POST', '/api/update', { action });

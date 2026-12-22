@@ -60,6 +60,23 @@ class TinyServer implements Transport {
   async content(hash: string): Promise<string> {
     return this.contents.get(hash) ?? '';
   }
+
+  async contentsBatch(hashes: string[]) {
+    return {
+      contents: hashes
+        .filter((h) => this.contents.has(h))
+        .map((hash) => ({ hash, content: this.contents.get(hash) ?? '' })),
+      missing: hashes.filter((h) => !this.contents.has(h)),
+    };
+  }
+
+  async blob(): Promise<Blob> {
+    throw new Error('no blobs in this fixture');
+  }
+
+  async putBlob(): Promise<void> {
+    throw new Error('no blobs in this fixture');
+  }
 }
 
 describe('sha256Hex', () => {
