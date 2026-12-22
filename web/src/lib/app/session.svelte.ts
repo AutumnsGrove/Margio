@@ -35,7 +35,9 @@ import { foldPath, previewText, renameTarget, todayISO } from './paths';
 import { addTag, FLEETING_TAG, isFleeting, noteTags, removeTag } from './tags';
 import { hashContent } from '../store/hash';
 import { IdbReplica, newDeviceId } from '../store/replica';
-import { SyncClient } from '../sync/client';
+import { SyncClient, type ClientSyncReport } from '../sync/client';
+import { SyncLoop, originLock } from '../sync/loop';
+import type { OutboxEntry } from '../sync/types';
 
 export type SyncDot = 'saved' | 'saving' | 'syncing' | 'offline' | 'conflict' | 'failed';
 
@@ -80,6 +82,8 @@ export class InkSession {
   api: InkApi | null = null;
   private replica: IdbReplica | null = null;
   private client: SyncClient | null = null;
+  private loop: SyncLoop | null = null;
+  private afterSyncWork: Promise<void> = Promise.resolve();
   private saveTimer: ReturnType<typeof setTimeout> | null = null;
   private updateTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -97,6 +101,8 @@ export class InkSession {
   drawer = $state<false | { kind: 'notes' | 'links' }>(false);
   noteTab = $state<NoteTab>('notes');
   syncDot = $state<SyncDot>('saved');
+  /** Outbox entries the server refused and only the person can answer (S8a). */
+  conflicts = $state<OutboxEntry[]>([]);
   links = $state<LinkInfo | null>(null);
   updateState = $state<UpdateState | null>(null);
   updateBusy = $state(false);
@@ -142,17 +148,65 @@ export class InkSession {
       this.deviceId = id;
       const name = localStorage.getItem('ink-device-name') ?? 'This browser';
       await this.client.init(id, name);
+      this.loop = this.createLoop();
     } catch {
       this.bootError = 'This browser would not keep a local copy of your notes.';
     }
     await this.refreshToday();
     await this.refreshNotes();
-    await this.syncNow();
-    // The minimal offline retry S6a owes (D75): the full sync triggers and Web Locks are S8a.
-    if (typeof window !== 'undefined') {
-      window.addEventListener('online', () => void this.syncNow());
+    // The sync triggers (S8a, docs/BUILD.md §5): startup, online, becoming visible, a 30 s poll while
+    // visible, and a debounced pass after each local write, all under the origin lock.
+    if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+      window.addEventListener('online', () => this.loop?.online());
+      document.addEventListener('visibilitychange', () => this.loop?.setVisible(!document.hidden));
+      this.loop?.start(!document.hidden);
+    } else {
+      this.loop?.start(true);
     }
+    await this.syncNow();
     this.booting = false;
+  }
+
+  private createLoop(): SyncLoop {
+    return new SyncLoop({
+      sync: () => (this.client as SyncClient).sync(),
+      acquire: originLock(typeof navigator !== 'undefined' ? navigator.locks : undefined),
+      setTimeout: (fn, ms) => setTimeout(fn, ms),
+      clearTimeout: (id) => clearTimeout(id as ReturnType<typeof setTimeout>),
+      setInterval: (fn, ms) => setInterval(fn, ms),
+      clearInterval: (id) => clearInterval(id as ReturnType<typeof setTimeout>),
+      random: () => Math.random(),
+      onStart: () => {
+        this.syncDot = 'syncing';
+      },
+      onReport: (report) => {
+        this.afterSyncWork = this.afterSync(report);
+      },
+      onFailure: () => {
+        this.syncDot = 'offline';
+      },
+      onBusy: () => {
+        // Another tab is flushing this origin's outbox; this tab's next trigger or poll catches up.
+        if (this.syncDot === 'syncing') this.syncDot = 'saved';
+      },
+    });
+  }
+
+  /** After one sync pass: refresh the list and the conflict queue, then settle the status dot. */
+  private async afterSync(report: ClientSyncReport): Promise<void> {
+    await this.refreshConflicts();
+    await this.refreshNotes();
+    if (this.conflicts.length > 0 || report.conflicts > 0) this.syncDot = 'conflict';
+    else if (report.failed > 0) this.syncDot = 'failed';
+    else this.syncDot = 'saved';
+    if (this.currentPath && this.content === this.savedContent) await this.reloadFromReplica();
+  }
+
+  /** Reads the outbox's unresolved conflicts for the banner and the conflict screen (S8a). */
+  async refreshConflicts(): Promise<void> {
+    if (!this.replica) return;
+    const entries = await this.replica.read((tx) => tx.outbox());
+    this.conflicts = entries.filter((e) => e.status === 'conflict');
   }
 
   async refreshNotes(): Promise<void> {
@@ -183,23 +237,14 @@ export class InkSession {
 
   /** Push what is waiting and pull what is new; never throws at the UI. */
   async syncNow(): Promise<void> {
-    if (!this.client || !this.api) return;
+    if (!this.client || !this.api || !this.loop) return;
     if (this.saveTimer) {
       clearTimeout(this.saveTimer);
       this.saveTimer = null;
-      this.flushSave();
+      await this.flushSave();
     }
-    this.syncDot = 'syncing';
-    try {
-      const report = await this.client.sync();
-      await this.refreshNotes();
-      if (report.conflicts > 0) this.syncDot = 'conflict';
-      else if (report.failed > 0) this.syncDot = 'failed';
-      else this.syncDot = 'saved';
-      if (this.currentPath && this.content === this.savedContent) await this.reloadFromReplica();
-    } catch {
-      this.syncDot = 'offline';
-    }
+    await this.loop.now();
+    await this.afterSyncWork;
   }
 
   private async reloadFromReplica(): Promise<void> {
@@ -307,22 +352,15 @@ export class InkSession {
       else await this.client.create(path, text);
       this.savedContent = text;
       if (this.syncDot !== 'syncing') this.syncDot = 'saved';
-      void this.pushSoon();
+      this.pushSoon();
     } catch {
       this.syncDot = 'failed';
     }
   }
 
-  private async pushSoon(): Promise<void> {
-    if (!this.client || !this.api) return;
-    try {
-      const report = await this.client.sync();
-      await this.refreshNotes();
-      if (report.conflicts > 0) this.syncDot = 'conflict';
-      else this.syncDot = 'saved';
-    } catch {
-      this.syncDot = 'offline';
-    }
+  /** A local write landed in the outbox: the loop syncs after a short debounce (S8a). */
+  private pushSoon(): void {
+    this.loop?.wrote();
   }
 
   // --- capture, daily notes and the slip box (D42, D74, D75) -------------------------------------------
@@ -478,7 +516,7 @@ export class InkSession {
         this.toast = {
           message: online ? "Added to today's note" : 'Saved on this device, will send when online',
         };
-        void this.pushSoon();
+        this.pushSoon();
         return null;
       }
       const folder = input.dest === 'fleeting' ? 'Inbox' : input.folder;
@@ -512,7 +550,7 @@ export class InkSession {
           ? 'Saved to the slip box'
           : `Created "${target.title}" in ${folderOf(target.path) || 'the top level'}`;
       this.toast = { message: online ? created : 'Saved on this device, will send when online' };
-      void this.pushSoon();
+      this.pushSoon();
       return null;
     } catch {
       return 'That could not be saved.';
@@ -547,7 +585,7 @@ export class InkSession {
       this.writeDailyCache();
       this.todayInfo = currentToday(zone, dayStart);
       this.dailyToday = this.todayInfo.date;
-      void this.pushSoon().then(() => this.refreshToday());
+      void this.syncNow().then(() => this.refreshToday());
       return null;
     } catch {
       return 'The daily settings could not be saved.';
@@ -625,7 +663,7 @@ export class InkSession {
       this.currentPath = target;
       void this.loadLinks(target);
     }
-    void this.pushSoon();
+    this.pushSoon();
     return null;
   }
 
@@ -671,7 +709,7 @@ export class InkSession {
       this.currentPath = target;
       void this.loadLinks(target);
     }
-    void this.pushSoon();
+    this.pushSoon();
     return null;
   }
 
@@ -706,7 +744,7 @@ export class InkSession {
       .sort((a, b) => b.updated_at - a.updated_at);
     this.toast = { message: `Renamed to ${target.title}` };
     // Backlinks for the new path only exist once the move has been pushed, so reload after the sync.
-    void this.pushSoon().then(() => {
+    void this.syncNow().then(() => {
       if (this.currentPath === target.path) void this.loadLinks(target.path);
     });
     return null;
@@ -739,7 +777,7 @@ export class InkSession {
         void this.restoreDeleted(path, content, title);
       },
     };
-    void this.pushSoon();
+    this.pushSoon();
   }
 
   private async restoreDeleted(path: string, content: string, title: string): Promise<void> {
@@ -757,7 +795,7 @@ export class InkSession {
     this.toast = null;
     await this.openNote(path);
     // The restored note's links are indexed on the server once the create is pushed.
-    void this.pushSoon().then(() => {
+    void this.syncNow().then(() => {
       if (this.currentPath === path) void this.loadLinks(path);
     });
   }
