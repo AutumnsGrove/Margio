@@ -502,3 +502,13 @@ Asked with previews after S6a landed, before any S8a code:
   digest updated in the same pass.
 
 → D77.
+
+## Round 14 — 2026-12-22 — the S8a plan review
+
+Asked after the handoff read and the S8a plan review, before any code:
+
+- **Conflict banner placement:** "Settings > Sync only" — the mockup as drawn; the red dot on Settings is the
+  cue to go there.
+- **Go:** "Go: build S8a".
+
+→ D78.

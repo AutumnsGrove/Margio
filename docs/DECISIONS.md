@@ -1216,3 +1216,55 @@ Settled 2026-12-22 from Q&A round 13, before any S8a code.
 - **The box was refreshed.** On 2026-12-22 the watcher installed `r136.8ff0e45` (from `r117.149a2f5`); the
   homelab page and README digest are updated in the same pass. Later deploys still wait for her ok — the S9
   grant is spent.
+
+## D78 — The S8a calls: the build header, the shell worker, the sync loop and the conflict screen
+
+Settled 2026-12-22 from the S8a plan review, Q&A round 14 and the build.
+
+- **G10: the server names its build on every `/api/*` response and stamps the shell it serves.** `X-Ink-Build:
+  <version>` carries the same string `/api/status` reports; `/healthz` keeps its exact two fields and gains
+  no header. The Go server inserts `<meta name="ink-shell-build" content="<version>">` into the head of the
+  index it serves (HTML-escaped; appended at the end when there is no head, so the doctype stays first) and
+  ETags the stamped bytes — a new build is a new shell to every cache, and a cached old shell carries the
+  build it was served with. The app compares its own stamp with the header (and listens for the worker's
+  `shell-updated` message); a mismatch shows the reload banner in Settings > Sync, names both builds and
+  offers Reload, which asks the worker to refresh the cached shell and then reloads. `session.build` is the
+  shell's own build; the server's live build stays on `/api/status` and Updates. Why not a build-time stamp:
+  no Makefile or Dockerfile plumbing, and the shell shows a new build after any merge to `main`, docs-only
+  included.
+- **The service worker precaches the shell only.** `web/src/service-worker/index.ts` (its own tsconfig,
+  checked by `tsc --noEmit` in `pnpm check`) reads `$app/manifest`; the logic lives in
+  `web/src/lib/sw/shell.ts`. The cache is `ink-shell-<hash of the immutable asset names>`, versioned with
+  the build; it precaches `/`, the immutable build files and the static shell files (manifest, icons), and a
+  failed precache fails the install rather than half-caching a shell. Navigations serve the cached shell at
+  once and revalidate in the background (`cache: 'no-cache'`), announcing `shell-updated` when it changed;
+  a `refresh-shell` message lets Reload update the cache before it reloads. `/api/*`, `/healthz`, non-GET,
+  cross-origin and every other path are never intercepted or cached. Registered in production builds only,
+  from `+layout.svelte`.
+- **The sync triggers and pacing.** `web/src/lib/sync/loop.ts`: boot and manual syncs, `online`,
+  `visibilitychange`→visible, a 30 s poll while visible, and a 500 ms debounce after a local write. Network
+  failures back off 2 s → 60 s (capped, 0.8–1.0 jitter) and reset on the first success; a manual sync drops
+  the pending write debounce. One flusher per origin through
+  `navigator.locks.request('ink-sync', { ifAvailable: true })` — a busy lock skips the pass without backing
+  off, and a browser without Web Locks runs the pass directly. Sync never blocks editing.
+- **Conflict answers beyond plain edits.** `SyncClient.resolve` answers delete and move conflicts too: keep
+  mine on a delete pushes `note.delete` onto the current head, and on a move pushes `note.move` onto the
+  current head. Keep theirs on a move puts the note back at its source with the server's words — a busy
+  destination named the destination's head, so the source's head is the op's `base_hash`; a stale source
+  named the source's head — and tombstones the local copy at the destination, which is fetched from the
+  server when it is opened. A merge on a delete or move is refused.
+- **The conflict screen and its banner.** The screen is the mockup as drawn (D77): Base / Yours / Theirs with
+  `chg`/`add` marks, Keep mine / Keep theirs with the history hint, Merge with per-hunk Use mine / Use
+  theirs / Keep both and a result preview, Save and sync, and tabs on the phone. Deleted-on-device offers
+  Keep as a new note / Discard; "deleted here, changed there" offers Keep theirs / Delete anyway; a move
+  conflict offers Keep it where it was (busy destination) or Keep mine / Keep theirs (stale source). The
+  banner lives in Settings > Sync only (her call, Q&A round 14): "One note needs you." with one-tap Merge
+  when the three-way merge is clean (G7) and Review always; several conflicts are walked in order. The
+  phone's More tab carries the same sync dot the rail's Settings button does.
+- **The replica moves to version 2.** `blobs` (a Blob by content hash, out-of-line keys) joins `notes`,
+  `outbox` and `meta`. The upgrade checks each store by name, so a version-1 install keeps its notes,
+  outbox and meta and only gains the store; the migration test lives in `replica.test.ts`. Blob sync itself
+  is S8b.
+- **The e2e harness mirrors tailscale serve.** `web/e2e/server.mjs` runs the real binary one port up behind
+  a tiny proxy that adds `Tailscale-User-Login` to every request, because Playwright cannot add its extra
+  headers to the browser's own service-worker script fetch and production never has that gap.
