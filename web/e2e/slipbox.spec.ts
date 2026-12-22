@@ -4,6 +4,7 @@ import {
   afterPush,
   captureNote,
   deleteNotes,
+  dismissCapture,
   goTo,
   noteContent,
   openApp,
@@ -112,6 +113,7 @@ test.describe('the slip box', () => {
     // A refresh from the server must not bring it back.
     await page.reload();
     await expect(page.getByRole('heading', { name: 'No note open' })).toBeVisible();
+    await dismissCapture(page);
     await goTo(page, 'Slip box');
     await expect(page.getByRole('article', { name: title })).toHaveCount(0);
     await deleteNotes(page, request, [`Notes/${title}.md`]);

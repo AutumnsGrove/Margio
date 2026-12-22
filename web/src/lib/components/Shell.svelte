@@ -4,6 +4,7 @@
   import Conflict from './Conflict.svelte';
   import DailyScreen from './DailyScreen.svelte';
   import Drawer from './Drawer.svelte';
+  import FirstSyncScreen from './FirstSyncScreen.svelte';
   import HistoryScreen from './HistoryScreen.svelte';
   import More from './More.svelte';
   import NoteColumn from './NoteColumn.svelte';
@@ -81,6 +82,8 @@
         <HistoryScreen {session} />
       {:else if session.screen === 'trash'}
         <TrashScreen {session} />
+      {:else if session.screen === 'firstsync'}
+        <FirstSyncScreen {session} />
       {:else}
         {@const p = placeholders[session.screen]}
         <Placeholder title={p?.title ?? ''} body={p?.body ?? ''} {session} />

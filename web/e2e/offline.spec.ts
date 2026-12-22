@@ -2,6 +2,7 @@ import { expect, test, type APIRequestContext, type Page } from '@playwright/tes
 
 import {
   deleteNotes,
+  dismissCapture,
   noteContent,
   openApp,
   openNote,
@@ -82,6 +83,7 @@ test.describe('the offline shell (S8a)', () => {
       await page.context().setOffline(true);
       await page.reload();
       await expect(page.getByRole('heading', { name: 'No note open' })).toBeVisible();
+      await dismissCapture(page);
       await openNote(page, title);
       await page.locator('.cm-content').click();
       await page.keyboard.press('ControlOrMeta+A');
@@ -92,6 +94,7 @@ test.describe('the offline shell (S8a)', () => {
       // A second offline reload still has the words: they live in the replica and the outbox.
       await page.reload();
       await expect(page.getByRole('heading', { name: 'No note open' })).toBeVisible();
+      await dismissCapture(page);
       await openNote(page, title);
       await expect(page.locator('.cm-content')).toContainText('Written with no connection.');
 

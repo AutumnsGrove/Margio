@@ -1827,7 +1827,7 @@ pre.mermaid {
   border-radius: 5px;
   padding: 0 6px;
   font-size: 11px;
-  color: var(--ink-faint);
+  color: var(--ink-dim);
   margin-left: 6px;
 }
 .diff {
@@ -1896,4 +1896,44 @@ pre.mermaid {
   color: var(--ink-faint);
   font-size: 13px;
   grid-column: 1 / -1;
+}
+
+/* ------------------------------------------------------------ first sync (S8b) */
+.firstsync-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.firstsync-count {
+  font-size: 26px;
+  font-weight: 600;
+}
+.firstsync-bar {
+  height: 8px;
+  border-radius: 999px;
+  background: var(--sunk);
+  border: 1px solid var(--rule);
+  overflow: hidden;
+  margin: 10px 0 6px;
+}
+.firstsync-bar i {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}
+.firstsync-checks {
+  list-style: none;
+  padding: 0;
+  margin: 12px 0;
+  display: grid;
+  gap: 6px;
+}
+.firstsync-checks li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.firstsync-checks li.done {
+  color: var(--ink);
 }

@@ -341,6 +341,9 @@
         <button class="btn sm" type="button" onclick={() => void session.openTrash()}>
           Trash ({session.trash.length})
         </button>
+        <button class="btn sm" type="button" onclick={() => session.openFirstSync()}>
+          First sync
+        </button>
       </div>
       <p class="faint">
         The vault is plain markdown on the server. This export is a zip of the notes on this device

@@ -56,7 +56,9 @@ describe('the export-all zip (G8, D79)', () => {
       { path: 'Journal/2026/2026-12-22.md', data: enc.encode('- 09:41 café\n') },
       { path: 'empty.md', data: new Uint8Array() },
     ];
-    const zip = buildZip(files.map((f) => ({ ...f, mtime: new Date(2026, 11, 22, 9, 41) })));
+    const zip = buildZip(
+      files.map((f) => ({ ...f, mtimeMs: new Date(2026, 11, 22, 9, 41).getTime() })),
+    );
     const parsed = readZip(zip);
     expect(parsed.map((p) => p.path)).toEqual(files.map((f) => f.path));
     for (let i = 0; i < files.length; i++) {
@@ -69,6 +71,6 @@ describe('the export-all zip (G8, D79)', () => {
 
   it('handles an empty export and names the file for the day', () => {
     expect(readZip(buildZip([]))).toEqual([]);
-    expect(exportName(new Date(2026, 11, 2))).toBe('inky-letters-2026-12-02.zip');
+    expect(exportName(new Date(2026, 11, 2).getTime())).toBe('inky-letters-2026-12-02.zip');
   });
 });

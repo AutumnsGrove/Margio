@@ -8,8 +8,8 @@ export interface ZipEntry {
   /** Vault-relative path, `/` separators, UTF-8. */
   path: string;
   data: Uint8Array;
-  /** Last-modified time; DOS timestamps only hold 1980 through 2107. */
-  mtime?: Date;
+  /** Last-modified time in ms; DOS timestamps only hold 1980 through 2107. */
+  mtimeMs?: number;
 }
 
 const CRC_TABLE = (() => {
@@ -29,8 +29,8 @@ export function crc32(bytes: Uint8Array): number {
   return (c ^ 0xffffffff) >>> 0;
 }
 
-function dosDateTime(mtime: Date | undefined): { time: number; date: number } {
-  const d = mtime ?? new Date(1980, 0, 1);
+function dosDateTime(mtimeMs: number | undefined): { time: number; date: number } {
+  const d = mtimeMs === undefined ? new Date(1980, 0, 1) : new Date(mtimeMs);
   const year = Math.min(2107, Math.max(1980, d.getFullYear()));
   const date = ((year - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate();
   const time = (d.getHours() << 11) | (d.getMinutes() << 5) | Math.floor(d.getSeconds() / 2);
@@ -50,7 +50,7 @@ export function buildZip(entries: ZipEntry[]): Uint8Array {
     const name = enc.encode(entry.path);
     const crc = crc32(entry.data);
     const size = entry.data.length;
-    const { time, date } = dosDateTime(entry.mtime);
+    const { time, date } = dosDateTime(entry.mtimeMs);
 
     const local = new Uint8Array(30 + name.length);
     const lv = new DataView(local.buffer);
@@ -120,8 +120,9 @@ export function buildZip(entries: ZipEntry[]): Uint8Array {
   return out;
 }
 
-/** The export's file name for a date: `inky-letters-YYYY-MM-DD.zip`. */
-export function exportName(date: Date): string {
+/** The export's file name for a moment in time: `inky-letters-YYYY-MM-DD.zip` (local day). */
+export function exportName(nowMs: number): string {
+  const date = new Date(nowMs);
   const y = date.getFullYear();
   const m = String(date.getMonth() + 1).padStart(2, '0');
   const d = String(date.getDate()).padStart(2, '0');

@@ -71,7 +71,8 @@ export type ScreenName =
   | 'graph'
   | 'conflict'
   | 'history'
-  | 'trash';
+  | 'trash'
+  | 'firstsync';
 
 export type { ConflictKind, ConflictView } from './conflict';
 
@@ -175,6 +176,18 @@ export class InkSession {
   versionDiff = $state<DiffLine[]>([]);
   versionDiffLoading = $state(false);
   restoreAskId = $state<number | null>(null);
+  /**
+   * First sync on a fresh device (S8b, mockup `firstsync`): how much of the index and its bodies has
+   * landed, whether the connection dropped on the way, and whether this device started empty.
+   */
+  firstSync = $state<{
+    fresh: boolean;
+    interrupted: boolean;
+    serverTotal: number;
+    total: number;
+    held: number;
+    needed: number;
+  }>({ fresh: false, interrupted: false, serverTotal: 0, total: 0, held: 0, needed: 0 });
   trash = $state<
     {
       path: string;
@@ -240,6 +253,7 @@ export class InkSession {
       this.bootError = 'This browser would not keep a local copy of your notes.';
     }
     await this.refreshNotes();
+    this.firstSync.fresh = this.notes.length === 0;
     await this.refreshOutbox();
     this.booting = false;
     void this.refreshPersist();
@@ -270,16 +284,76 @@ export class InkSession {
         const status = await this.api.status();
         this.build = this.build || status.version;
         this.stats = { notes: status.notes, attachments: status.attachments };
+        this.firstSync.serverTotal = status.notes;
       } catch {
         // offline: the replica is enough to write, and the sync loop retries behind the editor
       }
+    }
+    // A fresh device with notes waiting on the server watches them arrive (desktop only: the phone's
+    // cold start belongs to the capture sheet, D81).
+    if (this.firstSync.fresh && this.firstSync.serverTotal > 0 && !isPhoneLayout()) {
+      this.screen = 'firstsync';
     }
     await this.refreshToday();
     try {
       await this.syncNow();
     } finally {
+      await this.refreshNotes();
+      const complete = this.firstSyncComplete();
+      this.firstSync.interrupted =
+        this.firstSync.fresh &&
+        !complete &&
+        this.firstSync.serverTotal > 0 &&
+        (this.syncDot === 'offline' || this.syncDot === 'failed');
+      if (this.screen === 'firstsync' && complete) this.screen = 'note';
       this.ready = true;
     }
+  }
+
+  /** True when the index and the bodies this device's sizing wants have all arrived. */
+  firstSyncComplete(): boolean {
+    const f = this.firstSync;
+    const total = Math.max(f.serverTotal, f.total);
+    if (total === 0) return true;
+    if (f.total < total) return false;
+    if (this.deviceSizing === 'titles') return true;
+    return f.held >= f.needed;
+  }
+
+  /** 0 to 100 for the first-sync progress bar: the index first, then the bodies. */
+  firstSyncPercent(): number {
+    const f = this.firstSync;
+    if (f.serverTotal > 0 && f.total < f.serverTotal) {
+      return Math.max(0, Math.round((f.total / f.serverTotal) * 100));
+    }
+    if (this.firstSyncComplete()) return 100;
+    if (f.needed === 0) return f.total > 0 ? 100 : 0;
+    return Math.min(99, Math.round((f.held / f.needed) * 100));
+  }
+
+  /** Opens the first-sync screen from Settings > Your data. */
+  openFirstSync(): void {
+    this.drawer = false;
+    this.moreOpen = false;
+    this.screen = 'firstsync';
+    void this.refreshNotes();
+  }
+
+  /** Try again from the interrupted banner: one sync pass, then settle the screen. */
+  async retryFirstSync(): Promise<void> {
+    this.firstSync.interrupted = false;
+    await this.syncNow();
+    await this.refreshNotes();
+    this.firstSync.interrupted =
+      !this.firstSyncComplete() &&
+      this.firstSync.serverTotal > 0 &&
+      (this.syncDot === 'offline' || this.syncDot === 'failed');
+  }
+
+  /** Leaves the first-sync screen for the note (or the capture sheet when the vault is empty). */
+  leaveFirstSync(): void {
+    this.screen = 'note';
+    if (this.notes.length === 0) this.openCapture();
   }
 
   // --- this device: sizing, persist and storage stats (D39, D44, G4, D79) ------------------------------
@@ -442,6 +516,7 @@ export class InkSession {
     if (this.conflicts.length > 0 || report.conflicts > 0) this.syncDot = 'conflict';
     else if (report.failed > 0) this.syncDot = 'failed';
     else this.syncDot = 'saved';
+    if (this.firstSync.interrupted && this.firstSyncComplete()) this.firstSync.interrupted = false;
     if (this.currentPath && this.content === this.savedContent) await this.reloadFromReplica();
   }
 
@@ -527,12 +602,22 @@ export class InkSession {
         tags: n.tags ?? noteTags(n.content),
       }))
       .sort((a, b) => b.updated_at - a.updated_at);
+    const heldPaths = live.filter((n) => n.hasBody !== false).map((n) => n.path);
     this.replicaStats = {
       notes: live.length,
-      held: live.filter((n) => n.hasBody !== false).length,
+      held: heldPaths.length,
       bodyBytes: live.reduce((sum, n) => sum + (n.hasBody === false ? 0 : textBytes(n.content)), 0),
       attachments: attachments.filter((a) => !a.deleted).length,
     };
+    const neededPaths =
+      this.deviceSizing === 'everything'
+        ? live.map((n) => n.path)
+        : this.deviceSizing === 'medium'
+          ? recentPaths(live, this.dailyToday ? dailyPath(this.dailyToday) : undefined)
+          : [];
+    this.firstSync.total = live.length;
+    this.firstSync.needed = neededPaths.length;
+    this.firstSync.held = neededPaths.filter((p) => heldPaths.includes(p)).length;
   }
 
   /** Push what is waiting and pull what is new; never throws at the UI. */
@@ -1423,11 +1508,11 @@ export class InkSession {
       live.map((n) => ({
         path: n.path,
         data: enc.encode(n.content),
-        mtime: new Date(n.updatedAt),
+        mtimeMs: n.updatedAt,
       })),
     );
     this.download(
-      exportName(new Date()),
+      exportName(Date.now()),
       new Blob([zip.buffer as ArrayBuffer], { type: 'application/zip' }),
     );
     this.toast = {
