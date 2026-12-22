@@ -188,6 +188,7 @@ select {
   }
 }
 .tb {
+  position: relative;
   min-width: 44px;
   min-height: 44px;
   padding: 4px 10px;
@@ -200,6 +201,10 @@ select {
 }
 .tb[aria-current='true'] {
   color: var(--accent);
+}
+.tb .dot {
+  right: 8px;
+  top: 4px;
 }
 .tb.cap .circ {
   width: 40px;

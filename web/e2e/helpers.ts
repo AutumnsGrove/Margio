@@ -175,3 +175,22 @@ export async function noteContent(
   const head = (await res.json()) as { content: string };
   return head.content;
 }
+
+/** Reaches Settings from either layout. */
+export async function goToSettings(page: Page): Promise<void> {
+  const railBtn = page.locator('nav.rail button[aria-label="Settings"]:visible');
+  if ((await railBtn.count()) > 0) {
+    await railBtn.first().click();
+  } else {
+    await page.locator('nav.tabbar button[aria-label="More"]:visible').click();
+    await page.locator('main').getByRole('button', { name: 'Settings', exact: true }).click();
+  }
+  await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible();
+}
+
+/** Reaches Settings > Sync from either layout (the conflict and staleness banners live there). */
+export async function openSyncSettings(page: Page): Promise<void> {
+  await goToSettings(page);
+  await page.locator('main').getByRole('button', { name: /^Sync/ }).click();
+  await expect(page.getByRole('heading', { name: 'Sync', exact: true })).toBeVisible();
+}

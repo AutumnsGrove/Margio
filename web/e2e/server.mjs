@@ -1,6 +1,7 @@
 // Starts the real binary against a throwaway synthetic vault for Playwright (docs/TESTING.md: Playwright
 // against the real binary with the fake world). No real note content: every fixture below is invented.
 import { spawn, spawnSync } from 'node:child_process';
+import { createServer, request as httpRequest } from 'node:http';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -12,6 +13,11 @@ const port = Number(process.env.INK_E2E_PORT ?? 8912);
 const host = `127.0.0.1:${port}`;
 const origin = `http://${host}`;
 const owner = 'e2e@example.test';
+// The binary listens one port up, behind a tiny proxy that adds the identity header to every request the way
+// `tailscale serve` does. Playwright cannot add its extra headers to the browser's own service worker script
+// fetch, and production never has that problem: tailscale serve stamps every request.
+const backendPort = port + 1000;
+const backendHost = `127.0.0.1:${backendPort}`;
 
 const work = mkdtempSync(join(tmpdir(), 'ink-e2e-'));
 const data = join(work, 'data');
@@ -114,7 +120,7 @@ writeFileSync(
 const bin = join(repo, 'bin', 'ink');
 const env = {
   ...process.env,
-  INK_ADDR: host,
+  INK_ADDR: backendHost,
   INK_DATA_DIR: data,
   INK_UPDATE_DIR: updates,
   INK_OWNER_LOGIN: owner,
@@ -129,7 +135,25 @@ if (reindex.status !== 0) {
 }
 const child = spawn(bin, ['serve'], { cwd: repo, env, stdio: ['ignore', 'inherit', 'inherit'] });
 
+const proxy = createServer((req, res) => {
+  const headers = { ...req.headers, 'tailscale-user-login': owner };
+  const upstream = httpRequest(
+    { host: '127.0.0.1', port: backendPort, method: req.method, path: req.url, headers },
+    (up) => {
+      res.writeHead(up.statusCode ?? 502, up.headers);
+      up.pipe(res);
+    },
+  );
+  upstream.on('error', () => {
+    if (!res.headersSent) res.writeHead(502);
+    res.end('bad gateway');
+  });
+  req.pipe(upstream);
+});
+proxy.listen(port, '127.0.0.1');
+
 function stop() {
+  proxy.close();
   child.kill('SIGTERM');
   try {
     rmSync(work, { recursive: true, force: true });

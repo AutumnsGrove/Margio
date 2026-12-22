@@ -872,7 +872,6 @@ export class InkSession {
       return;
     }
     await this.answerConflict(seq, 'merge', preview.merged);
-    this.toast = { message: 'Merged and saved as a new version' };
   }
 
   /** Answers a conflict: a new outbox entry at the tail, then a sync (D57). */
@@ -886,6 +885,7 @@ export class InkSession {
     }
     this.conflictView = null;
     await this.syncNow();
+    if (choice === 'merge') this.toast = { message: 'Merged and saved as a new version' };
     await this.refreshConflicts();
     if (this.conflicts.length > 0) {
       await this.openConflict();

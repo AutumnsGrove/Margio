@@ -2,6 +2,7 @@
   import { CalendarDays, Ellipsis, Notebook, Plus, Search } from '@lucide/svelte';
 
   import type { InkSession, ScreenName } from '../app/session.svelte';
+  import { dotClass } from './dots';
 
   let { session }: { session: InkSession } = $props();
 
@@ -40,6 +41,9 @@
     >
       <Icon size={20} aria-hidden="true" />
       <span>{p.label}</span>
+      {#if p.id === 'more'}
+        <span class="dot {dotClass(session.syncDot)}" aria-hidden="true"></span>
+      {/if}
     </button>
   {/each}
 </nav>
