@@ -7,12 +7,19 @@
  * callback only awaits IndexedDB requests and immediately-resolved promises (the synchronous hash): a real
  * macrotask inside the callback would let the transaction auto-commit early.
  */
-import type { Meta, NoteRecord, OutboxEntry, Replica, ReplicaTx } from '../sync/types';
+import type {
+  AttachmentRecord,
+  Meta,
+  NoteRecord,
+  OutboxEntry,
+  Replica,
+  ReplicaTx,
+} from '../sync/types';
 
 export const DB_NAME = 'ink';
-export const DB_VERSION = 2;
+export const DB_VERSION = 3;
 
-const STORES = ['notes', 'outbox', 'meta', 'blobs'] as const;
+const STORES = ['notes', 'outbox', 'meta', 'blobs', 'attachments'] as const;
 
 function request<T>(req: IDBRequest<T>): Promise<T> {
   return new Promise((resolve, reject) => {
@@ -40,9 +47,13 @@ export class IdbReplica implements Replica {
         if (!db.objectStoreNames.contains('outbox'))
           db.createObjectStore('outbox', { keyPath: 'seq' });
         if (!db.objectStoreNames.contains('meta')) db.createObjectStore('meta', { keyPath: 'key' });
-        // Version 2 (S8a, G10): attachments by content hash. Each check is by name, so the v1 installs keep
-        // their notes, outbox and meta and only gain the new store.
+        // Version 2 (S8a, G10): attachment bytes by content hash. Version 3 (S8b, D79): the attachment
+        // index by path, while note rows gain the index/body split in place. Each check is by name, so a
+        // v1 or v2 install keeps its notes, outbox, meta and blobs and only gains the new store.
         if (!db.objectStoreNames.contains('blobs')) db.createObjectStore('blobs');
+        if (!db.objectStoreNames.contains('attachments')) {
+          db.createObjectStore('attachments', { keyPath: 'path' });
+        }
       };
       req.onsuccess = () => resolve(new IdbReplica(req.result));
       req.onerror = () => reject(req.error ?? new Error('indexeddb open failed'));
@@ -71,6 +82,29 @@ export class IdbReplica implements Replica {
       tx.objectStore('blobs').put(blob, hash);
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error ?? new Error('indexeddb blob write failed'));
+    });
+  }
+
+  /** One attachment's index row (D79); its bytes stay in the `blobs` store. */
+  getAttachment(path: string): Promise<AttachmentRecord | undefined> {
+    return new Promise((resolve, reject) => {
+      const req = this.db
+        .transaction('attachments', 'readonly')
+        .objectStore('attachments')
+        .get(path);
+      req.onsuccess = () => resolve(req.result as AttachmentRecord | undefined);
+      req.onerror = () => reject(req.error ?? new Error('indexeddb attachment read failed'));
+    });
+  }
+
+  allAttachments(): Promise<AttachmentRecord[]> {
+    return new Promise((resolve, reject) => {
+      const req = this.db
+        .transaction('attachments', 'readonly')
+        .objectStore('attachments')
+        .getAll();
+      req.onsuccess = () => resolve(req.result as AttachmentRecord[]);
+      req.onerror = () => reject(req.error ?? new Error('indexeddb attachment read failed'));
     });
   }
 
@@ -113,6 +147,17 @@ export class IdbReplica implements Replica {
       deleteOutbox: async (seq) => {
         await request(store('outbox').delete(seq));
       },
+      getBlob: async (hash) => (await request(store('blobs').get(hash))) as Blob | undefined,
+      putBlob: async (hash, blob) => {
+        await request(store('blobs').put(blob, hash));
+      },
+      getAttachment: async (path) =>
+        (await request(store('attachments').get(path))) as AttachmentRecord | undefined,
+      putAttachment: async (rec) => {
+        await request(store('attachments').put(rec));
+      },
+      allAttachments: async () =>
+        (await request(store('attachments').getAll())) as AttachmentRecord[],
     };
     let result: T;
     try {

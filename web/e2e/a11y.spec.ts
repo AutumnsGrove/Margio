@@ -1,7 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 
-import { goTo, goToUpdates, openApp, openCapture, openNote } from './helpers';
+import { goTo, goToSettings, goToUpdates, openApp, openCapture, openNote } from './helpers';
 
 async function axe(page: Page): Promise<void> {
   const results = await new AxeBuilder({ page })
@@ -84,5 +84,57 @@ test('axe: capture, Today, the slip box and the daily settings are clean', async
   await goTo(page, 'Settings');
   await page.getByRole('button', { name: /Daily notes/ }).click();
   await expect(page.getByRole('heading', { name: 'Daily notes' })).toBeVisible();
+  await axe(page);
+});
+
+test('axe: history, trash, device storage and first sync are clean', async ({ page }) => {
+  await openApp(page);
+  await openNote(page, 'Slow software');
+
+  // The note drawer's History tab.
+  await page.getByRole('button', { name: /backlinks?$/ }).click();
+  const panel = page.getByRole('complementary', { name: 'Links' });
+  await panel.getByRole('tab', { name: 'History' }).click();
+  await expect(panel.getByText(/Versions \(/)).toBeVisible();
+  await axe(page);
+  await panel.getByRole('button', { name: 'Close' }).click();
+
+  // History as its own screen from the note menu.
+  await page.getByRole('button', { name: 'Note actions' }).click();
+  await page.getByRole('menuitem', { name: 'History' }).click();
+  await expect(page.getByRole('heading', { name: /^History: / })).toBeVisible();
+  await axe(page);
+  await page.getByRole('button', { name: 'Back to note' }).click();
+
+  // Settings > This device (storage sizing and persist).
+  await goToSettings(page);
+  await page
+    .locator('main')
+    .getByRole('button', { name: /^This device/ })
+    .click();
+  await expect(page.getByRole('heading', { name: 'This device', exact: true })).toBeVisible();
+  await axe(page);
+  await page.locator('main').getByRole('button', { name: 'Settings' }).click();
+
+  // Settings > Your data > First sync, then Trash.
+  await page
+    .locator('main')
+    .getByRole('button', { name: /^Your data/ })
+    .click();
+  await page.getByRole('button', { name: 'First sync' }).click();
+  await expect(page.getByRole('heading', { name: 'Bringing your notes here' })).toBeVisible();
+  await axe(page);
+  await page.getByRole('button', { name: 'Close' }).click();
+
+  await goToSettings(page);
+  await page
+    .locator('main')
+    .getByRole('button', { name: /^Your data/ })
+    .click();
+  await page
+    .locator('main')
+    .getByRole('button', { name: /^Trash \(/ })
+    .click();
+  await expect(page.getByRole('heading', { name: 'Trash', exact: true })).toBeVisible();
   await axe(page);
 });

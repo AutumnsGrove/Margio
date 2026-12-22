@@ -512,3 +512,25 @@ Asked after the handoff read and the S8a plan review, before any code:
 - **Go:** "Go: build S8a".
 
 → D78.
+
+## Round 15 — 2026-12-22 — the S8b plan review
+
+Asked after the handoff read and the S8b plan review, before any code:
+
+- **The plan review and step list:** "lets do it. lets do it all please" — plan review accepted as
+  presented, including gzip folded into S8b, the in-tree device index for G1, and the judgement calls in
+  D79.
+
+→ D79.
+
+## Round 16 — 2026-12-22 — the S8b taste calls
+
+Asked with previews during the S8b build:
+
+- **History placement:** "Both" — a History tab beside Links in the note drawer, and a History row in the
+  note's ⋯ menu that opens the same view as its own screen.
+- **Trash entry points:** Settings > Your data + the phone's More tab (no list footer button).
+- **First-sync screen:** shows automatically on a fresh device, and stays reachable from Settings > Your
+  data afterwards.
+
+→ D81.

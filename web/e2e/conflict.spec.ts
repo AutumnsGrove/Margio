@@ -3,6 +3,7 @@ import { expect, test, type APIRequestContext, type Browser, type Page } from '@
 
 import {
   deleteNotes,
+  dismissCapture,
   noteContent,
   openApp,
   openNote,
@@ -205,6 +206,7 @@ test.describe('conflicts (S8a, D77)', () => {
 
       // A pulls the merged head on its next sync and reads the same words.
       await page.reload();
+      await dismissCapture(page);
       await openNote(page, title);
       await expect(page.locator('.cm-content')).toContainText('Room: back studio garden');
       await expect(page.locator('.cm-content')).toContainText('Extra: bring the key');
@@ -390,6 +392,7 @@ test.describe('conflicts (S8a, D77)', () => {
     });
     await page.reload();
     await expect(page.getByRole('heading', { name: 'No note open' })).toBeVisible();
+    await dismissCapture(page);
     await openSyncSettings(page);
     await expect(page.getByText('A new version is ready')).toBeVisible();
     await expect(page.getByText('This app is build r0.old')).toBeVisible();
@@ -398,6 +401,7 @@ test.describe('conflicts (S8a, D77)', () => {
 
     await page.getByRole('button', { name: 'Reload' }).click();
     await expect(page.getByRole('heading', { name: 'No note open' })).toBeVisible();
+    await dismissCapture(page);
     await openSyncSettings(page);
     await expect(page.getByText('A new version is ready')).toHaveCount(0);
   });

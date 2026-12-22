@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Ellipsis, Inbox, Link, Notebook, Pencil, Trash } from '@lucide/svelte';
+  import { Ellipsis, History, Inbox, Link, Notebook, Pencil, Trash } from '@lucide/svelte';
   import { tick } from 'svelte';
 
   import { folderOf, titleOf } from '../app/paths';
@@ -58,6 +58,11 @@
   $effect(() => {
     if (confirming && cancelButton) cancelButton.focus();
   });
+
+  async function openHistory(): Promise<void> {
+    menuOpen = false;
+    await session.openHistoryScreen();
+  }
 
   function startRename(): void {
     if (!session.currentPath) return;
@@ -292,6 +297,10 @@
         <span>Send to slip box</span>
       </button>
     {/if}
+    <button class="mi" type="button" role="menuitem" onclick={() => void openHistory()}>
+      <History size={15} aria-hidden="true" />
+      <span>History</span>
+    </button>
     <hr />
     <button class="mi danger" type="button" role="menuitem" onclick={askDelete}>
       <Trash size={15} aria-hidden="true" />

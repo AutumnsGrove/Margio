@@ -60,6 +60,23 @@ class TinyServer implements Transport {
   async content(hash: string): Promise<string> {
     return this.contents.get(hash) ?? '';
   }
+
+  async contentsBatch(hashes: string[]) {
+    return {
+      contents: hashes
+        .filter((h) => this.contents.has(h))
+        .map((hash) => ({ hash, content: this.contents.get(hash) ?? '' })),
+      missing: hashes.filter((h) => !this.contents.has(h)),
+    };
+  }
+
+  async blob(): Promise<Blob> {
+    throw new Error('no blobs in this fixture');
+  }
+
+  async putBlob(): Promise<void> {
+    throw new Error('no blobs in this fixture');
+  }
 }
 
 describe('sha256Hex', () => {
@@ -87,6 +104,7 @@ describe('IdbReplica with the sync client', () => {
         content: 'hello',
         updatedAt: 1000,
         deleted: false,
+        hasBody: true,
       },
     ]);
     expect(outbox).toHaveLength(1);
@@ -247,5 +265,74 @@ describe('the replica migration (G10)', () => {
   it('sad: a blob that was never stored reads back as undefined, never a broken record', async () => {
     const replica = await freshReplica();
     expect(await replica.getBlob('never-stored')).toBeUndefined();
+  });
+});
+
+describe('replica version 3 (S8b, D79)', () => {
+  it('upgrades a version-2 database keeping its notes, outbox, meta and blobs', async () => {
+    const factory = new IDBFactory();
+    const name = 'ink-v2-' + Math.random().toString(36).slice(2);
+    // A v2 install: notes, outbox, meta and blobs, no attachments store.
+    await new Promise<void>((resolve, reject) => {
+      const req = factory.open(name, 2);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        db.createObjectStore('notes', { keyPath: 'path' });
+        db.createObjectStore('outbox', { keyPath: 'seq' });
+        db.createObjectStore('meta', { keyPath: 'key' });
+        db.createObjectStore('blobs');
+      };
+      req.onsuccess = () => {
+        const db = req.result;
+        const tx = db.transaction(['notes', 'meta', 'blobs'], 'readwrite');
+        tx.objectStore('notes').put({
+          path: 'kept.md',
+          hash: 'h1',
+          content: 'the old words',
+          updatedAt: 5,
+          deleted: false,
+        });
+        tx.objectStore('meta').put({
+          key: 'meta',
+          value: {
+            deviceId: 'dev-1',
+            deviceName: 'Phone',
+            lastMutationId: 3,
+            cursor: 9,
+            epoch: 'e',
+          },
+        });
+        tx.objectStore('blobs').put(new Blob(['png'], { type: 'image/png' }), 'bh');
+        tx.oncomplete = () => {
+          db.close();
+          resolve();
+        };
+        tx.onerror = () => reject(tx.error);
+      };
+      req.onerror = () => reject(req.error);
+    });
+
+    const replica = await IdbReplica.open(name, factory);
+    const kept = await replica.read((tx) => tx.getNote('kept.md'));
+    expect(kept?.content).toBe('the old words');
+    const meta = await replica.read((tx) => tx.getMeta());
+    expect(meta?.cursor).toBe(9);
+    const blob = await replica.getBlob('bh');
+    expect(blob?.size).toBe(3);
+
+    // The new store is there and usable inside the same atomic transactions.
+    await replica.transaction(async (tx) => {
+      await tx.putAttachment({
+        path: 'attachments/pic.png',
+        hash: 'bh',
+        size: 3,
+        mediaType: 'image/png',
+        updatedAt: 10,
+        deleted: false,
+      });
+    });
+    const rows = await replica.allAttachments();
+    expect(rows.map((r) => r.path)).toEqual(['attachments/pic.png']);
+    replica.close();
   });
 });

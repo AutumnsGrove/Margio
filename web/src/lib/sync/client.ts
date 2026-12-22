@@ -9,10 +9,14 @@
  * the snapshot and re-pushes — never wipes.
  */
 
+import { sha256Bytes } from '../store/hash';
+import { holdsBody, selectBodies, wantsBody, type SizingPolicy } from './sizing';
 import { SyncError } from './types';
 import type {
+  AttachmentRecord,
   LogEntry,
   Meta,
+  NoteRecord,
   Op,
   OpResult,
   OutboxEntry,
@@ -47,12 +51,23 @@ export interface Resolution {
 const BATCH_OPS = 200;
 
 export class SyncClient {
+  private sizing: SizingPolicy = { mode: 'everything' };
+
   constructor(
     private readonly replica: Replica,
     private readonly transport: Transport,
     private readonly hash: HashFn,
     private readonly clock: Clock = { now: () => Date.now() },
   ) {}
+
+  /** Sets this device's replica sizing policy (D39, D44): everything, medium or titles (see sizing.ts). */
+  setSizing(policy: SizingPolicy): void {
+    this.sizing = policy;
+  }
+
+  getSizing(): SizingPolicy {
+    return this.sizing;
+  }
 
   /** Creates the device identity and cursor on first run; returns the stored meta afterwards. */
   async init(deviceId: string, deviceName: string): Promise<Meta> {
@@ -79,6 +94,7 @@ export class SyncClient {
         content,
         updatedAt: this.clock.now(),
         deleted: false,
+        hasBody: true,
       });
       await this.appendOutbox(tx, op);
     });
@@ -100,6 +116,7 @@ export class SyncClient {
         hash: await this.hash(content),
         content,
         updatedAt: this.clock.now(),
+        hasBody: true,
       });
       await this.appendOutbox(tx, op);
     });
@@ -123,13 +140,18 @@ export class SyncClient {
         content: text,
         create_if_absent: createIfAbsent,
       });
-      const content = (live?.content ?? '') + text;
+      // A live row whose body this device does not hold stays index-only (never assume it is here): the
+      // server appends to its own head, and the body arrives when this device hydrates it (D39).
+      const held = live === undefined || holdsBody(live);
+      const content = held ? (live?.content ?? '') + text : '';
       await tx.putNote({
         path,
-        hash: await this.hash(content),
+        hash: await this.hash(held ? content : text),
         content,
         updatedAt: this.clock.now(),
         deleted: false,
+        hasBody: held,
+        ...(live?.openedAt !== undefined ? { openedAt: live.openedAt } : {}),
       });
       await this.appendOutbox(tx, op);
     });
@@ -145,8 +167,17 @@ export class SyncClient {
         path,
         base_hash: existing.hash,
       });
-      // Keep the row as a tombstone: the restore diff needs to see it (D58).
-      await tx.putNote({ ...existing, deleted: true, content: '', updatedAt: this.clock.now() });
+      // Keep the row as a tombstone: the restore diff needs to see it (D58), the trash screen lists it
+      // (G3), and it names the device that deleted it.
+      await tx.putNote({
+        ...existing,
+        deleted: true,
+        content: '',
+        hasBody: false,
+        updatedAt: this.clock.now(),
+        deletedAt: this.clock.now(),
+        deletedBy: meta.deviceId,
+      });
       await this.appendOutbox(tx, op);
     });
   }
@@ -162,13 +193,23 @@ export class SyncClient {
         to_path: toPath,
         base_hash: existing.hash,
       });
-      await tx.putNote({ ...existing, deleted: true, content: '', updatedAt: this.clock.now() });
+      await tx.putNote({
+        ...existing,
+        deleted: true,
+        content: '',
+        hasBody: false,
+        updatedAt: this.clock.now(),
+        deletedAt: this.clock.now(),
+        deletedBy: meta.deviceId,
+      });
       await tx.putNote({
         path: toPath,
         hash: existing.hash,
         content: existing.content,
         updatedAt: this.clock.now(),
         deleted: false,
+        hasBody: holdsBody(existing),
+        ...(existing.openedAt !== undefined ? { openedAt: existing.openedAt } : {}),
       });
       await this.appendOutbox(tx, op);
     });
@@ -221,7 +262,11 @@ export class SyncClient {
       throw err;
     }
     const pulled = await this.pull(report);
-    if (!pulled) await this.resync(report);
+    if (!pulled) {
+      await this.resync(report);
+      return report;
+    }
+    await this.enforceSizing();
     return report;
   }
 
@@ -389,6 +434,29 @@ export class SyncClient {
       }
       if (batch.length === 0) return false;
 
+      // Attachment bytes go up first, by hash: the server refuses a blob.put with no matching upload
+      // (docs/BUILD.md §4), and the upload is idempotent by hash.
+      for (const entry of batch) {
+        if (entry.op.kind !== 'blob.put' || !entry.op.hash) continue;
+        const bytes = await this.replica.read((tx) => tx.getBlob(entry.op.hash!));
+        if (!bytes) {
+          await this.replica.transaction(async (tx) => {
+            await tx.putOutbox({
+              ...entry,
+              status: 'failed',
+              conflict: {
+                base_hash: '',
+                head_hash: '',
+                head_deleted: false,
+                reason: 'missing bytes',
+              },
+            });
+          });
+          report.failed++;
+          continue;
+        }
+        await this.transport.putBlob(entry.op.hash, bytes);
+      }
       const resp = await this.transport.push({
         device: { id: meta.deviceId, name: meta.deviceName },
         ops: batch.map((e) => e.op),
@@ -474,13 +542,25 @@ export class SyncClient {
         return true;
       }
 
-      // Bodies are fetched outside the transaction: a replica transaction never spans network I/O.
-      const bodies = new Map<string, string>();
-      for (const entry of page.ops) {
-        if (entry.head_hash && entry.kind !== 'blob' && entry.kind !== 'delete') {
-          bodies.set(entry.head_hash, await this.transport.content(entry.head_hash));
+      // Bodies are fetched outside the transaction: a replica transaction never spans network I/O. Only
+      // the bodies this device wants are fetched (D39, D79): everything wants all; medium wants protected
+      // paths and bodies it already holds or has opened; titles wants only protected paths. The index
+      // rows apply either way.
+      const policy = await this.effectivePolicy();
+      const rows = await this.replica.read(async (tx) => {
+        const out = new Map<string, NoteRecord | undefined>();
+        for (const entry of page.ops) {
+          if (!needsBody(entry) || out.has(entry.path)) continue;
+          out.set(entry.path, await tx.getNote(entry.path));
         }
+        return out;
+      });
+      const wanted: string[] = [];
+      for (const entry of page.ops) {
+        if (!needsBody(entry) || !entry.head_hash) continue;
+        if (wantsBody(entry.path, rows.get(entry.path), policy)) wanted.push(entry.head_hash);
       }
+      const bodies = await this.fetchBodies(wanted);
       await this.replica.transaction(async (tx) => {
         const m = this.requireMeta(await tx.getMeta());
         if (m.epoch === '') m.epoch = page.epoch;
@@ -538,35 +618,79 @@ export class SyncClient {
       if (busyPaths.has(from)) return;
       const local = await tx.getNote(from);
       if (!busyPaths.has(entry.path)) {
+        const dest = await tx.getNote(entry.path);
+        const hash = entry.head_hash ?? local?.hash ?? '';
+        const body = entry.head_hash ? bodies.get(entry.head_hash) : undefined;
+        const carried =
+          local && holdsBody(local) && local.hash === hash ? local.content : undefined;
+        const held = dest && holdsBody(dest) && dest.hash === hash ? dest.content : undefined;
         await tx.putNote({
           path: entry.path,
-          hash: entry.head_hash ?? local?.hash ?? '',
-          content: (entry.head_hash && bodies.get(entry.head_hash)) ?? local?.content ?? '',
+          hash,
+          content: body ?? carried ?? held ?? '',
+          hasBody: body !== undefined || carried !== undefined || held !== undefined,
           updatedAt: entry.ts,
           deleted: false,
+          ...(dest?.openedAt !== undefined ? { openedAt: dest.openedAt } : {}),
         });
       }
-      if (local) await tx.putNote({ ...local, deleted: true, content: '', updatedAt: entry.ts });
+      if (local) {
+        await tx.putNote({
+          ...local,
+          deleted: true,
+          content: '',
+          hasBody: false,
+          updatedAt: entry.ts,
+          deletedAt: entry.ts,
+          deletedBy: entry.device,
+        });
+      }
       return;
     }
     if (busyPaths.has(entry.path)) return;
     switch (entry.kind) {
       case 'delete': {
         const local = await tx.getNote(entry.path);
-        if (local) await tx.putNote({ ...local, deleted: true, content: '', updatedAt: entry.ts });
+        if (local) {
+          await tx.putNote({
+            ...local,
+            deleted: true,
+            content: '',
+            hasBody: false,
+            updatedAt: entry.ts,
+            deletedAt: entry.ts,
+            deletedBy: entry.device,
+          });
+        }
         return;
       }
-      case 'blob':
+      case 'blob': {
+        // The attachment's index row only; its bytes are fetched on demand (D79), never here.
+        const prev = await tx.getAttachment(entry.path);
+        await tx.putAttachment({
+          path: entry.path,
+          hash: entry.head_hash ?? '',
+          size: prev?.size ?? 0,
+          ...(prev?.mediaType !== undefined ? { mediaType: prev.mediaType } : {}),
+          updatedAt: entry.ts,
+          deleted: false,
+        });
         return;
+      }
       default: {
         // create, update, restore
         const hash = entry.head_hash ?? '';
+        const local = await tx.getNote(entry.path);
+        const body = bodies.get(hash);
+        const held = local !== undefined && holdsBody(local) && local.hash === hash;
         await tx.putNote({
           path: entry.path,
           hash,
-          content: bodies.get(hash) ?? '',
+          content: body ?? (held ? local.content : ''),
+          hasBody: body !== undefined || held,
           updatedAt: entry.ts,
           deleted: false,
+          ...(local?.openedAt !== undefined ? { openedAt: local.openedAt } : {}),
         });
       }
     }
@@ -609,11 +733,15 @@ export class SyncClient {
       return !serverBehind; // restored-older: the local copy is the newer one and is re-pushed below
     };
 
-    const bodies = new Map<string, string>();
+    // Only the bodies this device wants are fetched (D39, D79); the snapshot's index rows are always
+    // applied, so a device can hold a note's title and hash without its words.
+    const policy = await this.effectivePolicy();
+    const wanted: string[] = [];
     for (const file of snap.files) {
       if (file.kind !== 'note' || !snapshotWins(file.path, file.head_hash)) continue;
-      bodies.set(file.head_hash, await this.transport.content(file.head_hash));
+      if (wantsBody(file.path, localByPath.get(file.path), policy)) wanted.push(file.head_hash);
     }
+    const bodies = await this.fetchBodies(wanted);
 
     // Restored-older only: what this device holds that is newer than, or missing from, the snapshot.
     const repush: Omit<Op, 'mutation_id'>[] = [];
@@ -627,6 +755,8 @@ export class SyncClient {
           }
           continue;
         }
+        // An index-only row has no words to re-push; it is re-hydrated below if the server has the body.
+        if (!holdsBody(note)) continue;
         if (!server) {
           repush.push({ kind: 'note.create', path: note.path, content: note.content });
         } else if (server.head_hash !== note.hash) {
@@ -658,20 +788,45 @@ export class SyncClient {
         });
       }
       for (const file of snap.files) {
-        if (file.kind !== 'note' || !snapshotWins(file.path, file.head_hash)) continue;
+        if (file.kind === 'attachment') {
+          const prev = await tx.getAttachment(file.path);
+          await tx.putAttachment({
+            path: file.path,
+            hash: file.head_hash,
+            size: file.size || prev?.size || 0,
+            ...(prev?.mediaType !== undefined ? { mediaType: prev.mediaType } : {}),
+            updatedAt: file.updated_at,
+            deleted: Boolean(file.deleted),
+          });
+          continue;
+        }
+        if (!snapshotWins(file.path, file.head_hash)) continue;
+        const mine = localByPath.get(file.path);
+        const body = bodies.get(file.head_hash);
+        const held = mine !== undefined && holdsBody(mine) && mine.hash === file.head_hash;
         await tx.putNote({
           path: file.path,
           hash: file.head_hash,
-          content: bodies.get(file.head_hash) ?? '',
+          content: body ?? (held ? mine.content : ''),
+          hasBody: body !== undefined || held,
           updatedAt: file.updated_at,
           deleted: false,
+          ...(mine?.openedAt !== undefined ? { openedAt: mine.openedAt } : {}),
         });
       }
       if (!serverBehind) {
         // The snapshot is the whole truth (a rebuilt instance): a local note absent from it is a tombstone.
         for (const note of local.notes) {
           if (note.deleted || busyPaths.has(note.path) || snapByPath.has(note.path)) continue;
-          await tx.putNote({ ...note, deleted: true, content: '', updatedAt: this.clock.now() });
+          await tx.putNote({
+            ...note,
+            deleted: true,
+            content: '',
+            hasBody: false,
+            updatedAt: this.clock.now(),
+            deletedAt: this.clock.now(),
+            deletedBy: m.deviceId,
+          });
         }
       }
       // Renumber the pending outbox from the server's counter (D59): the restored ledger rolled back, so
@@ -693,6 +848,205 @@ export class SyncClient {
 
     await this.pushPending(report);
     await this.pull(report);
+    await this.enforceSizing();
+  }
+
+  // --- bodies on demand, sizing and attachments (D39, D44, D79) ----------------------------------------
+
+  /**
+   * Opens a note's body, hydrating it by its head hash when this device only holds its index row. Records
+   * the open time for LRU eviction. Returns null when the note is missing or tombstoned; throws when the
+   * body is not on this device and the network cannot reach it.
+   */
+  async openBody(path: string): Promise<string | null> {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const note = await this.replica.read((tx) => tx.getNote(path));
+      if (!note || note.deleted) return null;
+      const now = this.clock.now();
+      if (holdsBody(note)) {
+        await this.touch(path, now);
+        return note.content;
+      }
+      if (!note.hash) return null;
+      const content = await this.transport.content(note.hash);
+      const landed = await this.replica.transaction(async (tx) => {
+        const cur = await tx.getNote(path);
+        if (!cur || cur.deleted) return null;
+        // A sync pull may have brought a newer head while the body was fetching: never roll the row
+        // back to the hash this fetch started from (the cursor already passed the newer op).
+        if (cur.hash !== note.hash) return cur;
+        const next: NoteRecord = {
+          ...cur,
+          hash: note.hash,
+          content,
+          hasBody: true,
+          openedAt: now,
+        };
+        await tx.putNote(next);
+        return next;
+      });
+      if (!landed) return null;
+      if (landed.hash === note.hash) {
+        // The path being opened is protected from eviction during this enforce (it may not yet be the
+        // session's currentPath in titles mode or at the medium caps).
+        await this.enforceSizing([path]);
+        return content;
+      }
+      // A newer head landed mid-fetch: go round again with the new hash (it may already have a body).
+    }
+    throw new Error(`sync: ${path} kept changing while opening`);
+  }
+
+  /** Records that a note was opened on this device (LRU for the medium cache). */
+  async touch(path: string, at = this.clock.now()): Promise<void> {
+    await this.replica.transaction(async (tx) => {
+      const cur = await tx.getNote(path);
+      if (cur && !cur.deleted) await tx.putNote({ ...cur, openedAt: at });
+    });
+  }
+
+  /**
+   * Fetches and stores the missing bodies for these paths, in batches of 100 (first sync, recents). Rows
+   * whose body the server does not have stay index-only. Returns how many bodies landed.
+   */
+  async prefetch(paths: string[]): Promise<number> {
+    const wanted = [...new Set(paths)];
+    const rows = await this.replica.read(async (tx) => {
+      const out = new Map<string, NoteRecord>();
+      for (const p of wanted) {
+        const n = await tx.getNote(p);
+        if (n && !n.deleted && !holdsBody(n) && n.hash) out.set(p, n);
+      }
+      return out;
+    });
+    if (rows.size === 0) return 0;
+    const bodies = await this.fetchBodies([...rows.values()].map((n) => n.hash));
+    let got = 0;
+    await this.replica.transaction(async (tx) => {
+      for (const [path, row] of rows) {
+        const cur = await tx.getNote(path);
+        if (!cur || cur.deleted || holdsBody(cur) || cur.hash !== row.hash) continue;
+        const body = bodies.get(row.hash);
+        if (body === undefined) continue;
+        await tx.putNote({ ...cur, content: body, hasBody: true });
+        got++;
+      }
+    });
+    if (got > 0) await this.enforceSizing(rows.keys());
+    return got;
+  }
+
+  /** One attachment's bytes: from the replica, or fetched once into it (never the HTTP cache, D79). */
+  async fetchBlob(hash: string): Promise<Blob | null> {
+    const have = await this.replica.read((tx) => tx.getBlob(hash));
+    if (have) return have;
+    let blob: Blob;
+    try {
+      blob = await this.transport.blob(hash);
+    } catch {
+      return null;
+    }
+    await this.replica.transaction(async (tx) => {
+      await tx.putBlob(hash, blob);
+      const att = (await tx.allAttachments()).find((a) => a.hash === hash);
+      if (att) {
+        await tx.putAttachment({
+          ...att,
+          size: blob.size,
+          mediaType: att.mediaType ?? blob.type,
+        });
+      }
+    });
+    return blob;
+  }
+
+  /**
+   * Adds an attachment on this device: the bytes in the replica, its index row, and a `blob.put` op in the
+   * outbox (D79). The bytes upload by hash before the op is pushed. Returns the content hash.
+   */
+  async saveAttachment(path: string, bytes: Uint8Array | Blob, mediaType: string): Promise<string> {
+    const blob =
+      bytes instanceof Blob
+        ? bytes.type === mediaType
+          ? bytes
+          : new Blob([new Uint8Array(await bytes.arrayBuffer())], { type: mediaType })
+        : new Blob([new Uint8Array(bytes)], { type: mediaType });
+    const hash = sha256Bytes(new Uint8Array(await blob.arrayBuffer()));
+    await this.replica.transaction(async (tx) => {
+      const meta = this.requireMeta(await tx.getMeta());
+      const op = await this.assignId(tx, meta, {
+        kind: 'blob.put',
+        path,
+        hash,
+        size: blob.size,
+        media_type: mediaType,
+      });
+      await tx.putBlob(hash, blob);
+      await tx.putAttachment({
+        path,
+        hash,
+        size: blob.size,
+        mediaType,
+        updatedAt: this.clock.now(),
+        deleted: false,
+      });
+      await this.appendOutbox(tx, op);
+    });
+    return hash;
+  }
+
+  /** Attachment index rows in the replica (no bytes). */
+  async allAttachments(): Promise<AttachmentRecord[]> {
+    return this.replica.read((tx) => tx.allAttachments());
+  }
+
+  /** Drops bodies beyond this device's sizing policy, keeping their index rows (D44, D79). Paths passed
+   * in (a note being opened or just prefetched) are protected for this pass even if the caller has not
+   * recorded them as the open note yet. */
+  async enforceSizing(extraProtected: Iterable<string> = []): Promise<void> {
+    const policy = await this.effectivePolicy(extraProtected);
+    const notes = await this.replica.read((tx) => tx.allNotes());
+    const { evict } = selectBodies(notes, policy);
+    if (evict.length === 0) return;
+    await this.replica.transaction(async (tx) => {
+      const busy = touchedPaths(await tx.outbox());
+      const protectedPaths = new Set(policy.protectedPaths ?? []);
+      for (const path of evict) {
+        if (busy.has(path) || protectedPaths.has(path)) continue;
+        const n = await tx.getNote(path);
+        if (!n || n.deleted || n.hasBody === false) continue;
+        await tx.putNote({ ...n, content: '', hasBody: false });
+      }
+    });
+  }
+
+  /** The sizing policy plus every path with an unresolved outbox entry: those are never evicted. */
+  private async effectivePolicy(extra: Iterable<string> = []): Promise<SizingPolicy> {
+    const outbox = await this.replica.read((tx) => tx.outbox());
+    const protectedPaths = new Set(this.sizing.protectedPaths ?? []);
+    for (const p of extra) protectedPaths.add(p);
+    for (const p of touchedPaths(outbox)) protectedPaths.add(p);
+    return { ...this.sizing, protectedPaths };
+  }
+
+  /** Many bodies in batches of 100; anything the batch leaves out is asked for one at a time. */
+  private async fetchBodies(hashes: string[]): Promise<Map<string, string>> {
+    const out = new Map<string, string>();
+    const unique = [...new Set(hashes)];
+    for (let i = 0; i < unique.length; i += 100) {
+      const chunk = unique.slice(i, i + 100);
+      const res = await this.transport.contentsBatch(chunk);
+      for (const c of res.contents) out.set(c.hash, c.content);
+      for (const hash of res.missing) {
+        if (out.has(hash)) continue;
+        try {
+          out.set(hash, await this.transport.content(hash));
+        } catch {
+          // the server does not have this body: the index row stays, without words
+        }
+      }
+    }
+    return out;
   }
 
   // --- small helpers ------------------------------------------------------------------------------------
@@ -732,8 +1086,13 @@ export class SyncClient {
   private async appendOutbox(tx: ReplicaTx, op: Op): Promise<void> {
     const entries = await tx.outbox();
     const seq = entries.length === 0 ? 1 : entries[entries.length - 1].seq + 1;
-    await tx.putOutbox({ seq, op, status: 'pending' });
+    await tx.putOutbox({ seq, op, status: 'pending', createdAt: this.clock.now() });
   }
+}
+
+/** Log entries that carry a note body this device may want: create, update, restore and a move's destination. */
+function needsBody(entry: LogEntry): boolean {
+  return entry.kind !== 'blob' && entry.kind !== 'delete';
 }
 
 /** Every path with an unresolved outbox entry — both ends of a move. */

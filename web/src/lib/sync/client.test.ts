@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { SyncClient } from './client';
 import { SyncError } from './types';
 import type {
+  AttachmentRecord,
   LogEntry,
   Meta,
   NoteRecord,
@@ -16,6 +17,7 @@ import type {
   ReplicaTx,
   SinceResponse,
   SnapshotResponse,
+  BatchContentsResponse,
   Transport,
 } from './types';
 
@@ -27,6 +29,8 @@ const hashHex = async (text: string): Promise<string> =>
 class MemReplica implements Replica {
   notes = new Map<string, NoteRecord>();
   entries = new Map<number, OutboxEntry>();
+  blobs = new Map<string, Blob>();
+  attachments = new Map<string, AttachmentRecord>();
   meta: Meta | undefined;
   /** Test hook: throw when this many writes have happened inside one transaction (a crash mid-write). */
   crashAfterWrite: number | undefined;
@@ -58,6 +62,15 @@ class MemReplica implements Replica {
       deleteOutbox: async (seq) => {
         this.entries.delete(seq);
       },
+      getBlob: async (hash) => this.blobs.get(hash),
+      putBlob: async (hash, blob) => {
+        this.blobs.set(hash, blob);
+      },
+      getAttachment: async (path) => this.attachments.get(path),
+      putAttachment: async (rec) => {
+        this.attachments.set(rec.path, structuredClone(rec));
+      },
+      allAttachments: async () => [...this.attachments.values()].map((a) => structuredClone(a)),
     };
   }
 
@@ -76,6 +89,8 @@ class MemReplica implements Replica {
     const saved = {
       notes: structuredClone(this.notes),
       entries: structuredClone(this.entries),
+      blobs: new Map(this.blobs),
+      attachments: structuredClone(this.attachments),
       meta: structuredClone(this.meta),
       seq: this.seq,
     };
@@ -85,6 +100,8 @@ class MemReplica implements Replica {
     } catch (err) {
       this.notes = saved.notes;
       this.entries = saved.entries;
+      this.blobs = saved.blobs;
+      this.attachments = saved.attachments;
       this.meta = saved.meta;
       this.seq = saved.seq;
       throw err;
@@ -303,6 +320,19 @@ class FakeServer implements Transport {
         });
         return { ...base, result: 'ok', seq, head_hash: cur.hash, to_path: op.to_path };
       }
+      case 'blob.put': {
+        if (!op.hash || !this.uploaded.has(op.hash)) {
+          return { ...base, result: 'invalid', reason: 'bytes' };
+        }
+        const seq = this.appendLog({
+          ts: this.tick(),
+          device: dev,
+          path: op.path,
+          kind: 'blob',
+          head_hash: op.hash,
+        });
+        return { ...base, result: 'ok', seq, head_hash: op.hash };
+      }
       default:
         return { ...base, result: 'invalid', reason: 'kind' };
     }
@@ -363,6 +393,38 @@ class FakeServer implements Transport {
     const body = this.contents.get(hash);
     if (body === undefined) throw new SyncError('not_found', hash);
     return body;
+  }
+
+  blobBatchCalls = 0;
+  blobs = new Map<string, Blob>();
+  uploaded = new Set<string>();
+
+  batchCalls: string[][] = [];
+  blobGets = 0;
+
+  async contentsBatch(hashes: string[]): Promise<BatchContentsResponse> {
+    this.blobBatchCalls++;
+    this.batchCalls.push([...hashes]);
+    const contents: { hash: string; content: string }[] = [];
+    const missing: string[] = [];
+    for (const hash of hashes) {
+      const body = this.contents.get(hash);
+      if (body === undefined) missing.push(hash);
+      else contents.push({ hash, content: body });
+    }
+    return { contents, missing };
+  }
+
+  async blob(hash: string): Promise<Blob> {
+    this.blobGets++;
+    const b = this.blobs.get(hash);
+    if (!b) throw new SyncError('not_found', hash);
+    return b;
+  }
+
+  async putBlob(hash: string, bytes: Blob): Promise<void> {
+    this.blobs.set(hash, bytes);
+    this.uploaded.add(hash);
   }
 
   live(): Record<string, string> {
@@ -1008,5 +1070,287 @@ describe('the sync client', () => {
     expect(report.resynced).toBe(true);
     expect(b.replica.note('w.md')?.deleted).toBe(true);
     expect(b.replica.note('z.md')?.content).toBe('z\n');
+  });
+});
+
+// --- S8b: medium cache, bodies on demand, attachments, trash fields (D39, D44, D79) --------------------
+
+describe('the phone cache and attachments (S8b)', () => {
+  it('medium pulls the whole index with no bodies, then hydrates one note on open', async () => {
+    const server = new FakeServer();
+    const a = makeClient('dev-a', server);
+    await a.ready;
+    await a.client.create('one.md', 'first words\n');
+    await a.client.create('two.md', 'second words\n');
+    await a.client.sync();
+    server.batchCalls = []; // the laptop (everything) fetched its own bodies; watch the phone from here
+
+    const phone = makeClient('dev-b', server);
+    await phone.ready;
+    phone.client.setSizing({ mode: 'medium' });
+    await phone.client.sync();
+
+    expect(phone.replica.notes.size).toBe(2);
+    for (const path of ['one.md', 'two.md']) {
+      const row = phone.replica.note(path);
+      expect(row?.hasBody).toBe(false);
+      expect(row?.content).toBe('');
+      expect(row?.hash).toBe(await hashHex(path === 'one.md' ? 'first words\n' : 'second words\n'));
+    }
+    expect(server.batchCalls).toEqual([]);
+
+    const body = await phone.client.openBody('one.md');
+    expect(body).toBe('first words\n');
+    expect(phone.replica.note('one.md')?.content).toBe('first words\n');
+    expect(phone.replica.note('one.md')?.hasBody).toBe(true);
+    expect(phone.replica.note('one.md')?.openedAt).toBeGreaterThan(0);
+    expect(phone.replica.note('two.md')?.hasBody).toBe(false);
+
+    // Sad routes: a missing or tombstoned note opens as null.
+    expect(await phone.client.openBody('nope.md')).toBeNull();
+    await a.client.remove('two.md');
+    await a.client.sync();
+    await phone.client.sync();
+    expect(await phone.client.openBody('two.md')).toBeNull();
+  });
+
+  it('medium refreshes a body it holds on remote update, and leaves an unheld note index-only', async () => {
+    const server = new FakeServer();
+    const laptop = makeClient('dev-a', server);
+    await laptop.ready;
+    await laptop.client.create('one.md', 'v1\n');
+    await laptop.client.create('two.md', 'v1\n');
+    await laptop.client.sync();
+
+    const phone = makeClient('dev-b', server);
+    await phone.ready;
+    phone.client.setSizing({ mode: 'medium' });
+    await phone.client.sync();
+    await phone.client.openBody('one.md');
+
+    await laptop.client.update('one.md', 'one v2\n');
+    await laptop.client.update('two.md', 'two v2\n');
+    await laptop.client.sync();
+    await phone.client.sync();
+
+    expect(phone.replica.note('one.md')).toMatchObject({ content: 'one v2\n', hasBody: true });
+    expect(phone.replica.note('two.md')).toMatchObject({ content: '', hasBody: false });
+  });
+
+  it('titles mode keeps index rows only and protects a note while it is being opened', async () => {
+    const server = new FakeServer();
+    const a = makeClient('dev-a', server);
+    await a.ready;
+    await a.client.create('notes/a.md', 'words\n');
+    await a.client.sync();
+
+    const phone = makeClient('dev-b', server);
+    await phone.ready;
+    phone.client.setSizing({ mode: 'titles' });
+    await phone.client.sync();
+    expect(phone.replica.note('notes/a.md')?.hasBody).toBe(false);
+
+    // Open while not yet recorded as the session's open note: the body arrives and the enforce that
+    // follows protects the path being opened, so titles mode does not evict it straight back.
+    expect(await phone.client.openBody('notes/a.md')).toBe('words\n');
+    expect(phone.replica.note('notes/a.md')?.hasBody).toBe(true);
+
+    // Once the session stops protecting it, the next enforce drops the body but keeps the row and hash.
+    const before = phone.replica.note('notes/a.md')!;
+    phone.client.setSizing({ mode: 'titles' });
+    await phone.client.enforceSizing();
+    expect(phone.replica.note('notes/a.md')).toMatchObject({
+      hasBody: false,
+      content: '',
+      hash: before.hash,
+    });
+  });
+
+  it('openBody does not roll a newer head back while its older body is in flight', async () => {
+    const server = new FakeServer();
+    const a = makeClient('dev-a', server);
+    await a.ready;
+    await a.client.create('notes/race.md', 'old words\n');
+    await a.client.sync();
+
+    const phone = makeClient('dev-b', server);
+    await phone.ready;
+    phone.client.setSizing({ mode: 'medium' });
+    await phone.client.sync();
+
+    // Another device updates the note; the phone has not pulled it yet.
+    await a.client.update('notes/race.md', 'new words\n');
+    await a.client.sync();
+    const newerHash = await hashHex('new words\n');
+    const olderHash = await hashHex('old words\n');
+
+    // Mid-way through the phone's fetch of the OLD body, a pull lands the newer head (index only).
+    const orig = server.content.bind(server);
+    let raced = false;
+    server.content = async (hash) => {
+      const body = await orig(hash);
+      if (!raced && hash === olderHash) {
+        raced = true;
+        await phone.replica.transaction(async (tx) => {
+          await tx.putNote({
+            path: 'notes/race.md',
+            hash: newerHash,
+            content: '',
+            updatedAt: 99,
+            deleted: false,
+            hasBody: false,
+          });
+        });
+      }
+      return body;
+    };
+
+    // openBody must not overwrite the newer row with the stale older body: it goes round again with the
+    // new hash and ends up with the newer words, hash and open time.
+    expect(await phone.client.openBody('notes/race.md')).toBe('new words\n');
+    expect(phone.replica.note('notes/race.md')).toMatchObject({
+      hash: newerHash,
+      content: 'new words\n',
+      hasBody: true,
+    });
+    expect(phone.replica.note('notes/race.md')?.openedAt).toBeGreaterThan(0);
+  });
+
+  it('medium evicts least recently opened bodies at the cap, never touching protected or outbox paths', async () => {
+    const server = new FakeServer();
+    const a = makeClient('dev-a', server);
+    await a.ready;
+    for (const name of ['one', 'two', 'three']) {
+      await a.client.create(`${name}.md`, `${name} words\n`);
+    }
+    await a.client.sync();
+
+    const phone = makeClient('dev-b', server);
+    await phone.ready;
+    phone.client.setSizing({ mode: 'medium', maxNotes: 2, protectedPaths: ['three.md'] });
+    await phone.client.sync();
+    await phone.client.prefetch(['one.md', 'two.md', 'three.md']);
+    // Open one, then two: two is newest. Now edit one offline, so its pending outbox entry protects it.
+    await phone.client.openBody('one.md');
+    await phone.client.update('one.md', 'one edited\n');
+    await phone.client.openBody('two.md');
+    await phone.client.enforceSizing();
+
+    expect(phone.replica.note('three.md')?.hasBody).toBe(true); // protected
+    expect(phone.replica.note('one.md')?.hasBody).toBe(true); // outbox
+    // two.md is the least recently opened of the unprotected, non-outbox bodies over the note cap.
+    expect(phone.replica.note('two.md')?.hasBody).toBe(false);
+    expect(phone.replica.note('two.md')?.content).toBe('');
+    expect(phone.replica.note('two.md')?.hash).toBe(await hashHex('two words\n'));
+  });
+
+  it('prefetch hydrates bodies in one batch and skips paths the server or index lacks', async () => {
+    const server = new FakeServer();
+    const a = makeClient('dev-a', server);
+    await a.ready;
+    for (const name of ['one', 'two', 'three']) {
+      await a.client.create(`${name}.md`, `${name} words\n`);
+    }
+    await a.client.sync();
+
+    const phone = makeClient('dev-b', server);
+    await phone.ready;
+    phone.client.setSizing({ mode: 'medium' });
+    await phone.client.sync();
+    server.batchCalls = [];
+    const got = await phone.client.prefetch(['one.md', 'two.md', 'missing.md']);
+    expect(got).toBe(2);
+    expect(server.batchCalls).toHaveLength(1);
+    expect(server.batchCalls[0].length).toBe(2);
+    expect(phone.replica.note('one.md')).toMatchObject({ content: 'one words\n', hasBody: true });
+    expect(phone.replica.note('two.md')).toMatchObject({ content: 'two words\n', hasBody: true });
+    expect(phone.replica.note('three.md')?.hasBody).toBe(false);
+  });
+
+  it('uploads attachment bytes before the op and fetches them on demand once, never on pull', async () => {
+    const server = new FakeServer();
+    const laptop = makeClient('dev-a', server);
+    await laptop.ready;
+    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]);
+    const hash = await laptop.client.saveAttachment('attachments/pic.png', png, 'image/png');
+    expect(hash).toHaveLength(64);
+    expect(laptop.replica.outbox()[0].op).toMatchObject({
+      kind: 'blob.put',
+      path: 'attachments/pic.png',
+      hash,
+      media_type: 'image/png',
+      size: 7,
+    });
+    await laptop.client.sync();
+    expect(server.uploaded.has(hash)).toBe(true);
+    expect(laptop.replica.outbox()).toHaveLength(0);
+
+    const phone = makeClient('dev-b', server);
+    await phone.ready;
+    phone.client.setSizing({ mode: 'medium' });
+    await phone.client.sync();
+    expect((await phone.client.allAttachments())[0]).toMatchObject({
+      path: 'attachments/pic.png',
+      hash,
+    });
+    // Pull indexed the attachment but never fetched its bytes.
+    expect(phone.replica.blobs.has(hash)).toBe(false);
+    expect(server.blobGets).toBe(0);
+
+    const fetched = await phone.client.fetchBlob(hash);
+    expect(new Uint8Array(await fetched!.arrayBuffer())).toEqual(png);
+    expect(fetched?.type).toBe('image/png');
+    expect(phone.replica.blobs.has(hash)).toBe(true);
+    expect(server.blobGets).toBe(1);
+    await phone.client.fetchBlob(hash);
+    expect(server.blobGets).toBe(1); // second read comes from the replica
+    expect(await phone.client.fetchBlob('f'.repeat(64))).toBeNull();
+  });
+
+  it('records who and when deleted a note for the trash list, and syncs the tombstone', async () => {
+    const server = new FakeServer();
+    const a = makeClient('dev-a', server);
+    const b = makeClient('dev-b', server);
+    await a.ready;
+    await b.ready;
+    await a.client.create('gone.md', 'bye\n');
+    await a.client.sync();
+    await b.client.sync();
+
+    await a.client.remove('gone.md');
+    const local = a.replica.note('gone.md');
+    expect(local).toMatchObject({ deleted: true, hasBody: false, deletedBy: 'dev-a' });
+    expect(local?.deletedAt).toBeGreaterThan(0);
+    await a.client.sync();
+    await b.client.sync();
+    const tomb = b.replica.note('gone.md');
+    expect(tomb).toMatchObject({ deleted: true, deletedBy: 'dev-a', hasBody: false });
+    expect(tomb?.deletedAt).toBeGreaterThan(0);
+  });
+
+  it('never re-pushes an index-only note as empty words across a restored server', async () => {
+    const server = new FakeServer();
+    const a = makeClient('dev-a', server);
+    await a.ready;
+    await a.client.create('kept.md', 'the real words\n');
+    await a.client.sync();
+
+    const phone = makeClient('dev-b', server);
+    await phone.ready;
+    phone.client.setSizing({ mode: 'medium' });
+    await phone.client.sync();
+    expect(phone.replica.note('kept.md')?.hasBody).toBe(false);
+
+    // The server instance is rebuilt with an empty vault and a new epoch.
+    const rebuilt = new FakeServer('epoch-2');
+    const phone2 = new SyncClient(phone.replica, rebuilt, hashHex);
+    phone2.setSizing({ mode: 'medium' });
+    await phone2.sync();
+    expect(rebuilt.live()).toEqual({});
+    expect(phone.replica.note('kept.md')).toMatchObject({
+      hasBody: false,
+      content: '',
+      deleted: false,
+    });
   });
 });

@@ -4,6 +4,7 @@ import {
   afterPush,
   captureNote,
   deleteNotes,
+  dismissCapture,
   goTo,
   goToUpdates,
   noteContent,
@@ -71,6 +72,7 @@ test.describe('the shell', () => {
     const before = await first.isChecked();
     await afterPush(page, () => first.click());
     await page.reload();
+    await dismissCapture(page);
     await openNote(page, 'Slow software');
     await expect(page.locator('.cm-editor input.cm-task-box').first()).toBeChecked({
       checked: !before,
@@ -100,6 +102,7 @@ test.describe('the shell', () => {
     const before = await box.isChecked();
     await afterPush(page, () => box.setChecked(!before));
     await page.reload();
+    await dismissCapture(page);
     await openNote(page, 'Slow software');
     await page.getByRole('button', { name: 'Reading' }).click();
     await expect(page.locator('.reading input.task-box').first()).toBeChecked({ checked: !before });
@@ -264,6 +267,7 @@ test.describe('the shell', () => {
     await openApp(page);
     await captureNote(page, { title, text: 'A brand new synthetic note.' });
     await page.reload();
+    await dismissCapture(page);
     await expect
       .poll(async () => noteContent(request, `Inbox/${title}.md`))
       .toContain('A brand new synthetic note.');

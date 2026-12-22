@@ -1,9 +1,28 @@
 import { expect, type APIRequestContext, type Page } from '@playwright/test';
 
-/** Boots the app and waits for the shell to leave its opening state. */
-export async function openApp(page: Page): Promise<void> {
+/**
+ * Boots the app and waits for the shell to leave its opening state and finish its first background sync
+ * (or fail it offline). On the phone layout the cold-start capture sheet opens first (S8b, the mockup);
+ * this helper closes it so an older test can get at the shell. A test that wants the sheet goes to `/`
+ * itself.
+ */
+export async function openApp(page: Page, opts: { synced?: boolean } = {}): Promise<void> {
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'No note open' })).toBeVisible();
+  if (opts.synced !== false) await expect(page.locator('.app[data-ready="true"]')).toBeAttached();
+  await dismissCapture(page);
+}
+
+/**
+ * On the phone layout a cold start (a reload) opens the capture sheet first (S8b, the mockup); tests
+ * that reload and want the shell beneath close it with this. A no-op on the desktop layout.
+ */
+export async function dismissCapture(page: Page): Promise<void> {
+  if ((page.viewportSize()?.width ?? 1280) > 760) return;
+  const sheet = page.getByRole('dialog', { name: 'Quick capture' });
+  await expect(sheet).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(sheet).toBeHidden();
 }
 
 /** A locator for controls actually visible in the current layout (rail on desktop, tab bar on phone). */

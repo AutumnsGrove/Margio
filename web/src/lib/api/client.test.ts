@@ -6,20 +6,42 @@ interface Call {
   url: string;
   method: string;
   body?: string;
+  headers?: Record<string, string>;
 }
 
-function fakeFetch(responses: Record<string, { status?: number; json?: unknown; text?: string }>): {
+function fakeFetch(
+  responses: Record<
+    string,
+    {
+      status?: number;
+      json?: unknown;
+      text?: string;
+      bytes?: BodyInit;
+      headers?: Record<string, string>;
+    }
+  >,
+): {
   fetch: FetchFn;
   calls: Call[];
 } {
   const calls: Call[] = [];
   const fetchFn: FetchFn = async (url, init) => {
-    calls.push({ url, method: init?.method ?? 'GET', body: init?.body as string | undefined });
+    calls.push({
+      url,
+      method: init?.method ?? 'GET',
+      body: init?.body as string | undefined,
+      headers: (init?.headers as Record<string, string> | undefined) ?? {},
+    });
     const entry = responses[url];
     if (!entry) return new Response('no route', { status: 404 });
     const status = entry.status ?? 200;
-    if (entry.text !== undefined) return new Response(entry.text, { status });
-    return new Response(JSON.stringify(entry.json ?? {}), { status });
+    const headers = entry.headers ?? {};
+    if (entry.bytes !== undefined) return new Response(entry.bytes, { status, headers });
+    if (entry.text !== undefined) return new Response(entry.text, { status, headers });
+    return new Response(JSON.stringify(entry.json ?? {}), {
+      status,
+      headers: { 'Content-Type': 'application/json', ...headers },
+    });
   };
   return { fetch: fetchFn, calls };
 }
@@ -216,5 +238,80 @@ describe('listAllNotes', () => {
     const api = createApi(fetch);
     expect((await listAllNotes(api)).map((n) => n.path)).toEqual(['only.md']);
     expect(calls).toHaveLength(1);
+  });
+});
+
+describe('the S8b routes', () => {
+  it('posts a batch of hashes and returns what came back with the missing list', async () => {
+    const { fetch, calls } = fakeFetch({
+      '/api/contents/batch': {
+        json: { contents: [{ hash: 'h1', content: '# one' }], missing: ['h2'] },
+      },
+    });
+    const api = createApi(fetch);
+    const res = await api.transport.contentsBatch(['h1', 'h2']);
+    expect(res.contents[0]).toEqual({ hash: 'h1', content: '# one' });
+    expect(res.missing).toEqual(['h2']);
+    expect(calls[0]).toMatchObject({
+      url: '/api/contents/batch',
+      method: 'POST',
+      body: JSON.stringify({ hashes: ['h1', 'h2'] }),
+    });
+  });
+
+  it('lists the versions of a note by escaped path', async () => {
+    const { fetch, calls } = fakeFetch({
+      '/api/versions/Journal/2026%20notes/day.md': {
+        json: {
+          versions: [
+            {
+              id: 2,
+              hash: 'h2',
+              size: 10,
+              ts: 20,
+              device: 'dev-1',
+              kind: 'update',
+              parent_hash: 'h1',
+            },
+          ],
+        },
+      },
+    });
+    const api = createApi(fetch);
+    const { versions } = await api.versions('Journal/2026 notes/day.md');
+    expect(versions[0].parent_hash).toBe('h1');
+    expect(calls[0].url).toBe('/api/versions/Journal/2026%20notes/day.md');
+  });
+
+  it('fetches a blob as bytes with its media type and uploads one with its type header', async () => {
+    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
+    const { fetch, calls } = fakeFetch({
+      '/api/blobs/abc123': { bytes: png, headers: { 'Content-Type': 'image/png' } },
+    });
+    const api = createApi(fetch);
+    const blob = await api.getBlob('abc123');
+    expect(blob.type).toBe('image/png');
+    expect(new Uint8Array(await blob.arrayBuffer())).toEqual(png);
+    await api.putBlob('abc123', blob, 'image/png');
+    expect(calls[1]).toMatchObject({ url: '/api/blobs/abc123', method: 'PUT' });
+    expect(calls[1].headers?.['Content-Type']).toBe('image/png');
+  });
+
+  it('fails a missing blob with not_found and a bad upload with its status', async () => {
+    const { fetch } = fakeFetch({
+      '/api/blobs/gone': {
+        status: 404,
+        json: { error: { code: 'not_found', message: 'no such blob' } },
+      },
+      '/api/blobs/bad': {
+        status: 400,
+        json: { error: { code: 'invalid', message: 'hash mismatch' } },
+      },
+    });
+    const api = createApi(fetch);
+    await expect(api.getBlob('gone')).rejects.toMatchObject({ code: 'not_found', status: 404 });
+    await expect(
+      api.putBlob('bad', new Blob(['x'], { type: 'image/png' }), 'image/png'),
+    ).rejects.toMatchObject({ status: 400 });
   });
 });

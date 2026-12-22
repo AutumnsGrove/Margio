@@ -181,6 +181,9 @@ func (s *Server) handleBusy(w http.ResponseWriter, _ *http.Request) {
 //   - everything else requires an allowlisted Host and the operator's Tailscale-User-Login; state-changing
 //     requests and WebSocket upgrades also require an Origin in the allowlist.
 func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
+	gz := newGzipWriter(w, r)
+	defer gz.Close()
+	w = gz
 	h := w.Header()
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("Referrer-Policy", "no-referrer")

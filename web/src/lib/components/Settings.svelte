@@ -3,6 +3,7 @@
 
   import { DAY_STARTS, ZONES } from '../app/daily';
   import type { InkSession } from '../app/session.svelte';
+  import type { SizingMode } from '../sync/sizing';
   import { syncWord } from './dots';
 
   let { session }: { session: InkSession } = $props();
@@ -19,6 +20,18 @@
     const base = path.split('/').pop() ?? path;
     return base.replace(/\.md$/i, '');
   }
+
+  const sizingOptions: { id: SizingMode; label: string }[] = [
+    { id: 'everything', label: 'Everything' },
+    { id: 'medium', label: 'Medium' },
+    { id: 'titles', label: 'Titles only' },
+  ];
+  const sizingBlurb: Record<SizingMode, string> = {
+    everything: "Every note's text is kept here, so the whole vault works offline.",
+    medium:
+      "Every title, today's note, recents and the last 200 notes you opened (up to 8 MiB). Anything else loads when you open it.",
+    titles: 'Only titles and paths; note text loads when you open it and needs a connection.',
+  };
 
   const pages = [
     {
@@ -41,7 +54,13 @@
     },
     {
       group: 'This device',
-      rows: [{ id: 'device', label: 'This device', sub: 'Its name, id and the build it runs' }],
+      rows: [
+        {
+          id: 'device',
+          label: 'This device',
+          sub: 'Its name, what it keeps offline, and the build it runs',
+        },
+      ],
     },
     {
       group: 'Your data',
@@ -59,6 +78,7 @@
       void session.refreshToday();
       return;
     }
+    if (id === 'data') void session.refreshTrash();
     session.prefsPage = id;
   }
 
@@ -154,6 +174,21 @@
         </button>
       </div>
     {/if}
+    {#if session.outboxStale()}
+      <div class="banner alert" role="status">
+        <AlertTriangle size={18} aria-hidden="true" />
+        <div class="grow">
+          <b>A change has waited over 2 days to reach your server.</b>
+          <span>
+            Slow software exists only on this device until it sends. Connect to your server soon, or
+            export the note now.
+          </span>
+        </div>
+        <button class="btn sm" type="button" onclick={() => session.exportCurrent()}>
+          Export note
+        </button>
+      </div>
+    {/if}
     <div class="card">
       <h2>This device</h2>
       <dl class="kv">
@@ -225,6 +260,62 @@
     </button>
     <h1>This device</h1>
     <div class="card">
+      <h2>Storage</h2>
+      <p class="faint">
+        How much of the vault this device keeps. Your server always holds everything; this is the
+        copy that works offline.
+      </p>
+      <div class="picks" role="group" aria-label="What this device keeps">
+        {#each sizingOptions as opt (opt.id)}
+          <button
+            class="btn sm"
+            type="button"
+            aria-pressed={session.deviceSizing === opt.id}
+            onclick={() => void session.setDeviceSizing(opt.id)}
+          >
+            {opt.label}
+          </button>
+        {/each}
+      </div>
+      <p class="faint">{sizingBlurb[session.deviceSizing]}</p>
+      <dl class="kv">
+        <dt>Notes on this device</dt>
+        <dd>
+          {session.replicaStats.held} of {session.replicaStats.notes} with text here
+        </dd>
+        <dt>Attachments</dt>
+        <dd>Load when opened</dd>
+        <dt>Storage is kept</dt>
+        <dd>
+          {session.persistGranted === true
+            ? 'Persistent'
+            : session.persistGranted === false
+              ? 'Not kept'
+              : 'The browser cannot say'}
+        </dd>
+      </dl>
+      {#if session.persistGranted === false}
+        <div class="banner accent" role="status">
+          <AlertTriangle size={18} aria-hidden="true" />
+          <div class="grow">
+            <b>This browser has not agreed to keep your notes here</b>
+            <span>
+              Notes on your server are safe. A change not yet sent could be lost if the browser
+              clears its storage. Adding Inky Letters to the Home Screen usually makes it agree.
+            </span>
+          </div>
+          <button class="btn sm" type="button" onclick={() => void session.askPersistAgain()}>
+            Ask again
+          </button>
+        </div>
+      {/if}
+      <p class="faint">
+        Notes live on this device first. If the browser ever clears its storage, unsent changes
+        would be lost, so this app asks it not to and warns you when something has waited too long.
+      </p>
+    </div>
+    <div class="card">
+      <h2>This build</h2>
       <dl class="kv">
         <dt>Build</dt>
         <dd>{session.build || 'unknown'}</dd>
@@ -241,9 +332,24 @@
       <ChevronLeft size={15} aria-hidden="true" /> Settings
     </button>
     <h1>Your data</h1>
-    <p class="dim">
-      Notes are plain markdown files in the vault directory on the server. Nothing here locks them
-      in. Export and backup arrive with their own slices.
-    </p>
+    <div class="card">
+      <h2>Your data</h2>
+      <div class="row2">
+        <button class="btn sm" type="button" onclick={() => void session.exportAll()}>
+          Export all notes
+        </button>
+        <button class="btn sm" type="button" onclick={() => void session.openTrash()}>
+          Trash ({session.trash.length})
+        </button>
+        <button class="btn sm" type="button" onclick={() => session.openFirstSync()}>
+          First sync
+        </button>
+      </div>
+      <p class="faint">
+        The vault is plain markdown on the server. This export is a zip of the notes on this device
+        and works even if the server is down. Deleted notes stay in the trash and come back with
+        Restore.
+      </p>
+    </div>
   {/if}
 </section>

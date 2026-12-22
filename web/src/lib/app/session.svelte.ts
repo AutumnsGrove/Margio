@@ -43,7 +43,18 @@ import { hashContent } from '../store/hash';
 import { IdbReplica, newDeviceId } from '../store/replica';
 import { SyncClient, type ClientSyncReport, type ResolutionChoice } from '../sync/client';
 import { SyncLoop, originLock } from '../sync/loop';
-import type { OutboxEntry } from '../sync/types';
+import { recentPaths, textBytes, type SizingMode } from '../sync/sizing';
+import type { OutboxEntry, VersionRow } from '../sync/types';
+import { buildZip, exportName } from './zip';
+import {
+  deviceLabel,
+  diffCounts,
+  formatWhen,
+  versionDiff,
+  versionKindLabel,
+  versionSummary,
+  type DiffLine,
+} from './history';
 
 export type SyncDot = 'saved' | 'saving' | 'syncing' | 'offline' | 'conflict' | 'failed';
 
@@ -58,7 +69,10 @@ export type ScreenName =
   | 'inbox'
   | 'literature'
   | 'graph'
-  | 'conflict';
+  | 'conflict'
+  | 'history'
+  | 'trash'
+  | 'firstsync';
 
 export type { ConflictKind, ConflictView } from './conflict';
 
@@ -67,7 +81,24 @@ export type NoteTab = 'notes' | 'folders' | 'tags';
 const SAVE_DEBOUNCE_MS = 500;
 const DAILY_SETTINGS_KEY = 'ink-daily-settings';
 const CAPTURE_DEST_KEY = 'ink-capture-dest';
+const SIZING_KEY = 'ink-device-sizing';
 const SETTINGS_PATH = '_ink/settings.md';
+
+/** A pending outbox entry older than this shows the slow-software warning (D79, mockup: two days). */
+export const OLD_OUTBOX_MS = 48 * 3600 * 1000;
+
+/** Phone layout: the same 760 px breakpoint the stylesheet uses; picks the medium default on first run. */
+function isPhoneLayout(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(max-width: 760px)').matches
+  );
+}
+
+function isSizingMode(value: unknown): value is SizingMode {
+  return value === 'everything' || value === 'medium' || value === 'titles';
+}
 
 export interface CaptureInput {
   dest: CaptureDest;
@@ -97,6 +128,8 @@ export class InkSession {
   private updateTimer: ReturnType<typeof setTimeout> | null = null;
 
   booting = $state(true);
+  /** True once the first background sync pass after boot has finished (or failed offline). */
+  ready = $state(false);
   bootError = $state<string | null>(null);
   /** The build this shell was served with (stamped into the page, G10). */
   build = $state('');
@@ -117,8 +150,63 @@ export class InkSession {
   syncDot = $state<SyncDot>('saved');
   /** Outbox entries the server refused and only the person can answer (S8a). */
   conflicts = $state<OutboxEntry[]>([]);
+  /** This device's replica sizing (D39, D44): everything, medium or titles. */
+  deviceSizing = $state<SizingMode>('everything');
+  /** Whether the browser agreed to keep this device's storage (G4): true, false or null when unsupported. */
+  persistGranted = $state<boolean | null>(null);
+  private persistAsked = false;
+  /** Oldest unresolved outbox entry's queue time (ms), for the slow-software warning (D79). */
+  oldestOutboxAt = $state<number | null>(null);
+  /** What the replica holds on this device, for Settings > This device. */
+  replicaStats = $state<{ notes: number; held: number; bodyBytes: number; attachments: number }>({
+    notes: 0,
+    held: 0,
+    bodyBytes: 0,
+    attachments: 0,
+  });
   /** Per conflict: whether a clean merge can be one tap, and its merged text (G7). */
   conflictPreviews = $state<Record<number, { clean: boolean; merged: string }>>({});
+  // --- version history and trash (S8b, G3) --------------------------------------------------------------
+  /** The note whose history is loaded (the note drawer's History tab or the full screen). */
+  historyPath = $state<string | null>(null);
+  versions = $state<VersionRow[]>([]);
+  versionsLoading = $state(false);
+  versionsError = $state<string | null>(null);
+  versionSel = $state<number | null>(null);
+  versionDiff = $state<DiffLine[]>([]);
+  versionDiffLoading = $state(false);
+  restoreAskId = $state<number | null>(null);
+  /**
+   * First sync on a fresh device (S8b, mockup `firstsync`): how much of the index and its bodies has
+   * landed, whether the connection dropped on the way, and whether this device started empty.
+   */
+  firstSync = $state<{
+    fresh: boolean;
+    interrupted: boolean;
+    /** True once a sync pass has succeeded, so the index (all live notes) is here in full. */
+    indexSynced: boolean;
+    serverTotal: number;
+    total: number;
+    held: number;
+    needed: number;
+  }>({
+    fresh: false,
+    interrupted: false,
+    indexSynced: false,
+    serverTotal: 0,
+    total: 0,
+    held: 0,
+    needed: 0,
+  });
+  trash = $state<
+    {
+      path: string;
+      title: string;
+      folder: string;
+      deletedAt: number;
+      deletedByLabel: string;
+    }[]
+  >([]);
   /** The conflict the conflict screen is showing. */
   conflictView = $state<ConflictView | null>(null);
   links = $state<LinkInfo | null>(null);
@@ -143,19 +231,21 @@ export class InkSession {
     day_start: DEFAULT_DAY_START,
   });
 
-  /** Open the replica, identify this device and bring it in step with the server. */
+  /**
+   * Opens the replica, shows the replica's own index and gets out of the way: no network is awaited before
+   * the shell can be written in (S8b). Syncing, status and the day's settings run behind the rendered shell.
+   */
   async boot(): Promise<void> {
     this.readDailyCache();
     this.readCaptureDest();
     this.readShellBuild();
-    this.api = createApi(undefined, (build) => this.noteServerBuild(build));
-    try {
-      const status = await this.api.status();
-      this.build = this.build || status.version;
-      this.stats = { notes: status.notes, attachments: status.attachments };
-    } catch {
-      this.bootError = 'The server did not answer. You can still write; changes wait to be sent.';
+    this.readSizing();
+    if (this.dailyToday === '') {
+      const info = currentToday(this.dailySettings.zone, this.dailySettings.day_start);
+      this.todayInfo = info;
+      this.dailyToday = info.date;
     }
+    this.api = createApi(undefined, (build) => this.noteServerBuild(build));
     try {
       this.replica = await IdbReplica.open();
       this.client = new SyncClient(this.replica, this.api.transport, hashContent);
@@ -167,12 +257,16 @@ export class InkSession {
       this.deviceId = id;
       const name = localStorage.getItem('ink-device-name') ?? 'This browser';
       await this.client.init(id, name);
+      this.applySizing();
       this.loop = this.createLoop();
     } catch {
       this.bootError = 'This browser would not keep a local copy of your notes.';
     }
-    await this.refreshToday();
     await this.refreshNotes();
+    this.firstSync.fresh = this.notes.length === 0;
+    await this.refreshOutbox();
+    this.booting = false;
+    void this.refreshPersist();
     // The sync triggers (S8a, docs/BUILD.md §5): startup, online, becoming visible, a 30 s poll while
     // visible, and a debounced pass after each local write, all under the origin lock.
     if (typeof window !== 'undefined' && typeof document !== 'undefined') {
@@ -188,8 +282,195 @@ export class InkSession {
         if (data?.type === 'shell-updated') this.stale = true;
       });
     }
+    // On the phone a cold start goes straight to capture: the sheet opens first, as the mockup draws.
+    if (isPhoneLayout() && this.currentPath === null) this.openCapture();
+    void this.afterBoot();
+  }
+
+  /** Everything the shell does not need to render before it can be written in. */
+  private async afterBoot(): Promise<void> {
+    if (this.api) {
+      try {
+        const status = await this.api.status();
+        this.build = this.build || status.version;
+        this.stats = { notes: status.notes, attachments: status.attachments };
+        this.firstSync.serverTotal = status.notes;
+      } catch {
+        // offline: the replica is enough to write, and the sync loop retries behind the editor
+      }
+    }
+    // A fresh device with notes waiting on the server watches them arrive (desktop only: the phone's
+    // cold start belongs to the capture sheet, D81).
+    if (this.firstSync.fresh && this.firstSync.serverTotal > 0 && !isPhoneLayout()) {
+      this.screen = 'firstsync';
+    }
+    await this.refreshToday();
+    try {
+      await this.syncNow();
+    } finally {
+      await this.refreshNotes();
+      const complete = this.firstSyncComplete();
+      this.firstSync.interrupted =
+        this.firstSync.fresh &&
+        !complete &&
+        this.firstSync.serverTotal > 0 &&
+        (this.syncDot === 'offline' || this.syncDot === 'failed');
+      if (this.screen === 'firstsync' && complete) this.screen = 'note';
+      this.ready = true;
+    }
+  }
+
+  /** True when the index and the bodies this device's sizing wants have all arrived. The index is
+   * settled by a successful sync pass (the server's count includes `_ink/` notes and may drift), so
+   * after that only the wanted bodies decide. Before it, the server's count is the best guide. */
+  firstSyncComplete(): boolean {
+    const f = this.firstSync;
+    if (!f.indexSynced) {
+      if (f.serverTotal === 0 && f.total === 0) return true;
+      return f.total > 0 && f.total >= f.serverTotal;
+    }
+    if (f.total === 0) return true;
+    if (this.deviceSizing === 'titles') return true;
+    return f.held >= f.needed;
+  }
+
+  /** The list itself has arrived (every live note's title and path). */
+  firstSyncListDone(): boolean {
+    const f = this.firstSync;
+    if (f.indexSynced) return true;
+    return f.total > 0 && f.total >= Math.max(f.serverTotal, 1);
+  }
+
+  /** The notes total to show: the synced count once the index is complete, the server's before it. */
+  firstSyncTotal(): number {
+    const f = this.firstSync;
+    return f.indexSynced ? f.total : Math.max(f.serverTotal, f.total);
+  }
+
+  /** 0 to 100 for the first-sync progress bar: the index first, then the bodies. */
+  firstSyncPercent(): number {
+    const f = this.firstSync;
+    if (!f.indexSynced && f.serverTotal > 0 && f.total < f.serverTotal) {
+      return Math.max(0, Math.round((f.total / f.serverTotal) * 100));
+    }
+    if (this.firstSyncComplete()) return 100;
+    if (f.needed === 0) return f.total > 0 ? 100 : 0;
+    return Math.min(99, Math.round((f.held / f.needed) * 100));
+  }
+
+  /** Opens the first-sync screen from Settings > Your data. */
+  openFirstSync(): void {
+    this.drawer = false;
+    this.moreOpen = false;
+    this.screen = 'firstsync';
+    void this.refreshNotes();
+  }
+
+  /** Try again from the interrupted banner: one sync pass, then settle the screen. */
+  async retryFirstSync(): Promise<void> {
+    this.firstSync.interrupted = false;
     await this.syncNow();
-    this.booting = false;
+    await this.refreshNotes();
+    this.firstSync.interrupted =
+      !this.firstSyncComplete() &&
+      this.firstSync.serverTotal > 0 &&
+      (this.syncDot === 'offline' || this.syncDot === 'failed');
+  }
+
+  /** Leaves the first-sync screen for the note (or the capture sheet when the vault is empty). */
+  leaveFirstSync(): void {
+    this.screen = 'note';
+    if (this.notes.length === 0) this.openCapture();
+  }
+
+  // --- this device: sizing, persist and storage stats (D39, D44, G4, D79) ------------------------------
+
+  private readSizing(): void {
+    let stored: string | null = null;
+    try {
+      stored = localStorage.getItem(SIZING_KEY);
+    } catch {
+      // private mode: the default stands for this visit
+    }
+    if (isSizingMode(stored)) this.deviceSizing = stored;
+    else this.deviceSizing = isPhoneLayout() ? 'medium' : 'everything';
+  }
+
+  /** Paths whose bodies this device never evicts: the open note and today's note (outbox joins them). */
+  private protectedPaths(): string[] {
+    const out: string[] = [];
+    if (this.currentPath) out.push(this.currentPath);
+    if (this.dailyToday) out.push(dailyPath(this.dailyToday));
+    return out;
+  }
+
+  private applySizing(): void {
+    this.client?.setSizing({ mode: this.deviceSizing, protectedPaths: this.protectedPaths() });
+  }
+
+  /** Switches how much of the vault this device keeps and brings in what the new mode wants. */
+  async setDeviceSizing(mode: SizingMode): Promise<void> {
+    this.deviceSizing = mode;
+    try {
+      localStorage.setItem(SIZING_KEY, mode);
+    } catch {
+      // private mode: the choice lasts for this visit
+    }
+    this.applySizing();
+    if (!this.client || !this.replica) return;
+    if (mode !== 'titles') {
+      const rows = await this.replica.read((tx) => tx.allNotes());
+      const paths =
+        mode === 'everything'
+          ? rows.filter((n) => !n.deleted && !n.path.startsWith('_ink/')).map((n) => n.path)
+          : recentPaths(rows, this.dailyToday ? dailyPath(this.dailyToday) : undefined);
+      try {
+        await this.client.prefetch(paths);
+      } catch {
+        // offline: the next sync hydrates what the mode wants
+      }
+    }
+    await this.client.enforceSizing();
+    await this.refreshNotes();
+    this.toast = { message: 'Storage setting saved for this device' };
+  }
+
+  /** Asks the browser to keep this device's storage on first run; the result shows in settings (G4). */
+  async refreshPersist(): Promise<void> {
+    if (typeof navigator === 'undefined' || !navigator.storage) {
+      this.persistGranted = null;
+      return;
+    }
+    try {
+      if (
+        typeof navigator.storage.persisted === 'function' &&
+        (await navigator.storage.persisted())
+      ) {
+        this.persistGranted = true;
+        this.persistAsked = true;
+        return;
+      }
+      if (this.persistAsked) {
+        this.persistGranted = false;
+        return;
+      }
+      this.persistAsked = true;
+      this.persistGranted =
+        typeof navigator.storage.persist === 'function' ? await navigator.storage.persist() : null;
+    } catch {
+      this.persistGranted = false;
+    }
+  }
+
+  /** The Ask again button in Settings > This device. */
+  async askPersistAgain(): Promise<void> {
+    if (typeof navigator === 'undefined' || !navigator.storage?.persist) return;
+    try {
+      this.persistGranted = await navigator.storage.persist();
+    } catch {
+      this.persistGranted = false;
+    }
+    this.persistAsked = true;
   }
 
   /** Reads the build the server stamped into the shell it served (G10); empty in dev. */
@@ -253,45 +534,119 @@ export class InkSession {
 
   /** After one sync pass: refresh the list and the conflict queue, then settle the status dot. */
   private async afterSync(report: ClientSyncReport): Promise<void> {
-    await this.refreshConflicts();
+    if (report.pulled > 0 || report.pushed > 0 || report.resynced) {
+      await this.hydrateWanted();
+      await this.refreshTags();
+    }
+    await this.refreshOutbox();
     await this.refreshNotes();
     if (this.conflicts.length > 0 || report.conflicts > 0) this.syncDot = 'conflict';
     else if (report.failed > 0) this.syncDot = 'failed';
     else this.syncDot = 'saved';
+    // A successful pass means the whole index is here, whatever the server's `_ink/`-inclusive count says.
+    this.firstSync.indexSynced = true;
+    if (this.firstSync.interrupted && this.firstSyncComplete()) this.firstSync.interrupted = false;
     if (this.currentPath && this.content === this.savedContent) await this.reloadFromReplica();
   }
 
-  /** Reads the outbox's unresolved conflicts for the banner and the conflict screen (S8a). */
-  async refreshConflicts(): Promise<void> {
+  /** Brings in the missing bodies this device's sizing wants (D44, D79): today and recents for medium. */
+  private async hydrateWanted(): Promise<void> {
+    if (!this.client || !this.replica) return;
+    const rows = await this.replica.read((tx) => tx.allNotes());
+    let paths: string[] = [];
+    if (this.deviceSizing === 'everything') {
+      paths = rows
+        .filter((n) => !n.deleted && !n.path.startsWith('_ink/') && n.hasBody === false)
+        .map((n) => n.path);
+    } else if (this.deviceSizing === 'medium') {
+      paths = recentPaths(rows, this.dailyToday ? dailyPath(this.dailyToday) : undefined);
+    }
+    if (paths.length === 0) return;
+    try {
+      await this.client.prefetch(paths);
+    } catch {
+      // offline: the next sync retries
+    }
+  }
+
+  /** Copies the server's tag lists onto the replica's index rows so offline lists can filter (D79). */
+  private async refreshTags(): Promise<void> {
+    if (!this.api || !this.replica) return;
+    try {
+      const all = await listAllNotes(this.api);
+      const byPath: Record<string, (typeof all)[number]> = {};
+      for (const n of all) byPath[n.path] = n;
+      await this.replica.transaction(async (tx) => {
+        for (const row of await tx.allNotes()) {
+          const summary = byPath[row.path];
+          if (!summary) continue;
+          const same =
+            row.tags !== undefined &&
+            row.tags.length === summary.tags.length &&
+            row.tags.every((t, i) => t === summary.tags[i]);
+          if (!same) await tx.putNote({ ...row, tags: summary.tags });
+        }
+      });
+    } catch {
+      // offline or the server is down: keep whatever tags the replica knows
+    }
+  }
+
+  /** Reads the outbox: unresolved conflicts for the banners, and the oldest wait for the warning (D79). */
+  async refreshOutbox(): Promise<void> {
     if (!this.replica) return;
     const entries = await this.replica.read((tx) => tx.outbox());
     this.conflicts = entries.filter((e) => e.status === 'conflict');
+    let oldest: number | null = null;
+    for (const e of entries) {
+      if (e.status === 'conflict' || typeof e.createdAt !== 'number') continue;
+      if (oldest === null || e.createdAt < oldest) oldest = e.createdAt;
+    }
+    this.oldestOutboxAt = oldest;
   }
 
+  /** Reads the outbox's unresolved conflicts (kept for the S8a callers). */
+  async refreshConflicts(): Promise<void> {
+    await this.refreshOutbox();
+  }
+
+  /** True when something has waited longer than the slow-software threshold (D79). */
+  outboxStale(now = Date.now()): boolean {
+    return this.oldestOutboxAt !== null && now - this.oldestOutboxAt > OLD_OUTBOX_MS;
+  }
+
+  /** The note list comes from the replica's index: the whole vault's titles, even offline (D39, D79). */
   async refreshNotes(): Promise<void> {
-    if (!this.api) return;
-    try {
-      const all = await listAllNotes(this.api);
-      this.notes = all
-        .filter((n) => !n.path.startsWith('_ink/'))
-        .sort((a, b) => b.updated_at - a.updated_at);
-      return;
-    } catch {
-      // Offline or the server is down: fall back to what the replica holds.
-    }
     if (!this.replica) return;
     const local = await this.replica.read((tx) => tx.allNotes());
-    this.notes = local
-      .filter((n) => !n.deleted && !n.path.startsWith('_ink/'))
+    const attachments = await this.replica.read((tx) => tx.allAttachments());
+    const live = local.filter((n) => !n.deleted && !n.path.startsWith('_ink/'));
+    this.notes = live
       .map((n) => ({
         path: n.path,
         hash: n.hash,
-        size: n.content.length,
+        size: n.hasBody === false ? 0 : n.content.length,
         updated_at: n.updatedAt,
         title: titleOf(n.path),
-        tags: noteTags(n.content),
+        tags: n.tags ?? noteTags(n.content),
       }))
       .sort((a, b) => b.updated_at - a.updated_at);
+    const heldPaths = live.filter((n) => n.hasBody !== false).map((n) => n.path);
+    this.replicaStats = {
+      notes: live.length,
+      held: heldPaths.length,
+      bodyBytes: live.reduce((sum, n) => sum + (n.hasBody === false ? 0 : textBytes(n.content)), 0),
+      attachments: attachments.filter((a) => !a.deleted).length,
+    };
+    const neededPaths =
+      this.deviceSizing === 'everything'
+        ? live.map((n) => n.path)
+        : this.deviceSizing === 'medium'
+          ? recentPaths(live, this.dailyToday ? dailyPath(this.dailyToday) : undefined)
+          : [];
+    this.firstSync.total = live.length;
+    this.firstSync.needed = neededPaths.length;
+    this.firstSync.held = neededPaths.filter((p) => heldPaths.includes(p)).length;
   }
 
   /** Push what is waiting and pull what is new; never throws at the UI. */
@@ -307,27 +662,36 @@ export class InkSession {
   }
 
   private async reloadFromReplica(): Promise<void> {
-    if (!this.replica || !this.currentPath) return;
-    const note = await this.replica.read((tx) => tx.getNote(this.currentPath as string));
-    if (note && !note.deleted) {
-      this.content = note.content;
-      this.savedContent = note.content;
-    }
+    const path = this.currentPath;
+    if (!this.replica || !path) return;
+    const note = await this.replica.read((tx) => tx.getNote(path));
+    if (!note || note.deleted) return;
+    // Never clobber editor words typed while the read was in flight: if the path changed or there are
+    // unsaved edits now, the next save flushes and pushes them instead.
+    if (this.currentPath !== path || this.content !== this.savedContent) return;
+    if (note.content === this.savedContent) return;
+    this.content = note.content;
+    this.savedContent = note.content;
   }
 
   async openNote(path: string): Promise<void> {
     await this.flushSave();
     let content: string | null = null;
-    if (this.replica) {
-      const note = await this.replica.read((tx) => tx.getNote(path));
-      if (note && !note.deleted) content = note.content;
+    if (this.client) {
+      try {
+        // Hydrates by head hash when this device holds only the index row (D39, D79).
+        content = await this.client.openBody(path);
+      } catch {
+        this.toast = { message: 'This note is not on this device yet. Connect and open it again.' };
+        return;
+      }
     }
     if (content === null && this.api) {
+      // Not in the replica at all yet (a brand-new device before its first sync): seed from the server,
+      // so the next edit's outbox op carries the right base_hash.
       try {
         const head = await this.api.getNote(path);
         content = head.content;
-        // Seed the replica with the server's head so the next edit's outbox op carries the right
-        // base_hash (an update against the real head, never a create that would conflict).
         if (this.replica) {
           const replica = this.replica;
           await replica.transaction(async (tx) => {
@@ -337,6 +701,7 @@ export class InkSession {
               content: head.content,
               updatedAt: head.updated_at,
               deleted: false,
+              hasBody: true,
             });
           });
         }
@@ -345,8 +710,13 @@ export class InkSession {
         return;
       }
     }
+    if (content === null) {
+      this.toast = { message: 'That note could not be opened' };
+      return;
+    }
     this.currentPath = path;
-    this.content = content ?? '';
+    this.applySizing();
+    this.content = content;
     this.savedContent = this.content;
     this.screen = 'note';
     this.drawer = false;
@@ -407,6 +777,16 @@ export class InkSession {
     const text = this.content;
     try {
       const existing = this.replica ? await this.replica.read((tx) => tx.getNote(path)) : undefined;
+      if (existing && !existing.deleted && existing.hasBody === false) {
+        // The body never reached this device: hydrate it rather than overwrite the server with a blank base.
+        try {
+          await this.client.openBody(path);
+        } catch {
+          this.toast = { message: 'Connect once to bring this note here before editing it.' };
+          if (this.syncDot !== 'syncing') this.syncDot = 'offline';
+          return;
+        }
+      }
       if (existing && !existing.deleted) await this.client.update(path, text);
       else await this.client.create(path, text);
       this.savedContent = text;
@@ -489,6 +869,7 @@ export class InkSession {
         this.todayInfo = info;
         this.dailySettings = { zone: info.zone, day_start: info.day_start };
         this.dailyToday = info.date;
+        this.applySizing();
         this.writeDailyCache();
         return info;
       } catch {
@@ -498,6 +879,7 @@ export class InkSession {
     const info = currentToday(this.dailySettings.zone, this.dailySettings.day_start);
     this.todayInfo = info;
     this.dailyToday = info.date;
+    this.applySizing();
     return info;
   }
 
@@ -515,6 +897,7 @@ export class InkSession {
     const path = dailyPath(date);
     const content = await this.loadNoteIntoReplica(path);
     this.currentPath = path;
+    this.applySizing();
     this.dailyDate = date;
     this.content = content ?? '';
     this.savedContent = this.content;
@@ -527,11 +910,21 @@ export class InkSession {
     if (content !== null) void this.loadLinks(path);
   }
 
-  /** The live replica content for a note, seeding the replica from the server when it lacks it. */
+  /** The live replica content for a note, hydrating an index-only row or seeding from the server. */
   private async loadNoteIntoReplica(path: string): Promise<string | null> {
     if (this.replica) {
       const note = await this.replica.read((tx) => tx.getNote(path));
-      if (note && !note.deleted) return note.content;
+      if (note && !note.deleted) {
+        if (note.hasBody !== false) return note.content;
+        if (this.client) {
+          try {
+            return await this.client.openBody(path);
+          } catch {
+            return null;
+          }
+        }
+        return null;
+      }
     }
     if (!this.api || !this.replica) return null;
     try {
@@ -544,6 +937,7 @@ export class InkSession {
           content: head.content,
           updatedAt: head.updated_at,
           deleted: false,
+          hasBody: true,
         });
       });
       return head.content;
@@ -720,6 +1114,7 @@ export class InkSession {
       .sort((a, b) => b.updated_at - a.updated_at);
     if (moves && this.currentPath === path) {
       this.currentPath = target;
+      this.applySizing();
       void this.loadLinks(target);
     }
     this.pushSoon();
@@ -766,6 +1161,7 @@ export class InkSession {
       .sort((a, b) => b.updated_at - a.updated_at);
     if (moves && this.currentPath === path) {
       this.currentPath = target;
+      this.applySizing();
       void this.loadLinks(target);
     }
     this.pushSoon();
@@ -909,6 +1305,7 @@ export class InkSession {
     }
     const now = Date.now();
     this.currentPath = target.path;
+    this.applySizing();
     this.notes = this.notes
       .map((n) =>
         n.path === from ? { ...n, path: target.path, title: target.title, updated_at: now } : n,
@@ -939,6 +1336,7 @@ export class InkSession {
       return;
     }
     this.currentPath = null;
+    this.applySizing();
     this.content = '';
     this.savedContent = '';
     this.links = null;
@@ -1130,12 +1528,282 @@ export class InkSession {
 
   // --- navigation --------------------------------------------------------------------------------------
 
+  // --- export (S8b, G8, D79) ----------------------------------------------------------------------------
+
+  /**
+   * Downloads every live note body this device holds as a zip, straight from the replica — the server may
+   * be down or the browser offline. Returns how many notes went in.
+   */
+  async exportAll(): Promise<number> {
+    if (!this.replica) return 0;
+    const rows = await this.replica.read((tx) => tx.allNotes());
+    const live = rows.filter(
+      (n) => !n.deleted && n.hasBody !== false && !n.path.startsWith('_ink/'),
+    );
+    const enc = new TextEncoder();
+    const zip = buildZip(
+      live.map((n) => ({
+        path: n.path,
+        data: enc.encode(n.content),
+        mtimeMs: n.updatedAt,
+      })),
+    );
+    this.download(
+      exportName(Date.now()),
+      new Blob([zip.buffer as ArrayBuffer], { type: 'application/zip' }),
+    );
+    this.toast = {
+      message: `Exported ${live.length} ${live.length === 1 ? 'note' : 'notes'}`,
+    };
+    return live.length;
+  }
+
+  /** Downloads the open note's words as a markdown file (the old-outbox warning's export). */
+  exportCurrent(): boolean {
+    if (!this.currentPath) {
+      this.toast = { message: 'Open the note you want to export first.' };
+      return false;
+    }
+    const name = this.currentPath.split('/').pop() ?? 'note.md';
+    const bytes = new Uint8Array(new TextEncoder().encode(this.content));
+    this.download(name, new Blob([bytes], { type: 'text/markdown;charset=utf-8' }));
+    this.toast = { message: `Exported ${name}` };
+    return true;
+  }
+
+  private download(filename: string, blob: Blob): void {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  // --- version history (S8b, G3) ------------------------------------------------------------------------
+
+  /**
+   * Loads the note's version list from the server and shows the newest version's diff. History is server
+   * data: offline it says so and the note keeps working (D79).
+   */
+  async loadHistory(path?: string | null): Promise<void> {
+    const target = path ?? this.currentPath;
+    if (!target) return;
+    if (this.historyPath !== target) {
+      this.historyPath = target;
+      this.versionSel = null;
+      this.versionDiff = [];
+      this.restoreAskId = null;
+    }
+    this.versionsLoading = true;
+    this.versionsError = null;
+    try {
+      if (!this.api) throw new Error('no api');
+      const { versions } = await this.api.versions(target);
+      this.versions = versions;
+      const sel = versions.find((v) => v.id === this.versionSel) ?? versions[0];
+      if (!sel) {
+        this.versionSel = null;
+        this.versionDiff = [];
+        return;
+      }
+      await this.selectVersion(sel.id);
+    } catch {
+      this.versions = [];
+      this.versionDiff = [];
+      this.versionsError =
+        'History needs a connection to your server. Your notes keep working offline.';
+    } finally {
+      this.versionsLoading = false;
+    }
+  }
+
+  /** Selects one version and diffs it against the version before it. */
+  async selectVersion(id: number): Promise<void> {
+    this.versionSel = id;
+    const idx = this.versions.findIndex((v) => v.id === id);
+    const row = this.versions[idx];
+    this.restoreAskId = null;
+    this.versionDiff = [];
+    if (!row || !this.api) return;
+    this.versionDiffLoading = true;
+    try {
+      const transport = this.api.transport;
+      const cur = await transport.content(row.hash);
+      const prev = idx >= 0 ? this.versions[idx + 1] : undefined;
+      const before = prev ? await transport.content(prev.hash) : null;
+      if (this.versionSel === id) this.versionDiff = versionDiff(before, cur);
+    } catch {
+      if (this.versionSel === id) this.versionDiff = [];
+    } finally {
+      if (this.versionSel === id) this.versionDiffLoading = false;
+    }
+  }
+
+  /** The summary of the selected version, for the changes header. */
+  selectedVersionNote(): string {
+    const row = this.versions.find((v) => v.id === this.versionSel);
+    if (!row) return '';
+    return versionSummary(row.kind, diffCounts(this.versionDiff));
+  }
+
+  versionKind(kind: string): string {
+    return versionKindLabel(kind);
+  }
+
+  versionWhen(ts: number): string {
+    return formatWhen(ts);
+  }
+
+  versionDevice(device: string): string {
+    return deviceLabel(device, this.deviceId, this.deviceNameLabel());
+  }
+
+  private deviceNameLabel(): string {
+    try {
+      return localStorage.getItem('ink-device-name') ?? 'This browser';
+    } catch {
+      return 'This device';
+    }
+  }
+
+  askRestoreVersion(id: number): void {
+    this.restoreAskId = id;
+  }
+
+  cancelRestoreVersion(): void {
+    this.restoreAskId = null;
+  }
+
+  /** Opens the note's history as its own screen (from the note menu). */
+  async openHistoryScreen(): Promise<void> {
+    if (!this.currentPath) return;
+    await this.flushSave();
+    this.drawer = false;
+    this.moreOpen = false;
+    this.screen = 'history';
+    await this.loadHistory(this.currentPath);
+  }
+
+  backFromHistory(): void {
+    this.screen = 'note';
+  }
+
+  /**
+   * Restores a version as a NEW version on top of today's head (G3): nothing is removed from history.
+   * Goes through the ordinary sync outbox, so it queues offline like any edit.
+   */
+  async restoreVersion(id: number): Promise<void> {
+    const row = this.versions.find((v) => v.id === id);
+    const path = this.historyPath;
+    if (!row || !path || !this.client || !this.api) return;
+    let content: string;
+    try {
+      content = await this.api.transport.content(row.hash);
+    } catch {
+      this.toast = { message: 'That version could not be loaded. Connect and try again.' };
+      return;
+    }
+    try {
+      const current = this.replica ? await this.replica.read((tx) => tx.getNote(path)) : undefined;
+      if (current && !current.deleted) await this.client.update(path, content);
+      else await this.client.create(path, content);
+    } catch {
+      this.toast = { message: 'That version could not be restored.' };
+      return;
+    }
+    this.restoreAskId = null;
+    this.toast = { message: 'Restored as a new version' };
+    if (this.currentPath === path && this.content === this.savedContent) {
+      this.content = content;
+      this.savedContent = content;
+    }
+    this.pushSoon();
+    // After the restore lands, show the new head: it is the newest version in the list.
+    this.versionSel = null;
+    void this.syncNow().then(async () => {
+      if (this.historyPath === path) await this.loadHistory(path);
+      await this.refreshNotes();
+    });
+  }
+
+  // --- trash (S8b, G3): deleted notes are tombstones and can always come back ---------------------------
+
+  /** Reads the tombstoned rows of the replica's index for the Trash screen. */
+  async refreshTrash(): Promise<void> {
+    if (!this.replica) return;
+    const rows = await this.replica.read((tx) => tx.allNotes());
+    const meta = await this.replica.read((tx) => tx.getMeta());
+    const selfId = meta?.deviceId ?? this.deviceId;
+    const selfName = meta?.deviceName ?? this.deviceNameLabel();
+    this.trash = rows
+      .filter((n) => n.deleted && !n.path.startsWith('_ink/'))
+      .map((n) => ({
+        path: n.path,
+        title: titleOf(n.path),
+        folder: folderOf(n.path),
+        deletedAt: n.deletedAt ?? n.updatedAt,
+        deletedByLabel: deviceLabel(n.deletedBy ?? '', selfId, selfName),
+      }))
+      .sort((a, b) => b.deletedAt - a.deletedAt);
+  }
+
+  /** Opens the Trash screen and loads its list. */
+  async openTrash(): Promise<void> {
+    await this.refreshTrash();
+    this.screen = 'trash';
+    this.drawer = false;
+    this.moreOpen = false;
+  }
+
+  /**
+   * Restores a trashed note to its old path with its last words, fetched from the head hash when this
+   * device does not hold the body (D79). It is a normal `note.create`, so it queues offline too.
+   */
+  async restoreFromTrash(path: string): Promise<void> {
+    if (!this.client || !this.replica || !this.api) return;
+    const row = await this.replica.read((tx) => tx.getNote(path));
+    const title = titleOf(path);
+    if (!row || !row.deleted) {
+      this.toast = { message: `${title} is not in the trash.` };
+      return;
+    }
+    if (this.notes.some((n) => foldPath(n.path) === foldPath(path))) {
+      this.toast = { message: `${title} could not be restored: that name is taken now.` };
+      return;
+    }
+    let content: string;
+    try {
+      content = await this.api.transport.content(row.hash);
+    } catch {
+      this.toast = { message: 'Connect to restore this note.' };
+      return;
+    }
+    try {
+      await this.client.create(path, content);
+    } catch {
+      this.toast = { message: `${title} could not be restored.` };
+      return;
+    }
+    this.toast = { message: `Restored ${title}` };
+    await this.refreshTrash();
+    this.pushSoon();
+    await this.openNote(path);
+    void this.syncNow();
+  }
+
   go(screen: ScreenName): void {
     if (screen === 'prefs') this.prefsPage = 'root';
     if (screen === 'daily') {
       this.drawer = false;
       this.moreOpen = false;
       void this.openToday();
+      return;
+    }
+    if (screen === 'trash') {
+      void this.openTrash();
       return;
     }
     this.screen = screen;

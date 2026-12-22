@@ -13,7 +13,7 @@ with the house-sheet alignment pass (2026-12-20); **Phase 1 landed and deployed*
 tailnet and updates itself: D54, D55). **Phase 2 has landed**: X1 (the sync spike, `docs/spikes/sync.md`)
 and **S3 — the data layer** (2026-12-21). **Phase 3 has landed**: S4 (editor and shell), S4b (the note
 menu), S6a (daily notes, capture and the slip box) and **S8a (replica core, offline shell and conflicts),
-all 2026-12-21**; **S8b (on the phone) is next**.
+all 2026-12-21**; **Phase 4 has landed**: **S8b (on the phone), 2026-12-22**; **S10 (backups) is next**.
 This file is the source of truth for **what** and **why**; if another doc disagrees, this one wins and the
 other doc is wrong. Settled calls are numbered in
 `docs/DECISIONS.md` (D1–D78), her own words are in `docs/qa-log.md`, and the build brief — invariants,
@@ -296,7 +296,7 @@ Why the phases are in this order:
 | S4b | 3 | Note menu: title edits in place and renames the note (incoming basename wikilinks rewritten, D70), Delete confirms once and Undo restores it in the toast | **done 2026-12-21** — engine `applyMove` rewrites incoming basename links in one transaction/log (device `rename`), case-only renames and tombstoned destinations fixed; header title/⋯ menu, delete dialog, toast Undo; Go + Playwright tests, axe/walker clean (D72) |
 | S6a | 3 | Daily notes (`Journal/YYYY`), quick capture composer sheet, note-first capture into `Inbox/`, the slip box with move-to-folder (D22–D26, D40) | **done 2026-12-21** — `GET /api/today` from `_ink/settings.md` (`timezone`, `day_start`, injected clock, `time/tzdata`); Today screen with day pager, Captured today, live body and calendar; capture sheet (`+`, desktop `n`, destination memory, folder picker, also-log) writing `note.append` lines and fleeting notes tagged `fleeting`; slip box with Move to folder, Let it go to `Archive/` and note-menu Send to slip box; Settings > Daily notes; `_ink/` hidden from `/api/notes`; the offline `online` retry; watcher disk read moved inside the writer transaction (D76) |
 | S8a | 3 | Replica core: IndexedDB store, outbox, sync client (DOM-free TS), conflict/merge UI, service worker shell, staleness banner (the manifest and icons landed early, D55) | **done 2026-12-21** — `X-Ink-Build` on every `/api/*` response and the shell stamped with the build it was served with (G10); replica v2 with `blobs` + migration test; service worker precaching the shell only (`web/src/lib/sw/shell.ts`, `src/service-worker/index.ts`), both halves pinned; sync triggers (visibility, 30 s poll while visible, 500 ms write debounce, 2 s→60 s jittered backoff) under the `ink-sync` Web Lock; conflict screen as drawn (Base / Yours / Theirs, Keep mine / Keep theirs with the history hint, per-hunk Merge + result preview, phone tabs, deleted-on-device, delete and move conflicts), banner with one-tap Merge when clean (G7) and Reload when stale; offline reload-and-sync and two-device conflict Playwright specs across Chromium and WebKit, axe clean; calls in D78 |
-| S8b | 4 | On the phone: Home Screen install, medium cache + batch bodies (D44), `persist()` (G4), history + trash (G3), export (G8), offline Playwright (WebKit + Chromium) | not started |
+| S8b | 4 | On the phone: Home Screen install, medium cache + batch bodies (D44), gzip (D44), `persist()` (G4), history + trash (G3), export (G8), offline Playwright (WebKit + Chromium) | **done 2026-12-22** — replica v3 keeps the whole index and caches bodies per device (everything / medium 200 opened notes or 8 MiB / titles, LRU, outbox/today/open never evicted; D79–D80); batch body hydration, bodies on demand, blob upload by hash and fetch into IndexedDB on demand, tombstones carry who and when; gzip on compressible API responses and the shell with `Vary` and identity ETags, never blobs or `/healthz`; cold start renders the replica with no network wait and the phone opens the capture sheet first; `persist()` result and storage in Settings > This device, old-outbox warning (48 h) in Settings > Sync, first-sync screen on a fresh device and from Settings > Your data; history (drawer tab + menu screen, line diffs, restore as a new version) and trash (restore to the old path) screens; in-tree zip export-all from the replica; offline/phone/firstsync/export/history/trash Playwright green across Chromium and WebKit, axe and walker clean; calls in D79–D81 |
 | S10 | 5 | Backups: R2 bucket, nightly timer, restore drill — **before** the import | not started |
 | S3b | 5 | Import: test folder first, then AutumnsGarden markdown-only pass, cutover runbook (G17) | not started |
 | S5 | 6 | Links: wikilinks, file-resolved links, backlinks, tags, embed transclusion, autocomplete, general link rewrite/ranking (basename-only rewrite landed with S4b) | not started |
@@ -316,7 +316,8 @@ Each slice lands as a branch and a PR with docs in the same commit. Keep commits
 
 Nothing blocks Phase 1; these are the ones left open on purpose and settled when their slice is scheduled.
 G5, G11, G12, G14, G16 and the S4 gates (G6 link audit, G13 renderer/log rules, G22 title rule,
-D35 frontmatter ownership) are settled (D56–D58, D61, D62, D65); G15 before S3c; G1 at S8b. The rest:
+D35 frontmatter ownership) are settled (D56–D58, D61, D62, D65); G1 is settled (D79: an in-tree device index in
+TS); G15 before S3c. The rest:
 
 1. **Capture gesture**: the composer sheet and slip box are in the first usable cut (S6a); share-target from
    other apps (an iOS Shortcut through the capture door, S12b) and voice-first capture are candidates for a

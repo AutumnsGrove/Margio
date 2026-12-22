@@ -618,15 +618,22 @@ land in. "Done when" is the gate — a slice is not done because the code exists
   attachments never bulk-downloaded; `navigator.storage.persist()` on first run with the result shown in
   settings and an old-outbox warning (G4); blob sync (upload by hash, fetch on demand into IndexedDB, never
   the HTTP cache); the version history and trash screens (G3: restore writes a new version, no permanent
-  delete); export-all zip from the replica (G8); the sync engine never assumes a device holds a given note
-  (D39); the offline Playwright suite in WebKit and Chromium (offline write → reload → reconnect → sync → no
-  lost words); the device-side index decision from G1 recorded (because search and backlinks read it next).
+  delete); export-all zip from the replica (G8); gzip on compressible API responses and the shell (D44: never
+  blobs, `Vary: Accept-Encoding`, ETag of the identity bytes); the sync engine never assumes a device holds
+  a given note (D39); the offline Playwright suite in WebKit and Chromium (offline write → reload →
+  reconnect → sync → no lost words); the device-side index decision from G1 recorded (because search and
+  backlinks read it next).
 - **Done when**: the offline Playwright suite is green in both browsers; the SW cache test still pins both
   halves; cold start on the phone goes straight to capture without waiting on the network; writing with no
   signal and syncing when back loses nothing; export produces a readable zip; history restores a version as
   a new one; axe green.
 - **Gates**: the cache cap numbers measured before locking them (D44: bytes of the `.md` files only, largest
   note, 200 typical opens, first-sync time with and without the batch endpoint — numbers only in the repo).
+- **Landed 2026-12-22** (D79–D81): the D80 numbers (14.1 MB of markdown in 2,110 notes, largest 149,816 B,
+  200 typical opens ~784 KB, first sync 0.34–0.73 s one body at a time vs 0.11–0.12 s batched) lock the
+  medium cap at 200 notes or 8 MiB; the G1 device index is in-tree TS; replica v3, gzip, persist(), the
+  capture-first cold start, history and trash screens, export-all zip, the first-sync screen and the
+  offline/phone/firstsync/export/history/trash Playwright specs across Chromium and WebKit.
 
 ## Phase 5 — Your vault, and keeping it safe — `v0.1.0`
 

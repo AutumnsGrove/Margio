@@ -1270,3 +1270,108 @@ Settled 2026-12-22 from the S8a plan review, Q&A round 14 and the build.
 - **The e2e harness mirrors tailscale serve.** `web/e2e/server.mjs` runs the real binary one port up behind
   a tiny proxy that adds `Tailscale-User-Login` to every request, because Playwright cannot add its extra
   headers to the browser's own service-worker script fetch and production never has that gap.
+
+## D79 — The S8b calls: device index (G1), device sizing, gzip, history, export and the first sync
+
+Settled 2026-12-22 from the S8b plan review and her go-ahead.
+
+- **G1: the device-side index is in-tree, in TypeScript.** No search library and no FTS on the device: S5
+  and S6b build link, tag and search indexes over the replica in plain TS (a few thousand notes), and the
+  Go and TS parsers pass the same conformance fixtures. The server's FTS5 index stays for ingest, AI and
+  the API. A `STACK.md` row records the in-tree choice.
+- **How a device knows its default size.** On first run the device picks medium when the layout
+  breakpoint says phone (`max-width: 760px`), everything on the desktop, and stores the choice per device
+  (`localStorage`), not in the vault. Settings > This device offers everything, medium and titles only.
+- **What medium holds.** The whole title and path index (every path, head hash, size, updated time and
+  tombstones), today's note, the open note, saved recents (last opened and last updated), plus bodies of
+  the last 200 opened notes or the byte cap measured in D80, whichever is reached first; least recently
+  opened evicted. Pending outbox paths (and both ends of a move in the outbox), today's note, the open note
+  and attachments are never evicted; attachments are never bulk-downloaded. An index row with no body is
+  the normal state (`hasBody: false`); the sync engine never assumes a device holds a given note, hydrates
+  a body on open (`GET /api/contents/{hash}`) or in batches (`POST /api/contents/batch`) and keeps the
+  head hash in the index either way.
+- **Replica version 3** adds `hasBody`, `deletedAt`/`deletedBy` (for the trash list, taken from the delete
+  log entry) and `openedAt` (LRU) to note rows. The upgrade checks stores by name, so v2 installs keep
+  their notes, outbox, meta and blobs; a migration test pins it.
+- **Blob sync.** An attachment created on the device is a `blob.put` outbox op (bytes uploaded by hash) and
+  the bytes stay in the `blobs` store; pulled `blob` log entries are an index row only — bytes arrive on
+  demand from `GET /api/blobs/{hash}` into IndexedDB, never the HTTP cache.
+- **gzip (D44) lands here**, since no earlier slice owned it: `compress/gzip` from the standard library on
+  responses the server generated or stamps (JSON, the stamped shell, build assets, markdown), only when
+  the client accepts it, with `Vary: Accept-Encoding` and the ETag kept on the identity bytes. Never on
+  blobs, `/healthz` stays exactly its two fields and carries no size-changing header it did not have.
+- **History reads the server; restore writes through the outbox.** The versions list and its diffs need a
+  connection (versions are server data); with no connection the screen says so. Restore is an ordinary
+  `note.update` on the current head (or `note.create` for a tombstoned path), so it queues offline like any
+  edit and lands as a new version. No permanent delete exists anywhere in the UI.
+- **Trash is the tombstoned rows of the index.** Restore fetches the deleted note's last content from its
+  head hash when the device does not hold the body, and creates it again at the same path.
+- **Export-all zips what the device holds.** A small in-tree store-only zip writer with CRC-32 (no package,
+  a `STACK.md` row), every live note body in the replica at its vault path; the UI says how many notes it
+  wrote. It works with the server down, as the mockup promises.
+- **First sync shows its own screen** on a fresh device while the index and bodies arrive, with counts and
+  an interrupted banner that resumes; afterwards it stays reachable from Settings > Your data. The lists
+  it shows are honest about what exists: list, text, and the device index (links and tags arrive with S5,
+  search with S6b).
+- **`navigator.storage.persist()`** runs on first boot; the result is stored and shown in Settings > This
+  device with an Ask again button. A pending outbox entry older than 48 hours shows the "slow software"
+  warning in Settings > Sync with Export note offered, as the mockup draws it.
+
+## D80 — The D44 numbers, and the medium cache cap they lock
+
+Measured 2026-12-22 with `scripts/measure-s8b.mjs`: a throwaway synthetic vault of **2,110 notes** (the
+AutumnsGarden count), served by the real binary on loopback, browser-style gzip accepted. Numbers only, no
+note content, and no real vault text is read.
+
+- Markdown on disk (the `.md` files only): **14,138,563 bytes** (~13.5 MiB).
+- Largest note: **149,816 bytes**; median note **3,224 bytes**; mean of the middle 90% **3,922 bytes**.
+- 200 typical opens: **~784,400 bytes** (~766 KiB, 200 × the mean typical note).
+- First sync of all 2,110 bodies, loopback: **one body at a time 0.34–0.73 s; `POST /api/contents/batch`
+  (22 requests of 100) 0.11–0.12 s**. The win is request count — 2,110 round trips to 22 — which on a
+  phone over the tailnet is the part that matters.
+- **The medium cap (locked):** bodies of the last **200** opened notes or **8 MiB** of note bodies,
+  whichever is reached first; least recently opened evicted. 200 typical opens fit in 8 MiB with room for
+  long journal entries, while a phone never holds more than 8 MiB of markdown. Everything else in D79
+  (index always whole, today/open/outbox never evicted) holds.
+- Side finding for S5: reindexing 2,110 notes with no links takes ~14 s, but with a few wikilinks a note
+  the same reindex goes past 3 minutes — `resolveLink` runs a `LIKE` scan over every live file for every
+  link (`internal/store/index.go`). Right when the link index is S5's subject, not now.
+
+## D81 — Where S8b's history, trash and first-sync screens live
+
+Settled 2026-12-22 from her taste answers while S8b was being built (Q&A round 16).
+
+- **History is in both places.** The Links drawer gains a tab row — Links | History — and the note's ⋯ menu
+  gains a History row that opens the same versions list, diff and Restore controls as its own screen with
+  a Back to note button. The diff shows the selected version against the one before it (first version =
+  all additions), long unchanged runs collapse to an ellipsis with three lines of context, and Restoring
+  selects the new head the restore writes. Versions are newest first, as the server returns them.
+- **Trash is reachable from Settings > Your data and the phone's More tab**, nowhere else (no note-list
+  footer button). A trash row shows the title, the folder, and "deleted <when> on <device>", where another
+  device's id is shown as "Another device" since the API carries ids, not names.
+- **The first-sync screen shows itself on a fresh device** while the index and bodies arrive, then stays
+  reachable from Settings > Your data; it never blocks the phone's cold-start capture sheet.
+
+## D82 — S8b review fixes: opening bodies, protecting the open note, first-sync completion
+
+Fixed 2026-12-22 after the pi-review round and the first e2e run on PR #27.
+
+- **`openBody` never rolls a head back.** The body fetch is by hash outside the transaction; inside it the
+  row is written only when `cur.hash` still equals the hash fetched. If a pull landed a newer head while
+  the fetch was in flight, the write is skipped and the open goes round again with the new hash (up to
+  three tries, then an error rather than a stale word). Same guard style as `prefetch`.
+- **The path being opened/prefetched is protected during its enforce.** `enforceSizing(extraProtected)`
+  takes paths to keep for that pass, and `openBody(path)` / `prefetch(paths)` pass their own paths; the
+  session also re-applies its sizing (`applySizing()`) whenever `currentPath` changes (delete, rename,
+  move, slip-box moves), so titles mode and the medium caps never evict the open note mid-open and the
+  next `reloadFromReplica` cannot blank the editor.
+- **First-sync completion follows a successful sync pass, not `/api/status`'s count.** The server's
+  `notes` count includes `_ink/` notes and can drift; `firstSync.indexSynced` becomes true when a sync
+  pass succeeds, and from then on completion depends only on the index being here and the bodies this
+  device's sizing wants having arrived. Before that, the server count is the guide. The screen shows the
+  synced total once the index is complete.
+- **`reloadFromReplica` never clobbers in-flight typing.** The replica read is asynchronous; the row is
+  only written to the editor when the same note is still open and `content === savedContent` after the
+  read too. Previously a sync that finished between the click and the first keystroke could reset the
+  editor to the replica's older text and leave the debounced save with nothing to push (the CI e2e
+  failure on `menu.spec` "delete confirms once"). Regression test in `session.test.ts`.

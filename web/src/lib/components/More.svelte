@@ -9,6 +9,7 @@
     { id: 'inbox', label: 'Slip box' },
     { id: 'literature', label: 'Literature' },
     { id: 'graph', label: 'Graph' },
+    { id: 'trash', label: 'Trash' },
     { id: 'prefs', label: 'Settings' },
     { id: 'updates', label: 'Updates' },
   ];

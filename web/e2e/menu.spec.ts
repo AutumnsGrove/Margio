@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 
-import { afterPush, openApp, openNote } from './helpers';
+import { afterPush, dismissCapture, openApp, openNote } from './helpers';
 
 /** Starts a new note through the capture sheet and opens it from the note list. */
 async function newNote(page: Page): Promise<void> {
@@ -205,6 +205,7 @@ test.describe('the note menu', () => {
 
     // The restored note opens cleanly after a reload (it came back through a tombstone).
     await page.reload();
+    await dismissCapture(page);
     await openNote(page, 'Delete me note');
     await deleteOpenNote(page);
   });
