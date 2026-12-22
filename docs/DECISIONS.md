@@ -1316,3 +1316,23 @@ Settled 2026-12-22 from the S8b plan review and her go-ahead.
 - **`navigator.storage.persist()`** runs on first boot; the result is stored and shown in Settings > This
   device with an Ask again button. A pending outbox entry older than 48 hours shows the "slow software"
   warning in Settings > Sync with Export note offered, as the mockup draws it.
+
+## D80 — The D44 numbers, and the medium cache cap they lock
+
+Measured 2026-12-22 with `scripts/measure-s8b.mjs`: a throwaway synthetic vault of **2,110 notes** (the
+AutumnsGarden count), served by the real binary on loopback, browser-style gzip accepted. Numbers only, no
+note content, and no real vault text is read.
+
+- Markdown on disk (the `.md` files only): **14,138,563 bytes** (~13.5 MiB).
+- Largest note: **149,816 bytes**; median note **3,224 bytes**; mean of the middle 90% **3,922 bytes**.
+- 200 typical opens: **~784,400 bytes** (~766 KiB, 200 × the mean typical note).
+- First sync of all 2,110 bodies, loopback: **one body at a time 0.34–0.73 s; `POST /api/contents/batch`
+  (22 requests of 100) 0.11–0.12 s**. The win is request count — 2,110 round trips to 22 — which on a
+  phone over the tailnet is the part that matters.
+- **The medium cap (locked):** bodies of the last **200** opened notes or **8 MiB** of note bodies,
+  whichever is reached first; least recently opened evicted. 200 typical opens fit in 8 MiB with room for
+  long journal entries, while a phone never holds more than 8 MiB of markdown. Everything else in D79
+  (index always whole, today/open/outbox never evicted) holds.
+- Side finding for S5: reindexing 2,110 notes with no links takes ~14 s, but with a few wikilinks a note
+  the same reindex goes past 3 minutes — `resolveLink` runs a `LIKE` scan over every live file for every
+  link (`internal/store/index.go`). Right when the link index is S5's subject, not now.
