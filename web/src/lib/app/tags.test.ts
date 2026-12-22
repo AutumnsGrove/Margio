@@ -101,4 +101,28 @@ describe('isFleeting', () => {
     expect(isFleeting(['reading'])).toBe(false);
     expect(isFleeting([])).toBe(false);
   });
+
+  it('mirrors the server parser for links, embeds and heading hashes', () => {
+    const cases: [string, string[]][] = [
+      ['[#fleeting](https://example.com)', ['fleeting']],
+      ['[#fleeting](Note.md)', []],
+      ['[[Note|#fleeting]]', []],
+      ['[[Note #fleeting]]', []],
+      ['[[Note#fleeting]]', []],
+      ['![#fleeting](img.png)', []],
+      ['##fleeting', []],
+      ['a#fleeting', []],
+      ['see #fleeting here', ['fleeting']],
+    ];
+    for (const [content, tags] of cases) {
+      expect(noteTags(content), content).toEqual(tags);
+    }
+  });
+
+  it('leaves link syntax and heading hashes alone when removing a tag', () => {
+    const content =
+      '[[Note|#fleeting]] [[Note #fleeting]] [x](Note.md) ![#fleeting](img.png) ##fleeting\n';
+    expect(removeTag(content, 'fleeting')).toBe(content);
+    expect(removeTag('Text #fleeting here.\n', 'fleeting')).toBe('Text  here.\n');
+  });
 });
