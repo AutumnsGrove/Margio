@@ -1063,7 +1063,7 @@ export class SyncClient {
   private async appendOutbox(tx: ReplicaTx, op: Op): Promise<void> {
     const entries = await tx.outbox();
     const seq = entries.length === 0 ? 1 : entries[entries.length - 1].seq + 1;
-    await tx.putOutbox({ seq, op, status: 'pending' });
+    await tx.putOutbox({ seq, op, status: 'pending', createdAt: this.clock.now() });
   }
 }
 

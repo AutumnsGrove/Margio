@@ -113,6 +113,8 @@ export interface NoteRecord {
   /** For a tombstone: when and on which device it was deleted, for the trash list (G3). */
   deletedAt?: number;
   deletedBy?: string;
+  /** Tags as the server's list last reported them, so a medium device can filter offline (D79). */
+  tags?: string[];
 }
 
 /** One attachment's index row in the replica (D79). Its bytes live in the `blobs` store and arrive only
@@ -140,6 +142,8 @@ export interface OutboxEntry {
   op: Op;
   status: OutboxStatus;
   conflict?: ConflictDetail;
+  /** When the entry was queued (ms), for the old-outbox warning (D79). */
+  createdAt?: number;
 }
 
 export interface Meta {

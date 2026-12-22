@@ -43,6 +43,7 @@ import { hashContent } from '../store/hash';
 import { IdbReplica, newDeviceId } from '../store/replica';
 import { SyncClient, type ClientSyncReport, type ResolutionChoice } from '../sync/client';
 import { SyncLoop, originLock } from '../sync/loop';
+import { recentPaths, textBytes, type SizingMode } from '../sync/sizing';
 import type { OutboxEntry } from '../sync/types';
 
 export type SyncDot = 'saved' | 'saving' | 'syncing' | 'offline' | 'conflict' | 'failed';
@@ -67,7 +68,24 @@ export type NoteTab = 'notes' | 'folders' | 'tags';
 const SAVE_DEBOUNCE_MS = 500;
 const DAILY_SETTINGS_KEY = 'ink-daily-settings';
 const CAPTURE_DEST_KEY = 'ink-capture-dest';
+const SIZING_KEY = 'ink-device-sizing';
 const SETTINGS_PATH = '_ink/settings.md';
+
+/** A pending outbox entry older than this shows the slow-software warning (D79, mockup: two days). */
+export const OLD_OUTBOX_MS = 48 * 3600 * 1000;
+
+/** Phone layout: the same 760 px breakpoint the stylesheet uses; picks the medium default on first run. */
+function isPhoneLayout(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(max-width: 760px)').matches
+  );
+}
+
+function isSizingMode(value: unknown): value is SizingMode {
+  return value === 'everything' || value === 'medium' || value === 'titles';
+}
 
 export interface CaptureInput {
   dest: CaptureDest;
@@ -117,6 +135,20 @@ export class InkSession {
   syncDot = $state<SyncDot>('saved');
   /** Outbox entries the server refused and only the person can answer (S8a). */
   conflicts = $state<OutboxEntry[]>([]);
+  /** This device's replica sizing (D39, D44): everything, medium or titles. */
+  deviceSizing = $state<SizingMode>('everything');
+  /** Whether the browser agreed to keep this device's storage (G4): true, false or null when unsupported. */
+  persistGranted = $state<boolean | null>(null);
+  private persistAsked = false;
+  /** Oldest unresolved outbox entry's queue time (ms), for the slow-software warning (D79). */
+  oldestOutboxAt = $state<number | null>(null);
+  /** What the replica holds on this device, for Settings > This device. */
+  replicaStats = $state<{ notes: number; held: number; bodyBytes: number; attachments: number }>({
+    notes: 0,
+    held: 0,
+    bodyBytes: 0,
+    attachments: 0,
+  });
   /** Per conflict: whether a clean merge can be one tap, and its merged text (G7). */
   conflictPreviews = $state<Record<number, { clean: boolean; merged: string }>>({});
   /** The conflict the conflict screen is showing. */
@@ -143,19 +175,21 @@ export class InkSession {
     day_start: DEFAULT_DAY_START,
   });
 
-  /** Open the replica, identify this device and bring it in step with the server. */
+  /**
+   * Opens the replica, shows the replica's own index and gets out of the way: no network is awaited before
+   * the shell can be written in (S8b). Syncing, status and the day's settings run behind the rendered shell.
+   */
   async boot(): Promise<void> {
     this.readDailyCache();
     this.readCaptureDest();
     this.readShellBuild();
-    this.api = createApi(undefined, (build) => this.noteServerBuild(build));
-    try {
-      const status = await this.api.status();
-      this.build = this.build || status.version;
-      this.stats = { notes: status.notes, attachments: status.attachments };
-    } catch {
-      this.bootError = 'The server did not answer. You can still write; changes wait to be sent.';
+    this.readSizing();
+    if (this.dailyToday === '') {
+      const info = currentToday(this.dailySettings.zone, this.dailySettings.day_start);
+      this.todayInfo = info;
+      this.dailyToday = info.date;
     }
+    this.api = createApi(undefined, (build) => this.noteServerBuild(build));
     try {
       this.replica = await IdbReplica.open();
       this.client = new SyncClient(this.replica, this.api.transport, hashContent);
@@ -167,12 +201,15 @@ export class InkSession {
       this.deviceId = id;
       const name = localStorage.getItem('ink-device-name') ?? 'This browser';
       await this.client.init(id, name);
+      this.applySizing();
       this.loop = this.createLoop();
     } catch {
       this.bootError = 'This browser would not keep a local copy of your notes.';
     }
-    await this.refreshToday();
     await this.refreshNotes();
+    await this.refreshOutbox();
+    this.booting = false;
+    void this.refreshPersist();
     // The sync triggers (S8a, docs/BUILD.md §5): startup, online, becoming visible, a 30 s poll while
     // visible, and a debounced pass after each local write, all under the origin lock.
     if (typeof window !== 'undefined' && typeof document !== 'undefined') {
@@ -188,8 +225,114 @@ export class InkSession {
         if (data?.type === 'shell-updated') this.stale = true;
       });
     }
+    // On the phone a cold start goes straight to capture: the sheet opens first, as the mockup draws.
+    if (isPhoneLayout() && this.currentPath === null) this.openCapture();
+    void this.afterBoot();
+  }
+
+  /** Everything the shell does not need to render before it can be written in. */
+  private async afterBoot(): Promise<void> {
+    if (this.api) {
+      try {
+        const status = await this.api.status();
+        this.build = this.build || status.version;
+        this.stats = { notes: status.notes, attachments: status.attachments };
+      } catch {
+        // offline: the replica is enough to write, and the sync loop retries behind the editor
+      }
+    }
+    await this.refreshToday();
     await this.syncNow();
-    this.booting = false;
+  }
+
+  // --- this device: sizing, persist and storage stats (D39, D44, G4, D79) ------------------------------
+
+  private readSizing(): void {
+    let stored: string | null = null;
+    try {
+      stored = localStorage.getItem(SIZING_KEY);
+    } catch {
+      // private mode: the default stands for this visit
+    }
+    if (isSizingMode(stored)) this.deviceSizing = stored;
+    else this.deviceSizing = isPhoneLayout() ? 'medium' : 'everything';
+  }
+
+  /** Paths whose bodies this device never evicts: the open note and today's note (outbox joins them). */
+  private protectedPaths(): string[] {
+    const out: string[] = [];
+    if (this.currentPath) out.push(this.currentPath);
+    if (this.dailyToday) out.push(dailyPath(this.dailyToday));
+    return out;
+  }
+
+  private applySizing(): void {
+    this.client?.setSizing({ mode: this.deviceSizing, protectedPaths: this.protectedPaths() });
+  }
+
+  /** Switches how much of the vault this device keeps and brings in what the new mode wants. */
+  async setDeviceSizing(mode: SizingMode): Promise<void> {
+    this.deviceSizing = mode;
+    try {
+      localStorage.setItem(SIZING_KEY, mode);
+    } catch {
+      // private mode: the choice lasts for this visit
+    }
+    this.applySizing();
+    if (!this.client || !this.replica) return;
+    if (mode !== 'titles') {
+      const rows = await this.replica.read((tx) => tx.allNotes());
+      const paths =
+        mode === 'everything'
+          ? rows.filter((n) => !n.deleted && !n.path.startsWith('_ink/')).map((n) => n.path)
+          : recentPaths(rows, this.dailyToday ? dailyPath(this.dailyToday) : undefined);
+      try {
+        await this.client.prefetch(paths);
+      } catch {
+        // offline: the next sync hydrates what the mode wants
+      }
+    }
+    await this.client.enforceSizing();
+    await this.refreshNotes();
+    this.toast = { message: 'Storage setting saved for this device' };
+  }
+
+  /** Asks the browser to keep this device's storage on first run; the result shows in settings (G4). */
+  async refreshPersist(): Promise<void> {
+    if (typeof navigator === 'undefined' || !navigator.storage) {
+      this.persistGranted = null;
+      return;
+    }
+    try {
+      if (
+        typeof navigator.storage.persisted === 'function' &&
+        (await navigator.storage.persisted())
+      ) {
+        this.persistGranted = true;
+        this.persistAsked = true;
+        return;
+      }
+      if (this.persistAsked) {
+        this.persistGranted = false;
+        return;
+      }
+      this.persistAsked = true;
+      this.persistGranted =
+        typeof navigator.storage.persist === 'function' ? await navigator.storage.persist() : null;
+    } catch {
+      this.persistGranted = false;
+    }
+  }
+
+  /** The Ask again button in Settings > This device. */
+  async askPersistAgain(): Promise<void> {
+    if (typeof navigator === 'undefined' || !navigator.storage?.persist) return;
+    try {
+      this.persistGranted = await navigator.storage.persist();
+    } catch {
+      this.persistGranted = false;
+    }
+    this.persistAsked = true;
   }
 
   /** Reads the build the server stamped into the shell it served (G10); empty in dev. */
@@ -253,7 +396,11 @@ export class InkSession {
 
   /** After one sync pass: refresh the list and the conflict queue, then settle the status dot. */
   private async afterSync(report: ClientSyncReport): Promise<void> {
-    await this.refreshConflicts();
+    if (report.pulled > 0 || report.pushed > 0 || report.resynced) {
+      await this.hydrateWanted();
+      await this.refreshTags();
+    }
+    await this.refreshOutbox();
     await this.refreshNotes();
     if (this.conflicts.length > 0 || report.conflicts > 0) this.syncDot = 'conflict';
     else if (report.failed > 0) this.syncDot = 'failed';
@@ -261,37 +408,94 @@ export class InkSession {
     if (this.currentPath && this.content === this.savedContent) await this.reloadFromReplica();
   }
 
-  /** Reads the outbox's unresolved conflicts for the banner and the conflict screen (S8a). */
-  async refreshConflicts(): Promise<void> {
+  /** Brings in the missing bodies this device's sizing wants (D44, D79): today and recents for medium. */
+  private async hydrateWanted(): Promise<void> {
+    if (!this.client || !this.replica) return;
+    const rows = await this.replica.read((tx) => tx.allNotes());
+    let paths: string[] = [];
+    if (this.deviceSizing === 'everything') {
+      paths = rows
+        .filter((n) => !n.deleted && !n.path.startsWith('_ink/') && n.hasBody === false)
+        .map((n) => n.path);
+    } else if (this.deviceSizing === 'medium') {
+      paths = recentPaths(rows, this.dailyToday ? dailyPath(this.dailyToday) : undefined);
+    }
+    if (paths.length === 0) return;
+    try {
+      await this.client.prefetch(paths);
+    } catch {
+      // offline: the next sync retries
+    }
+  }
+
+  /** Copies the server's tag lists onto the replica's index rows so offline lists can filter (D79). */
+  private async refreshTags(): Promise<void> {
+    if (!this.api || !this.replica) return;
+    try {
+      const all = await listAllNotes(this.api);
+      const byPath: Record<string, (typeof all)[number]> = {};
+      for (const n of all) byPath[n.path] = n;
+      await this.replica.transaction(async (tx) => {
+        for (const row of await tx.allNotes()) {
+          const summary = byPath[row.path];
+          if (!summary) continue;
+          const same =
+            row.tags !== undefined &&
+            row.tags.length === summary.tags.length &&
+            row.tags.every((t, i) => t === summary.tags[i]);
+          if (!same) await tx.putNote({ ...row, tags: summary.tags });
+        }
+      });
+    } catch {
+      // offline or the server is down: keep whatever tags the replica knows
+    }
+  }
+
+  /** Reads the outbox: unresolved conflicts for the banners, and the oldest wait for the warning (D79). */
+  async refreshOutbox(): Promise<void> {
     if (!this.replica) return;
     const entries = await this.replica.read((tx) => tx.outbox());
     this.conflicts = entries.filter((e) => e.status === 'conflict');
+    let oldest: number | null = null;
+    for (const e of entries) {
+      if (e.status === 'conflict' || typeof e.createdAt !== 'number') continue;
+      if (oldest === null || e.createdAt < oldest) oldest = e.createdAt;
+    }
+    this.oldestOutboxAt = oldest;
   }
 
+  /** Reads the outbox's unresolved conflicts (kept for the S8a callers). */
+  async refreshConflicts(): Promise<void> {
+    await this.refreshOutbox();
+  }
+
+  /** True when something has waited longer than the slow-software threshold (D79). */
+  outboxStale(now = Date.now()): boolean {
+    return this.oldestOutboxAt !== null && now - this.oldestOutboxAt > OLD_OUTBOX_MS;
+  }
+
+  /** The note list comes from the replica's index: the whole vault's titles, even offline (D39, D79). */
   async refreshNotes(): Promise<void> {
-    if (!this.api) return;
-    try {
-      const all = await listAllNotes(this.api);
-      this.notes = all
-        .filter((n) => !n.path.startsWith('_ink/'))
-        .sort((a, b) => b.updated_at - a.updated_at);
-      return;
-    } catch {
-      // Offline or the server is down: fall back to what the replica holds.
-    }
     if (!this.replica) return;
     const local = await this.replica.read((tx) => tx.allNotes());
-    this.notes = local
-      .filter((n) => !n.deleted && !n.path.startsWith('_ink/'))
+    const attachments = await this.replica.read((tx) => tx.allAttachments());
+    const live = local.filter((n) => !n.deleted && !n.path.startsWith('_ink/'));
+    this.notes = live
       .map((n) => ({
         path: n.path,
         hash: n.hash,
-        size: n.content.length,
+        size: n.hasBody === false ? 0 : n.content.length,
         updated_at: n.updatedAt,
         title: titleOf(n.path),
-        tags: noteTags(n.content),
+        tags: n.tags ?? noteTags(n.content),
       }))
       .sort((a, b) => b.updated_at - a.updated_at);
+    this.replicaStats = {
+      notes: live.length,
+      held: live.filter((n) => n.hasBody !== false).length,
+      bodyBytes: live.reduce((sum, n) => sum + (n.hasBody === false ? 0 : textBytes(n.content)), 0),
+      attachments: attachments.filter((a) => !a.deleted).length,
+    };
   }
 
   /** Push what is waiting and pull what is new; never throws at the UI. */
@@ -318,16 +522,21 @@ export class InkSession {
   async openNote(path: string): Promise<void> {
     await this.flushSave();
     let content: string | null = null;
-    if (this.replica) {
-      const note = await this.replica.read((tx) => tx.getNote(path));
-      if (note && !note.deleted) content = note.content;
+    if (this.client) {
+      try {
+        // Hydrates by head hash when this device holds only the index row (D39, D79).
+        content = await this.client.openBody(path);
+      } catch {
+        this.toast = { message: 'This note is not on this device yet. Connect and open it again.' };
+        return;
+      }
     }
     if (content === null && this.api) {
+      // Not in the replica at all yet (a brand-new device before its first sync): seed from the server,
+      // so the next edit's outbox op carries the right base_hash.
       try {
         const head = await this.api.getNote(path);
         content = head.content;
-        // Seed the replica with the server's head so the next edit's outbox op carries the right
-        // base_hash (an update against the real head, never a create that would conflict).
         if (this.replica) {
           const replica = this.replica;
           await replica.transaction(async (tx) => {
@@ -337,6 +546,7 @@ export class InkSession {
               content: head.content,
               updatedAt: head.updated_at,
               deleted: false,
+              hasBody: true,
             });
           });
         }
@@ -345,8 +555,13 @@ export class InkSession {
         return;
       }
     }
+    if (content === null) {
+      this.toast = { message: 'That note could not be opened' };
+      return;
+    }
     this.currentPath = path;
-    this.content = content ?? '';
+    this.applySizing();
+    this.content = content;
     this.savedContent = this.content;
     this.screen = 'note';
     this.drawer = false;
@@ -407,6 +622,16 @@ export class InkSession {
     const text = this.content;
     try {
       const existing = this.replica ? await this.replica.read((tx) => tx.getNote(path)) : undefined;
+      if (existing && !existing.deleted && existing.hasBody === false) {
+        // The body never reached this device: hydrate it rather than overwrite the server with a blank base.
+        try {
+          await this.client.openBody(path);
+        } catch {
+          this.toast = { message: 'Connect once to bring this note here before editing it.' };
+          if (this.syncDot !== 'syncing') this.syncDot = 'offline';
+          return;
+        }
+      }
       if (existing && !existing.deleted) await this.client.update(path, text);
       else await this.client.create(path, text);
       this.savedContent = text;
@@ -489,6 +714,7 @@ export class InkSession {
         this.todayInfo = info;
         this.dailySettings = { zone: info.zone, day_start: info.day_start };
         this.dailyToday = info.date;
+        this.applySizing();
         this.writeDailyCache();
         return info;
       } catch {
@@ -498,6 +724,7 @@ export class InkSession {
     const info = currentToday(this.dailySettings.zone, this.dailySettings.day_start);
     this.todayInfo = info;
     this.dailyToday = info.date;
+    this.applySizing();
     return info;
   }
 
@@ -515,6 +742,7 @@ export class InkSession {
     const path = dailyPath(date);
     const content = await this.loadNoteIntoReplica(path);
     this.currentPath = path;
+    this.applySizing();
     this.dailyDate = date;
     this.content = content ?? '';
     this.savedContent = this.content;
@@ -527,11 +755,21 @@ export class InkSession {
     if (content !== null) void this.loadLinks(path);
   }
 
-  /** The live replica content for a note, seeding the replica from the server when it lacks it. */
+  /** The live replica content for a note, hydrating an index-only row or seeding from the server. */
   private async loadNoteIntoReplica(path: string): Promise<string | null> {
     if (this.replica) {
       const note = await this.replica.read((tx) => tx.getNote(path));
-      if (note && !note.deleted) return note.content;
+      if (note && !note.deleted) {
+        if (note.hasBody !== false) return note.content;
+        if (this.client) {
+          try {
+            return await this.client.openBody(path);
+          } catch {
+            return null;
+          }
+        }
+        return null;
+      }
     }
     if (!this.api || !this.replica) return null;
     try {
@@ -544,6 +782,7 @@ export class InkSession {
           content: head.content,
           updatedAt: head.updated_at,
           deleted: false,
+          hasBody: true,
         });
       });
       return head.content;
