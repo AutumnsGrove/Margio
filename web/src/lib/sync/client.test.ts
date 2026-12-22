@@ -648,6 +648,68 @@ describe('the sync client', () => {
     expect(b.replica.outbox()).toHaveLength(0);
   });
 
+  it('discard on a deleted-on-device conflict tombstones the local note, never a ghost', async () => {
+    const server = new FakeServer();
+    const a = makeClient('dev-a', server);
+    const b = makeClient('dev-b', server);
+    await a.ready;
+    await b.ready;
+    await a.client.create('note.md', 'base\n');
+    await a.client.sync();
+    await b.client.sync();
+
+    await a.client.remove('note.md');
+    await a.client.sync();
+    await b.client.update('note.md', "b's words\n");
+    await b.client.sync();
+    const conflict = b.replica.outbox()[0];
+    expect(conflict.conflict?.head_deleted).toBe(true);
+
+    await b.client.resolve(conflict.seq, { choice: 'discard' });
+    expect(b.replica.outbox()).toHaveLength(0);
+    expect(b.replica.note('note.md')?.deleted).toBe(true);
+    expect(b.replica.note('note.md')?.content).toBe('');
+
+    // No ghost: another sync neither resurrects the note nor raises the same conflict again.
+    const report = await b.client.sync();
+    expect(report.conflicts).toBe(0);
+    expect(server.live()['note.md']).toBeUndefined();
+    expect(b.replica.note('note.md')?.deleted).toBe(true);
+  });
+
+  it('a move whose source was deleted on another device keeps the moved words as a new note', async () => {
+    const server = new FakeServer();
+    const a = makeClient('dev-a', server);
+    const b = makeClient('dev-b', server);
+    await a.ready;
+    await b.ready;
+    await a.client.create('inbox/idea.md', 'the moved words\n');
+    await a.client.sync();
+    await b.client.sync();
+
+    // A deletes the source while B moves it offline.
+    await a.client.remove('inbox/idea.md');
+    await a.client.sync();
+    await b.client.move('inbox/idea.md', 'notes/idea.md');
+    const report = await b.client.sync();
+    expect(report.conflicts).toBe(1);
+    const conflict = b.replica.outbox()[0];
+    expect(conflict.op.kind).toBe('note.move');
+    expect(conflict.conflict?.head_deleted).toBe(true);
+    // The moved words are at the destination in the replica.
+    expect(b.replica.note('notes/idea.md')?.content).toBe('the moved words\n');
+
+    await b.client.resolve(conflict.seq, {
+      choice: 'new-note',
+      content: b.replica.note('notes/idea.md')?.content ?? '',
+    });
+    await b.client.sync();
+    expect(server.live()['inbox/idea.md']).toBe('the moved words\n');
+    expect(b.replica.note('inbox/idea.md')?.content).toBe('the moved words\n');
+    // The destination copy is gone, not a duplicate.
+    expect(b.replica.note('notes/idea.md')?.deleted).toBe(true);
+  });
+
   it('resolves a delete conflict: delete anyway pushes onto the new head, keep theirs brings it back', async () => {
     const server = new FakeServer();
     const a = makeClient('dev-a', server);

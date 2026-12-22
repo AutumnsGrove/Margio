@@ -252,12 +252,14 @@ export class SyncClient {
       }
       await this.replica.transaction(async (tx) => {
         await tx.deleteOutbox(entry.seq);
-        if (resolution.choice !== 'theirs' || !conflict) return;
+        if (!conflict) return;
         const local = await tx.getNote(entry.op.path);
         if (conflict.head_deleted) {
+          // Discard takes the deletion; keep theirs on a deleted head does the same (D77: never a silent
+          // resurrection). Tombstoning the replica is what keeps a ghost note out of the offline list.
           if (local)
             await tx.putNote({ ...local, deleted: true, content: '', updatedAt: this.clock.now() });
-        } else if (body !== undefined) {
+        } else if (resolution.choice === 'theirs' && body !== undefined) {
           await tx.putNote({
             path: entry.op.path,
             hash: restoreHash ?? conflict.head_hash,
@@ -302,6 +304,13 @@ export class SyncClient {
           updatedAt: this.clock.now(),
           deleted: false,
         });
+        if (entry.op.kind === 'note.move' && entry.op.to_path) {
+          // The moved copy at the destination is now a duplicate of the new note at the source.
+          const dest = await tx.getNote(entry.op.to_path);
+          if (dest && !dest.deleted) {
+            await tx.putNote({ ...dest, deleted: true, content: '', updatedAt: this.clock.now() });
+          }
+        }
         return;
       }
       if (!conflict) throw new Error('sync: conflict entry has no detail');

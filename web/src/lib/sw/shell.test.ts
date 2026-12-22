@@ -41,6 +41,7 @@ interface FakeServer {
   files: Map<string, string>;
   down: boolean;
   calls: string[];
+  csp: string;
 }
 
 function fakeEnv(server: FakeServer, cache = new FakeCache()) {
@@ -53,7 +54,13 @@ function fakeEnv(server: FakeServer, cache = new FakeCache()) {
       const body = server.files.get(input);
       if (body === undefined) return new Response('not found', { status: 404 });
       const type = input === SHELL_URL ? 'text/html; charset=utf-8' : 'application/octet-stream';
-      return new Response(body, { status: 200, headers: { 'Content-Type': type } });
+      const headers: Record<string, string> = { 'Content-Type': type };
+      if (input === SHELL_URL) {
+        headers['Content-Security-Policy'] = server.csp;
+        headers['X-Content-Type-Options'] = 'nosniff';
+        headers['Referrer-Policy'] = 'no-referrer';
+      }
+      return new Response(body, { status: 200, headers });
     },
     notify: (message) => notified.push(message.type),
   };
@@ -70,7 +77,7 @@ function serverWithShell(): FakeServer {
         : `body of ${path}`,
     );
   }
-  return { files, down: false, calls: [] };
+  return { files, down: false, calls: [], csp: "default-src 'self'; script-src 'self'" };
 }
 
 describe('the shell precache list', () => {
@@ -206,6 +213,29 @@ describe('serving the shell offline', () => {
     expect(await res.text()).toContain('content="r1"');
     await Promise.all(pending);
     expect(await (await cache.match(SHELL_URL))?.text()).toContain('content="r2"');
+    expect(notified).toEqual(['shell-updated']);
+  });
+
+  it('happy: a revalidated shell keeps the server security headers in the cache', async () => {
+    const server = serverWithShell();
+    const { env, cache } = fakeEnv(server);
+    await precache(env, shellPaths(manifest));
+    server.files.set(SHELL_URL, '<!doctype html><meta name="ink-shell-build" content="r2">');
+    server.csp = "default-src 'self'; script-src 'self' 'sha256-new'";
+    await revalidate(env);
+    const cached = await cache.match(SHELL_URL);
+    expect(cached?.headers.get('content-security-policy')).toBe(server.csp);
+    expect(cached?.headers.get('x-content-type-options')).toBe('nosniff');
+    expect(cached?.headers.get('referrer-policy')).toBe('no-referrer');
+  });
+
+  it('happy: a shell whose body is unchanged but whose headers changed is refreshed', async () => {
+    const server = serverWithShell();
+    const { env, cache, notified } = fakeEnv(server);
+    await precache(env, shellPaths(manifest));
+    server.csp = "default-src 'self'; script-src 'self' 'sha256-tighter'";
+    expect(await revalidate(env)).toBe(true);
+    expect((await cache.match(SHELL_URL))?.headers.get('content-security-policy')).toBe(server.csp);
     expect(notified).toEqual(['shell-updated']);
   });
 

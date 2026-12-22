@@ -11,7 +11,12 @@ import {
   type NoteSummary,
   type UpdateState,
 } from '../api/client';
-import { analyse, markSide, mergeWithChoices, type MarkedSide, type MergeChoice } from './conflict';
+import {
+  buildConflictView,
+  mergeWithChoices,
+  type ConflictView,
+  type MergeChoice,
+} from './conflict';
 import { parseFrontmatter, removeProperty, setProperty, tidyFrontmatter } from '../frontmatter';
 import { deleteFootnote } from '../markdown/footnotes';
 import {
@@ -55,26 +60,7 @@ export type ScreenName =
   | 'graph'
   | 'conflict';
 
-export type ConflictKind = 'merge' | 'deleted-on-device' | 'deleted-here' | 'move';
-
-/** One conflicted note as the conflict screen shows it (S8a, D77). */
-export interface ConflictView {
-  seq: number;
-  path: string;
-  title: string;
-  kind: ConflictKind;
-  reason: string;
-  toPath?: string;
-  base: string;
-  ours: string;
-  theirs: string;
-  baseSide: MarkedSide;
-  oursSide: MarkedSide;
-  theirsSide: MarkedSide;
-  clean: boolean;
-  merged: string;
-  hunks: { ours: string; theirs: string }[];
-}
+export type { ConflictKind, ConflictView } from './conflict';
 
 export type NoteTab = 'notes' | 'folders' | 'tags';
 
@@ -796,42 +782,32 @@ export class InkSession {
     if (!this.api || !this.replica) return null;
     const conflict = entry.conflict;
     const path = entry.op.path;
+    const toPath = entry.op.to_path;
     const local = await this.replica.read((tx) => tx.getNote(path));
     const ours = entry.op.content ?? (local && !local.deleted ? local.content : '');
-    const fetchBody = async (hash: string | undefined): Promise<string> => {
-      if (!hash) return '';
-      try {
-        return await this.api!.transport.content(hash);
-      } catch {
-        return '';
-      }
-    };
-    const base = await fetchBody(conflict?.base_hash);
-    const headDeleted = conflict?.head_deleted === true;
-    const theirs = headDeleted ? '' : await fetchBody(conflict?.head_hash);
-    let kind: ConflictKind = 'merge';
-    if (headDeleted) kind = 'deleted-on-device';
-    else if (entry.op.kind === 'note.delete') kind = 'deleted-here';
-    else if (entry.op.kind === 'note.move') kind = 'move';
-    const analysis =
-      kind === 'merge' ? analyse(base, ours, theirs) : { clean: false, merged: '', hunks: [] };
-    return {
-      seq: entry.seq,
-      path,
-      title: titleOf(path),
-      kind,
-      reason: conflict?.reason ?? '',
-      toPath: entry.op.to_path,
-      base,
-      ours,
-      theirs,
-      baseSide: markSide(base, base),
-      oursSide: markSide(base, ours),
-      theirsSide: markSide(base, theirs),
-      clean: analysis.clean,
-      merged: analysis.merged,
-      hunks: analysis.hunks,
-    };
+    // A move op carries no content: the moved words live at the destination in the replica.
+    let moved: string | undefined;
+    if (entry.op.kind === 'note.move' && toPath) {
+      const dest = await this.replica.read((tx) => tx.getNote(toPath));
+      if (dest && !dest.deleted) moved = dest.content;
+    }
+    const transport = this.api.transport;
+    return buildConflictView(
+      {
+        seq: entry.seq,
+        path,
+        title: titleOf(path),
+        opKind: entry.op.kind,
+        toPath,
+        reason: conflict?.reason ?? '',
+        baseHash: conflict?.base_hash,
+        headHash: conflict?.head_hash,
+        headDeleted: conflict?.head_deleted === true,
+        ours,
+        moved,
+      },
+      (hash) => transport.content(hash),
+    );
   }
 
   /** Checks each unresolved conflict for a clean merge, so the banner can offer one-tap Merge (G7). */

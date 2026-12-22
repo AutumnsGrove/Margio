@@ -119,6 +119,21 @@ export async function navigateResponse(
  * Fetches the shell past the HTTP cache and updates the shell cache if it changed, telling open pages so
  * they can offer the reload banner. Returns whether the shell changed.
  */
+// The headers that must survive a cache rewrite (the Go server's security and cache headers), compared
+// without the volatile ones like Date so an unchanged shell is never rewritten on every navigation.
+const SHELL_HEADERS = [
+  'content-type',
+  'content-security-policy',
+  'x-content-type-options',
+  'referrer-policy',
+  'cache-control',
+  'etag',
+];
+
+function headerKey(res: Response): string {
+  return SHELL_HEADERS.map((name) => `${name}: ${res.headers.get(name) ?? ''}`).join('\n');
+}
+
 export async function revalidate(env: ShellEnv): Promise<boolean> {
   const cache = await env.openCache();
   let res: Response;
@@ -131,15 +146,13 @@ export async function revalidate(env: ShellEnv): Promise<boolean> {
   if (!res.ok) return false;
   const fresh = await res.text();
   const cached = await cache.match(SHELL_URL);
-  const old = cached ? await cached.text() : undefined;
-  if (old === fresh) return false;
-  await cache.put(
-    SHELL_URL,
-    new Response(fresh, {
-      status: 200,
-      headers: { 'Content-Type': 'text/html; charset=utf-8' },
-    }),
-  );
+  if (cached) {
+    const old = await cached.text();
+    if (old === fresh && headerKey(cached) === headerKey(res)) return false;
+  }
+  // Keep the server's headers (CSP and friends) on the cached copy: a shell served from Cache Storage
+  // must carry the same security headers as one served by the Go server.
+  await cache.put(SHELL_URL, new Response(fresh, { status: 200, headers: res.headers }));
   env.notify({ type: 'shell-updated' });
   return true;
 }

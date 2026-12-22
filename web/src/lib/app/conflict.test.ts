@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
-import { analyse, keepBothText, markSide, mergeWithChoices } from './conflict';
+import {
+  analyse,
+  buildConflictView,
+  keepBothText,
+  markSide,
+  mergeWithChoices,
+  type ConflictInput,
+} from './conflict';
 
 const base = [
   '# Weekend workshop',
@@ -118,5 +125,75 @@ describe('merging hunk by hunk', () => {
     expect(keepBothText('a\n', 'b')).toBe('a\nb\n');
     expect(keepBothText('', 'b')).toBe('b\n');
     expect(keepBothText('a', '')).toBe('a\n');
+  });
+});
+
+describe('loading one conflict', () => {
+  const bodies: Record<string, string> = { base: base, head: theirs, other: ours };
+  const fetchBody = async (hash: string): Promise<string> => {
+    if (!(hash in bodies)) throw new Error('not found');
+    return bodies[hash];
+  };
+  const input = (over: Partial<ConflictInput> = {}): ConflictInput => ({
+    seq: 3,
+    path: 'Notes/weekend.md',
+    title: 'weekend',
+    opKind: 'note.update',
+    reason: 'stale',
+    baseHash: 'base',
+    headHash: 'head',
+    headDeleted: false,
+    ours,
+    ...over,
+  });
+
+  it('happy: an update conflict loads base, ours and theirs and finds the clash', async () => {
+    const view = await buildConflictView(input(), fetchBody);
+    expect(view?.kind).toBe('merge');
+    expect(view?.base).toBe(base);
+    expect(view?.ours).toBe(ours);
+    expect(view?.theirs).toBe(theirs);
+    expect(view?.clean).toBe(false);
+    expect(view?.hunks).toHaveLength(1);
+  });
+
+  it('sad: a failed body fetch is null, never a false clean merge over the other version', async () => {
+    const failed = async (): Promise<string> => {
+      throw new TypeError('offline');
+    };
+    expect(await buildConflictView(input(), failed)).toBeNull();
+    // Only theirs fails: still no view, and so no one-tap Merge.
+    expect(
+      await buildConflictView(input(), async (h) => {
+        if (h === 'head') throw new Error('offline');
+        return bodies[h];
+      }),
+    ).toBeNull();
+  });
+
+  it('happy: a create conflict with no base hash loads with an empty base', async () => {
+    const view = await buildConflictView(
+      input({ opKind: 'note.create', baseHash: undefined }),
+      fetchBody,
+    );
+    expect(view?.kind).toBe('merge');
+    expect(view?.base).toBe('');
+  });
+
+  it('happy: a deleted-on-device move takes its words from the destination in the replica', async () => {
+    const view = await buildConflictView(
+      input({
+        opKind: 'note.move',
+        toPath: 'Notes/moved.md',
+        reason: 'deleted',
+        headDeleted: true,
+        ours: '',
+        moved: 'the moved words\n',
+      }),
+      fetchBody,
+    );
+    expect(view?.kind).toBe('deleted-on-device');
+    expect(view?.ours).toBe('the moved words\n');
+    expect(view?.toPath).toBe('Notes/moved.md');
   });
 });
