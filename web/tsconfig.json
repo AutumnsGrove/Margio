@@ -3,5 +3,6 @@
   "include": ["src", "*"],
   "compilerOptions": {
     "types": ["$app/types", "node"]
-  }
+  },
+  "exclude": ["src/service-worker"]
 }

@@ -206,7 +206,13 @@ describe('the replica migration (G10)', () => {
       });
       tx.objectStore('meta').put({
         key: 'meta',
-        value: { deviceId: 'device-a', deviceName: 'Laptop', lastMutationId: 1, cursor: 3, epoch: 'e1' },
+        value: {
+          deviceId: 'device-a',
+          deviceName: 'Laptop',
+          lastMutationId: 1,
+          cursor: 3,
+          epoch: 'e1',
+        },
       });
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
