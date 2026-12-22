@@ -483,7 +483,8 @@ export class InkSession {
       }
       const folder = input.dest === 'fleeting' ? 'Inbox' : input.folder;
       const target = captureTarget({
-        titleInput: input.title,
+        // The title field belongs to New note; a Fleeting capture always derives its title from the text.
+        titleInput: input.dest === 'fleeting' ? '' : input.title,
         text,
         folder,
         existingPaths: this.notes.map((n) => n.path),

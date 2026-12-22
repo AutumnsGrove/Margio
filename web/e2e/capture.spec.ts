@@ -138,4 +138,23 @@ test.describe('quick capture', () => {
     await waitSaved(page);
     await deleteNotes(page, request, [`Inbox/${title}.md`]);
   });
+
+  test('a title typed under New note does not leak into a Fleeting capture', async ({
+    page,
+    request,
+  }) => {
+    const text = syntheticTitle('Leaky fleeting');
+    await openApp(page);
+    const sheet = await openCapture(page);
+    await sheet.getByRole('textbox', { name: 'Title' }).fill('Ideas/Leaky title');
+    await sheet.getByRole('button', { name: 'Fleeting', exact: true }).click();
+    await sheet.getByRole('textbox', { name: 'What do you want to capture?' }).fill(text);
+    await afterPush(page, () => sheet.getByRole('button', { name: 'Save' }).click());
+    await expect(sheet).toBeHidden();
+    const note = await noteContent(request, `Inbox/${text}.md`);
+    expect(note).toContain('fleeting');
+    expect(note).toContain(text);
+    expect(await noteContent(request, 'Ideas/Leaky title.md')).toBeNull();
+    await deleteNotes(page, request, [`Inbox/${text}.md`]);
+  });
 });
