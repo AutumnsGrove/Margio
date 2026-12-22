@@ -51,6 +51,38 @@ describe('addTag and removeTag', () => {
     expect(addTag(before, 'Fleeting')).toBe(before);
   });
 
+  it('removes an inline tag from the body and leaves code and other tags alone', () => {
+    const before = [
+      '---',
+      'title: Kept',
+      '---',
+      '',
+      'A thought about #fleeting things and #other.',
+      'Inline `#fleeting` stays code, and [[Note#fleeting]] stays a link.',
+      '```',
+      '#fleeting inside a fence stays',
+      '```',
+      '',
+    ].join('\n');
+    const out = removeTag(before, 'fleeting');
+    expect(out).toContain('A thought about  things and #other.');
+    expect(out).toContain('Inline `#fleeting` stays code');
+    expect(out).toContain('[[Note#fleeting]] stays a link');
+    expect(out).toContain('#fleeting inside a fence stays');
+    expect(out).toContain('title: Kept');
+    expect(noteTags(out)).not.toContain('fleeting');
+    expect(noteTags(out)).toContain('other');
+  });
+
+  it('removes both frontmatter and inline occurrences of the tag', () => {
+    const before = '---\ntags:\n  - fleeting\n---\n\nBody #fleeting here.\n';
+    const out = removeTag(before, 'Fleeting');
+    expect(out).not.toContain('tags:');
+    expect(out).not.toContain('#fleeting');
+    expect(out).toContain('Body  here.');
+    expect(noteTags(out)).not.toContain('fleeting');
+  });
+
   it('removes only the requested tag and drops an empty tags key', () => {
     const before = '---\ntitle: Kept\ntags:\n  - fleeting\n  - writing\n---\nBody\n';
     const out = removeTag(before, 'fleeting');

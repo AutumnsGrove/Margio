@@ -91,4 +91,29 @@ test.describe('the slip box', () => {
     expect(await noteContent(request, `Inbox/${title}.md`)).toContain('fleeting');
     await deleteNotes(page, request, [`Notes/${title}.md`, `Inbox/${title}.md`]);
   });
+
+  test('a note tagged with an inline #fleeting leaves the slip box when filed', async ({
+    page,
+    request,
+  }) => {
+    const title = syntheticTitle('Inline tagged synthetic');
+    await openApp(page);
+    await captureNote(page, { title, text: 'A thought about #fleeting things.' });
+    // The server indexes inline tags too, so it is in the slip box at first.
+    await goTo(page, 'Slip box');
+    const card = page.getByRole('article', { name: title });
+    await expect(card).toBeVisible();
+    await card.getByRole('button', { name: `Move ${title} to a folder` }).click();
+    await afterPush(page, () => card.getByRole('menuitem', { name: 'Notes', exact: true }).click());
+    await expect(page.getByRole('article', { name: title })).toHaveCount(0);
+    const filed = await noteContent(request, `Notes/${title}.md`);
+    expect(filed).toContain('A thought about  things.');
+    expect(filed).not.toContain('#fleeting');
+    // A refresh from the server must not bring it back.
+    await page.reload();
+    await expect(page.getByRole('heading', { name: 'No note open' })).toBeVisible();
+    await goTo(page, 'Slip box');
+    await expect(page.getByRole('article', { name: title })).toHaveCount(0);
+    await deleteNotes(page, request, [`Notes/${title}.md`]);
+  });
 });
