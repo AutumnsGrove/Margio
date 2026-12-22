@@ -1,7 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 
-import { goToUpdates, openApp, openNote } from './helpers';
+import { goTo, goToUpdates, openApp, openCapture, openNote } from './helpers';
 
 async function axe(page: Page): Promise<void> {
   const results = await new AxeBuilder({ page })
@@ -58,5 +58,31 @@ test('axe: the editor, reading mode, the note list, settings and updates are cle
 
 test('axe: the opening screen with no note open is clean', async ({ page }) => {
   await openApp(page);
+  await axe(page);
+});
+
+test('axe: capture, Today, the slip box and the daily settings are clean', async ({ page }) => {
+  await openApp(page);
+  const sheet = await openCapture(page);
+  await axe(page);
+  await sheet.getByRole('button', { name: 'Folder: Inbox' }).click();
+  await axe(page);
+  await sheet.getByRole('button', { name: /^Folder:/ }).click();
+  await sheet.getByRole('button', { name: 'Fleeting', exact: true }).click();
+  await axe(page);
+  await page.keyboard.press('Escape');
+  await expect(sheet).toBeHidden();
+
+  await goTo(page, 'Today');
+  await expect(page.locator('section.daily h1')).toBeVisible();
+  await axe(page);
+
+  await goTo(page, 'Slip box');
+  await expect(page.getByRole('heading', { level: 1, name: 'Slip box' })).toBeVisible();
+  await axe(page);
+
+  await goTo(page, 'Settings');
+  await page.getByRole('button', { name: /Daily notes/ }).click();
+  await expect(page.getByRole('heading', { name: 'Daily notes' })).toBeVisible();
   await axe(page);
 });

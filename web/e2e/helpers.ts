@@ -1,4 +1,4 @@
-import { expect, type Page } from '@playwright/test';
+import { expect, type APIRequestContext, type Page } from '@playwright/test';
 
 /** Boots the app and waits for the shell to leave its opening state. */
 export async function openApp(page: Page): Promise<void> {
@@ -74,4 +74,104 @@ export async function goToUpdates(page: Page): Promise<void> {
   }
   await page.locator('nav.tabbar button[aria-label="More"]:visible').click();
   await page.locator('main').getByRole('button', { name: 'Updates' }).click();
+}
+
+/** Opens the capture sheet from the visible capture button and returns the dialog locator. */
+export async function openCapture(page: Page) {
+  await page.locator('nav[aria-label="Main"] button[aria-label="Capture"]:visible').click();
+  const sheet = page.getByRole('dialog', { name: 'Quick capture' });
+  await expect(sheet).toBeVisible();
+  return sheet;
+}
+
+export interface CaptureOptions {
+  dest?: 'New note' | 'Fleeting' | 'Today';
+  title?: string;
+  text: string;
+  folder?: string;
+  alsoLog?: boolean;
+  /** Wait for the sync push after Save (default true); false is for the offline test. */
+  expectPush?: boolean;
+}
+
+/** Fills and saves the capture sheet through the real UI, waiting for the push unless told not to. */
+export async function captureNote(page: Page, opts: CaptureOptions): Promise<void> {
+  const sheet = await openCapture(page);
+  await sheet.getByRole('button', { name: opts.dest ?? 'New note', exact: true }).click();
+  if (opts.title !== undefined) {
+    await sheet.getByRole('textbox', { name: 'Title' }).fill(opts.title);
+  }
+  await sheet.getByRole('textbox', { name: 'What do you want to capture?' }).fill(opts.text);
+  if (opts.folder !== undefined) {
+    await sheet.getByRole('button', { name: /^Folder:/ }).click();
+    await sheet.getByRole('option', { name: opts.folder, exact: true }).click();
+  }
+  if (opts.alsoLog) {
+    await sheet.getByRole('switch', { name: "Also log it in today's journal" }).click();
+  }
+  const save = sheet.getByRole('button', { name: 'Save' });
+  if (opts.expectPush === false) await save.click();
+  else await afterPush(page, () => save.click());
+  await expect(sheet).toBeHidden();
+}
+
+/** A unique synthetic title so a failed run can never collide with the next one. */
+export function syntheticTitle(prefix: string): string {
+  return `${prefix} ${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function noteUrl(path: string): string {
+  return `/api/notes/${path
+    .split('/')
+    .map((seg) => encodeURIComponent(seg))
+    .join('/')}`;
+}
+
+/** Tombstones notes through the sync API so the shared e2e vault is left as the fixtures had it. */
+export async function deleteNotes(
+  page: Page,
+  request: APIRequestContext,
+  paths: string[],
+): Promise<void> {
+  const origin = new URL(page.url()).origin;
+  const ops: {
+    mutation_id: number;
+    kind: 'note.delete';
+    path: string;
+    base_hash: string;
+  }[] = [];
+  for (const path of paths) {
+    const res = await request.get(noteUrl(path));
+    if (res.status() !== 200) continue;
+    const head = (await res.json()) as { hash: string };
+    ops.push({
+      mutation_id: ops.length + 1,
+      kind: 'note.delete',
+      path,
+      base_hash: head.hash,
+    });
+  }
+  if (ops.length === 0) return;
+  const push = await request.post('/api/sync/push', {
+    headers: { Origin: origin },
+    data: {
+      device: {
+        id: `e2e-cleanup-${Date.now()}-${Math.random().toString(16).slice(2)}`,
+        name: 'e2e cleanup',
+      },
+      ops,
+    },
+  });
+  if (!push.ok()) throw new Error(`cleanup push failed: ${push.status()} ${await push.text()}`);
+}
+
+/** Reads a note's head content through the API, or null when the path is missing or deleted. */
+export async function noteContent(
+  request: APIRequestContext,
+  path: string,
+): Promise<string | null> {
+  const res = await request.get(noteUrl(path));
+  if (res.status() !== 200) return null;
+  const head = (await res.json()) as { content: string };
+  return head.content;
 }

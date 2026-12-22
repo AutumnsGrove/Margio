@@ -16,7 +16,7 @@
 
   let { session }: { session: InkSession } = $props();
 
-  const inboxCount = $derived(session.notes.filter((n) => n.path.startsWith('Inbox/')).length);
+  const slipCount = $derived(session.fleetingNotes().length);
 </script>
 
 <nav class="rail" aria-label="Main">
@@ -58,12 +58,12 @@
   </button>
   <button
     class="rbtn"
-    aria-label={inboxCount > 0 ? `Slip box, ${inboxCount} waiting` : 'Slip box'}
+    aria-label={slipCount > 0 ? `Slip box, ${slipCount} waiting` : 'Slip box'}
     aria-current={session.screen === 'inbox' ? 'true' : 'false'}
     onclick={() => session.go('inbox')}
   >
     <Inbox size={20} aria-hidden="true" />
-    {#if inboxCount > 0}<span class="dot" aria-hidden="true"></span>{/if}
+    {#if slipCount > 0}<span class="dot" aria-hidden="true"></span>{/if}
   </button>
   <button
     class="rbtn"
@@ -81,7 +81,12 @@
   >
     <Waypoints size={20} aria-hidden="true" />
   </button>
-  <button class="rbtn cap" aria-label="New note" title="New note" onclick={() => session.newNote()}>
+  <button
+    class="rbtn cap"
+    aria-label="Capture"
+    title="Capture"
+    onclick={() => session.openCapture()}
+  >
     <Plus size={20} aria-hidden="true" />
   </button>
   <span class="spacer"></span>

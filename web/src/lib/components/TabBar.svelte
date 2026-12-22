@@ -18,9 +18,9 @@
     {#if p.id === 'daily'}
       <button
         class="tb cap"
-        aria-label="New note"
-        title="New note"
-        onclick={() => session.newNote()}
+        aria-label="Capture"
+        title="Capture"
+        onclick={() => session.openCapture()}
       >
         <span class="circ"><Plus size={22} aria-hidden="true" /></span>
       </button>

@@ -2,9 +2,20 @@ import { expect, test, type Page } from '@playwright/test';
 
 import { afterPush, openApp, openNote } from './helpers';
 
-/** Starts a new note from the visible plus button and returns its path folder ("Inbox/"). */
+/** Starts a new note through the capture sheet and opens it from the note list. */
 async function newNote(page: Page): Promise<void> {
-  await page.locator('nav[aria-label="Main"] button[aria-label="New note"]:visible').click();
+  await page.locator('nav[aria-label="Main"] button[aria-label="Capture"]:visible').click();
+  const sheet = page.getByRole('dialog', { name: 'Quick capture' });
+  await expect(sheet).toBeVisible();
+  await sheet.getByRole('textbox', { name: 'What do you want to capture?' }).fill('Untitled');
+  await afterPush(page, () => sheet.getByRole('button', { name: 'Save' }).click());
+  await expect(sheet).toBeHidden();
+  await page.locator('button[aria-label="Notes"]:visible').first().click();
+  await page
+    .getByRole('tabpanel')
+    .getByRole('button', { name: /^Untitled/ })
+    .first()
+    .click();
   await expect(page.getByRole('heading', { level: 1, name: /^Untitled( \d+)?$/ })).toBeVisible();
 }
 

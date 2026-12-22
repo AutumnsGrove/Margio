@@ -35,7 +35,7 @@
   <div class="panel-head">
     <h2>{kind === 'notes' ? 'Notes' : 'Links'}</h2>
     {#if kind === 'notes'}
-      <button class="btn sm accent" type="button" onclick={() => session.newNote()}>
+      <button class="btn sm accent" type="button" onclick={() => session.openCapture('note')}>
         <Plus size={14} aria-hidden="true" /> New note
       </button>
     {/if}

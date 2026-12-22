@@ -1,6 +1,16 @@
 import { expect, test } from '@playwright/test';
 
-import { afterPush, goTo, goToUpdates, openApp, openNote } from './helpers';
+import {
+  afterPush,
+  captureNote,
+  deleteNotes,
+  goTo,
+  goToUpdates,
+  noteContent,
+  openApp,
+  openNote,
+  syntheticTitle,
+} from './helpers';
 
 test.describe('the shell', () => {
   test('names its build in the logo tooltip and settings footer', async ({ page, request }) => {
@@ -239,8 +249,6 @@ test.describe('the shell', () => {
     await openNote(page, 'Slow software');
     for (const [label, heading] of [
       ['Search', 'Search'],
-      ['Today', 'Today'],
-      ['Slip box', 'Slip box'],
       ['Literature', 'Literature'],
       ['Graph', 'Graph'],
     ] as const) {
@@ -251,19 +259,17 @@ test.describe('the shell', () => {
     }
   });
 
-  test('the plus button starts a new note through the sync client', async ({ page }) => {
+  test('the plus button captures a new note through the sync client', async ({ page, request }) => {
+    const title = syntheticTitle('Synthetic plus note');
     await openApp(page);
-    await page.locator('nav[aria-label="Main"] button[aria-label="New note"]:visible').click();
-    await expect(page.getByRole('heading', { level: 1, name: /Untitled/ })).toBeVisible();
-    await afterPush(page, async () => {
-      await page.locator('.cm-editor').click();
-      await page.keyboard.type('A brand new synthetic note.');
-    });
+    await captureNote(page, { title, text: 'A brand new synthetic note.' });
     await page.reload();
+    await expect
+      .poll(async () => noteContent(request, `Inbox/${title}.md`))
+      .toContain('A brand new synthetic note.');
     await page.locator('button[aria-label="Notes"]:visible').first().click();
-    await expect(
-      page.getByRole('tabpanel').getByRole('button', { name: /Untitled/ }),
-    ).toBeVisible();
+    await expect(page.getByRole('tabpanel').getByRole('button', { name: title })).toBeVisible();
+    await deleteNotes(page, request, [`Inbox/${title}.md`]);
   });
 });
 

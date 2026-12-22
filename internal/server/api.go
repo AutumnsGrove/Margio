@@ -105,6 +105,24 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// handleToday answers the logical day and the home-zone capture time (D42, D75). The settings live in
+// _ink/settings.md and fall back to America/New_York at midnight when missing or malformed; the clock is
+// the server's (injected in tests), never the device's.
+func (s *Server) handleToday(w http.ResponseWriter, r *http.Request) {
+	settings := vault.DailySettings{Timezone: vault.DefaultZone, DayStart: vault.DefaultDayStart}
+	note, err := s.data.NoteByPath(r.Context(), vault.SettingsPath)
+	switch {
+	case err == nil:
+		settings = vault.ParseDailySettings(note.Content)
+	case errors.Is(err, sync.ErrNotFound):
+		// No settings file yet: the defaults stand.
+	default:
+		writeStoreError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, vault.ComputeToday(s.now(), settings))
+}
+
 func (s *Server) handleListNotes(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	limit, ok := parseLimit(w, q.Get("limit"))

@@ -1088,3 +1088,71 @@ func TestCoalescingAppendClosesWindow(t *testing.T) {
 		t.Fatalf("versions after another update in the window = %d, want 4", versions)
 	}
 }
+
+// trackingStore records whether a callback ran while the store's write transaction was held.
+type trackingStore struct {
+	*MemStore
+	inUpdate bool
+}
+
+func (s *trackingStore) Update(ctx context.Context, fn func(Tx) error) error {
+	s.inUpdate = true
+	defer func() { s.inUpdate = false }()
+	return s.MemStore.Update(ctx, fn)
+}
+
+// The filesystem watcher's disk read must happen inside the writer lock: reading before it let an
+// update-then-move in one push be resurrected at the old path by the queued watcher event.
+func TestApplyLocalSourceReadsInsideTheWriteTransaction(t *testing.T) {
+	st := &trackingStore{MemStore: NewMemStore("epoch")}
+	eng := New(st)
+	ctx := context.Background()
+	var sourceInside bool
+	err := eng.ApplyLocalSource(ctx, DeviceFS, "Inbox/slip.md", func() ([]byte, bool, bool, error) {
+		sourceInside = st.inUpdate
+		return []byte("a thought\n"), true, true, nil
+	})
+	if err != nil {
+		t.Fatalf("ApplyLocalSource: %v", err)
+	}
+	if !sourceInside {
+		t.Fatal("the source read ran outside the write transaction")
+	}
+	// apply=false is a clean no-op; exists=false tombstones the live note.
+	if skipErr := eng.ApplyLocalSource(ctx, DeviceFS, "Inbox/slip.md", func() ([]byte, bool, bool, error) {
+		return nil, false, false, nil
+	}); skipErr != nil {
+		t.Fatalf("skip: %v", skipErr)
+	}
+	err = st.View(ctx, func(tx Tx) error {
+		f, ferr := tx.File(ctx, "Inbox/slip.md")
+		if ferr != nil {
+			return ferr
+		}
+		if f == nil || f.Deleted {
+			t.Fatalf("file after apply = %+v, want a live note", f)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("View: %v", err)
+	}
+	if delErr := eng.ApplyLocalSource(ctx, DeviceFS, "Inbox/slip.md", func() ([]byte, bool, bool, error) {
+		return nil, false, true, nil
+	}); delErr != nil {
+		t.Fatalf("tombstone: %v", delErr)
+	}
+	err = st.View(ctx, func(tx Tx) error {
+		f, ferr := tx.File(ctx, "Inbox/slip.md")
+		if ferr != nil {
+			return ferr
+		}
+		if f == nil || !f.Deleted {
+			t.Fatalf("file after tombstone = %+v, want deleted", f)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("View: %v", err)
+	}
+}

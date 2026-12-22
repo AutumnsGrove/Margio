@@ -216,7 +216,16 @@ Rules that ride with the schema:
   exactly four keys — `created`, `updated`, `tags`, `aliases` — and may maintain them in a sorted key
   order; every other key and its position stays verbatim, and an automatic rewrite is a version she can undo
   (D35, D65).
-- **Daily notes**: `Journal/YYYY/YYYY-MM-DD.md`; created on first write through a normal outbox mutation.
+- **Daily notes**: `Journal/YYYY/YYYY-MM-DD.md`; created on first write through a normal outbox mutation
+  (`note.append` with `create_if_absent`), never on a read-only visit; a new note starts blank (D35).
+  `_ink/settings.md` holds the daily settings in frontmatter: `timezone` (IANA name, default
+  `America/New_York`) and `day_start` (`0`, `3` or `4`, default `0`); missing or invalid values fall back
+  to the defaults. The server computes today from them (D42, D75) and `_ink/` notes are hidden from
+  `GET /api/notes` while direct reads, versions and sync still include them.
+- **Fleeting notes**: a fleeting capture is `Inbox/<title>.md` with `fleeting` in frontmatter `tags`; the
+  slip box is the live notes carrying that tag. Filing strips the tag and moves the note; sending back to
+  the slip box adds the tag and moves it to `Inbox/`; Let it go strips the tag and moves it to `Archive/`
+  (D40, D29, D75).
 - **Delete then re-create**: a tombstoned path may be re-created with `note.create` (`base_hash` absent).
   `update`/`move` against a tombstoned file is refused with a deleted conflict — never a silent resurrection.
   A `note.move` whose *destination* is a tombstone revives that path; a case-only move updates the note's
@@ -245,6 +254,7 @@ vault-relative with `/` separators, each segment URL-escaped.
 | `GET /api/update` | identity | The update mailbox for the app's Updates screen (S4, D66): `{build, updater: installed\|not_installed, heartbeat?, requested, check, available?, result?}` read from `INK_UPDATE_DIR`; malformed or oversized files are omitted, never an error. |
 | `POST /api/update` | identity + Origin | `{action: "update"\|"check"}` → writes `requested` (`latest`) or `check` atomically for the host watcher; `409 conflict` when no heartbeat means the updater is not installed; any other action or field is `invalid`. |
 | `GET /api/status` | identity | `{version, notes, attachments, head_seq, schema_version}` — for the tile and debugging; counts and stamps only. |
+| `GET /api/today` | identity | `{date, path, time, zone, day_start}` — the logical day and home-zone capture time from `_ink/settings.md` and the server clock (D42, D75); before `day_start` the date is the previous day. |
 | `GET /api/notes?folder=&tag=&limit=&cursor=` | identity | List live notes: `{notes:[{path, hash, size, updated_at, title, tags}], next_cursor?}`; `limit` default 200, max 1000. |
 | `GET /api/notes/{path}` | identity | Head note: `{path, hash, size, updated_at, content}`; 404 if missing or deleted. |
 | `GET /api/search?q=&folder=&tag=&limit=` | identity | FTS5 bm25: `{results:[{path, title, snippet, score}]}`; snippet markers `[...]`. |
@@ -552,19 +562,24 @@ land in. "Done when" is the gate — a slice is not done because the code exists
 
 ### S6a — Daily notes, capture and the slip box
 
-- **Lands**: daily notes at `Journal/YYYY/YYYY-MM-DD.md` (D42: midnight default, 3 am and 4 am options, one
-  home zone `America/New_York` in `_ink/settings.md`); create-if-absent and `note.append` (G5) so two
-  devices capturing the same day do not collide; quick capture composer sheet (phone default: opens straight
-  to the sheet; desktop shortcut) with the note-first shape (D22, D40): text lands in today's note, a new
-  fleeting note in `Inbox/`, or a chosen folder; the slip box screen listing fleeting notes with
-  move-to-folder and send-back (D40); the note list with titles and recent-first sort; the composer's
-  append line `- HH:MM <text>` to today's note.
+- **Lands**: daily notes at `Journal/YYYY/YYYY-MM-DD.md` (D42, D75: `timezone` + `day_start` in
+  `_ink/settings.md`, defaults `America/New_York` / midnight); `GET /api/today` computed server-side from
+  the settings and an injected clock (`time/tzdata` embedded); `create_if_absent` and `note.append` (G5)
+  so two devices capturing the same day do not collide; the Today screen as drawn in the mockups (day
+  pager, Captured today card, month calendar with dots, live-preview body editor, file created on first
+  write); quick capture composer sheet (`+` on rail and tab bar, desktop `n`, `Cmd/Ctrl+Enter` sends)
+  with the note-first shape (D22, D40, D74): today's note `- HH:MM <text>` append, a new fleeting note in
+  `Inbox/` tagged `fleeting`, or a new note in a chosen folder (picker starts at Inbox each time); the
+  destination remembered per device and the also-log toggle off each open; the slip box screen listing
+  fleeting notes with open, Move to folder, Let it go (to `Archive/`) and Send to slip box in the note
+  menu (D75); Settings > Daily notes edits the day start and home zone; the minimal `online` sync retry
+  so an offline capture lands on sync; `_ink/` hidden from `/api/notes`.
 - **Done when**: the daily note is created once, on first write, and not on read-only visits; the composer
   sheet appends offline (queued in the outbox) and lands on sync; a note captured on one device while
   another device edits the same day does not conflict (append path); the slip box moves a note into a folder
   without duplicating it and sends it back; the day boundary is tested at the spring and autumn clock
   changes and a zone change with an existing note; axe green.
-- **Gates**: her look at the capture sheet and slip box before code (already drawn in `mockups/`).
+- **Gates**: none left; the mockups were looked at and D74/D75 settled the calls (Q&A round 12).
 
 ### S8a — Replica core, offline shell and conflicts
 

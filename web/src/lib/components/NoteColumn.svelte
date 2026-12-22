@@ -1,8 +1,9 @@
 <script lang="ts">
-  import { Ellipsis, Link, Notebook, Pencil, Trash } from '@lucide/svelte';
+  import { Ellipsis, Inbox, Link, Notebook, Pencil, Trash } from '@lucide/svelte';
   import { tick } from 'svelte';
 
   import { folderOf, titleOf } from '../app/paths';
+  import { FLEETING_TAG } from '../app/tags';
   import type { InkSession } from '../app/session.svelte';
   import { syncWord } from './dots';
   import EditorPane from './EditorPane.svelte';
@@ -30,6 +31,8 @@
   const folder = $derived(session.currentPath ? folderOf(session.currentPath) : '');
   const backlinks = $derived(session.links?.backlinks ?? []);
   const chips = $derived(session.chipsVisible ? session.chips() : []);
+  const currentSummary = $derived(session.notes.find((n) => n.path === session.currentPath));
+  const inSlipBox = $derived(currentSummary?.tags.includes(FLEETING_TAG) ?? false);
 
   // Opening another note closes whatever the previous note had open.
   $effect(() => {
@@ -99,6 +102,14 @@
   async function confirmDelete(): Promise<void> {
     confirming = false;
     await session.deleteNote();
+  }
+
+  async function sendToSlipBox(): Promise<void> {
+    const path = session.currentPath;
+    if (!path) return;
+    menuOpen = false;
+    const error = await session.sendToSlipBox(path);
+    session.toast = { message: error ?? 'Sent to the slip box' };
   }
 
   function onKeydown(event: KeyboardEvent): void {
@@ -275,6 +286,12 @@
       <Pencil size={15} aria-hidden="true" />
       <span>Rename</span>
     </button>
+    {#if !inSlipBox}
+      <button class="mi" type="button" role="menuitem" onclick={() => void sendToSlipBox()}>
+        <Inbox size={15} aria-hidden="true" />
+        <span>Send to slip box</span>
+      </button>
+    {/if}
     <hr />
     <button class="mi danger" type="button" role="menuitem" onclick={askDelete}>
       <Trash size={15} aria-hidden="true" />
