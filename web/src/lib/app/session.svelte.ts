@@ -11,6 +11,7 @@ import {
   type NoteSummary,
   type UpdateState,
 } from '../api/client';
+import { analyse, markSide, mergeWithChoices, type MarkedSide, type MergeChoice } from './conflict';
 import { parseFrontmatter, removeProperty, setProperty, tidyFrontmatter } from '../frontmatter';
 import { deleteFootnote } from '../markdown/footnotes';
 import {
@@ -35,7 +36,7 @@ import { foldPath, previewText, renameTarget, todayISO } from './paths';
 import { addTag, FLEETING_TAG, isFleeting, noteTags, removeTag } from './tags';
 import { hashContent } from '../store/hash';
 import { IdbReplica, newDeviceId } from '../store/replica';
-import { SyncClient, type ClientSyncReport } from '../sync/client';
+import { SyncClient, type ClientSyncReport, type ResolutionChoice } from '../sync/client';
 import { SyncLoop, originLock } from '../sync/loop';
 import type { OutboxEntry } from '../sync/types';
 
@@ -51,7 +52,29 @@ export type ScreenName =
   | 'daily'
   | 'inbox'
   | 'literature'
-  | 'graph';
+  | 'graph'
+  | 'conflict';
+
+export type ConflictKind = 'merge' | 'deleted-on-device' | 'deleted-here' | 'move';
+
+/** One conflicted note as the conflict screen shows it (S8a, D77). */
+export interface ConflictView {
+  seq: number;
+  path: string;
+  title: string;
+  kind: ConflictKind;
+  reason: string;
+  toPath?: string;
+  base: string;
+  ours: string;
+  theirs: string;
+  baseSide: MarkedSide;
+  oursSide: MarkedSide;
+  theirsSide: MarkedSide;
+  clean: boolean;
+  merged: string;
+  hunks: { ours: string; theirs: string }[];
+}
 
 export type NoteTab = 'notes' | 'folders' | 'tags';
 
@@ -108,6 +131,10 @@ export class InkSession {
   syncDot = $state<SyncDot>('saved');
   /** Outbox entries the server refused and only the person can answer (S8a). */
   conflicts = $state<OutboxEntry[]>([]);
+  /** Per conflict: whether a clean merge can be one tap, and its merged text (G7). */
+  conflictPreviews = $state<Record<number, { clean: boolean; merged: string }>>({});
+  /** The conflict the conflict screen is showing. */
+  conflictView = $state<ConflictView | null>(null);
   links = $state<LinkInfo | null>(null);
   updateState = $state<UpdateState | null>(null);
   updateBusy = $state(false);
@@ -756,6 +783,129 @@ export class InkSession {
     }
     this.pushSoon();
     return null;
+  }
+
+  // --- conflicts (S8a, D77, G7) ------------------------------------------------------------------------
+
+  /**
+   * Loads base, ours and theirs for one conflicted outbox entry. Base and theirs come from
+   * GET /api/contents/{hash}; ours is the device's own words from the conflicted op.
+   */
+  private async loadConflict(entry: OutboxEntry): Promise<ConflictView | null> {
+    if (!this.api || !this.replica) return null;
+    const conflict = entry.conflict;
+    const path = entry.op.path;
+    const local = await this.replica.read((tx) => tx.getNote(path));
+    const ours = entry.op.content ?? (local && !local.deleted ? local.content : '');
+    const fetchBody = async (hash: string | undefined): Promise<string> => {
+      if (!hash) return '';
+      try {
+        return await this.api!.transport.content(hash);
+      } catch {
+        return '';
+      }
+    };
+    const base = await fetchBody(conflict?.base_hash);
+    const headDeleted = conflict?.head_deleted === true;
+    const theirs = headDeleted ? '' : await fetchBody(conflict?.head_hash);
+    let kind: ConflictKind = 'merge';
+    if (headDeleted) kind = 'deleted-on-device';
+    else if (entry.op.kind === 'note.delete') kind = 'deleted-here';
+    else if (entry.op.kind === 'note.move') kind = 'move';
+    const analysis =
+      kind === 'merge' ? analyse(base, ours, theirs) : { clean: false, merged: '', hunks: [] };
+    return {
+      seq: entry.seq,
+      path,
+      title: titleOf(path),
+      kind,
+      reason: conflict?.reason ?? '',
+      toPath: entry.op.to_path,
+      base,
+      ours,
+      theirs,
+      baseSide: markSide(base, base),
+      oursSide: markSide(base, ours),
+      theirsSide: markSide(base, theirs),
+      clean: analysis.clean,
+      merged: analysis.merged,
+      hunks: analysis.hunks,
+    };
+  }
+
+  /** Checks each unresolved conflict for a clean merge, so the banner can offer one-tap Merge (G7). */
+  async prepareConflicts(): Promise<void> {
+    const next: Record<number, { clean: boolean; merged: string }> = {};
+    for (const entry of this.conflicts) {
+      const view = await this.loadConflict(entry);
+      if (view)
+        next[entry.seq] = { clean: view.kind === 'merge' && view.clean, merged: view.merged };
+    }
+    this.conflictPreviews = next;
+  }
+
+  /** Opens the conflict screen on one conflicted note (the first when no seq is given). */
+  async openConflict(seq?: number): Promise<void> {
+    await this.refreshConflicts();
+    const entry = seq === undefined ? this.conflicts[0] : this.conflicts.find((e) => e.seq === seq);
+    if (!entry) {
+      this.screen = 'prefs';
+      this.prefsPage = 'sync';
+      return;
+    }
+    const view = await this.loadConflict(entry);
+    if (!view) {
+      this.toast = { message: 'That conflict could not be loaded' };
+      return;
+    }
+    this.conflictView = view;
+    this.screen = 'conflict';
+    this.moreOpen = false;
+    this.drawer = false;
+  }
+
+  /** One-tap merge from the banner when the conflict has no real clash (G7); otherwise opens it. */
+  async mergeConflict(seq: number): Promise<void> {
+    const preview = this.conflictPreviews[seq];
+    if (!preview || !preview.clean) {
+      await this.openConflict(seq);
+      return;
+    }
+    await this.answerConflict(seq, 'merge', preview.merged);
+    this.toast = { message: 'Merged and saved as a new version' };
+  }
+
+  /** Answers a conflict: a new outbox entry at the tail, then a sync (D57). */
+  async answerConflict(seq: number, choice: ResolutionChoice, content?: string): Promise<void> {
+    if (!this.client) return;
+    try {
+      await this.client.resolve(seq, { choice, content });
+    } catch {
+      this.toast = { message: 'That answer could not be saved' };
+      return;
+    }
+    this.conflictView = null;
+    await this.syncNow();
+    await this.refreshConflicts();
+    if (this.conflicts.length > 0) {
+      await this.openConflict();
+      return;
+    }
+    this.screen = 'prefs';
+    this.prefsPage = 'sync';
+  }
+
+  /** Back from the conflict screen to Settings > Sync. */
+  backToSync(): void {
+    this.screen = 'prefs';
+    this.prefsPage = 'sync';
+  }
+
+  /** The merge preview for the conflict screen's per-hunk choices (D77). */
+  mergePreview(choices: (MergeChoice | undefined)[]): { text: string; ready: boolean } {
+    const view = this.conflictView;
+    if (!view) return { text: '', ready: false };
+    return mergeWithChoices(view.base, view.ours, view.theirs, choices);
   }
 
   // --- rename and delete (G22, D70) ---------------------------------------------------------------------

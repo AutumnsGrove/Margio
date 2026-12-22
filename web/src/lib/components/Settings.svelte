@@ -1,11 +1,24 @@
 <script lang="ts">
-  import { ChevronLeft, ChevronRight } from '@lucide/svelte';
+  import { AlertTriangle, ChevronLeft, ChevronRight } from '@lucide/svelte';
 
   import { DAY_STARTS, ZONES } from '../app/daily';
   import type { InkSession } from '../app/session.svelte';
   import { syncWord } from './dots';
 
   let { session }: { session: InkSession } = $props();
+
+  // While Settings > Sync is open, check each conflict for a clean merge so the banner can offer one-tap
+  // Merge (G7, D77).
+  $effect(() => {
+    if (session.prefsPage !== 'sync') return;
+    void session.conflicts.length;
+    void session.prepareConflicts();
+  });
+
+  function titleOf(path: string): string {
+    const base = path.split('/').pop() ?? path;
+    return base.replace(/\.md$/i, '');
+  }
 
   const pages = [
     {
@@ -76,6 +89,55 @@
       <ChevronLeft size={15} aria-hidden="true" /> Settings
     </button>
     <h1>Sync</h1>
+    {#if session.conflicts.length > 0}
+      {@const single = session.conflicts.length === 1 ? session.conflicts[0] : null}
+      {@const preview = single ? session.conflictPreviews[single.seq] : undefined}
+      <div class="banner alert" role="status">
+        <AlertTriangle size={18} aria-hidden="true" />
+        <div class="grow">
+          <b>
+            {session.conflicts.length === 1
+              ? 'One note needs you.'
+              : `${session.conflicts.length} notes need you.`}
+          </b>
+          <span>
+            {#if single}
+              {titleOf(single.op.path)} changed on two devices. Nothing was overwritten.
+            {:else}
+              Notes changed on two devices. Nothing was overwritten.
+            {/if}
+          </span>
+        </div>
+        {#if single && preview?.clean}
+          <button
+            class="btn accent sm"
+            type="button"
+            onclick={() => void session.mergeConflict(single.seq)}
+          >
+            Merge
+          </button>
+          <button
+            class="btn sm"
+            type="button"
+            onclick={() => void session.openConflict(single.seq)}
+          >
+            Review
+          </button>
+        {:else if single}
+          <button
+            class="btn accent sm"
+            type="button"
+            onclick={() => void session.openConflict(single.seq)}
+          >
+            Review
+          </button>
+        {:else}
+          <button class="btn accent sm" type="button" onclick={() => void session.openConflict()}>
+            Review
+          </button>
+        {/if}
+      </div>
+    {/if}
     {#if session.stale}
       <div class="banner accent" role="status">
         <div class="grow">

@@ -648,6 +648,90 @@ describe('the sync client', () => {
     expect(b.replica.outbox()).toHaveLength(0);
   });
 
+  it('resolves a delete conflict: delete anyway pushes onto the new head, keep theirs brings it back', async () => {
+    const server = new FakeServer();
+    const a = makeClient('dev-a', server);
+    const b = makeClient('dev-b', server);
+    await a.ready;
+    await b.ready;
+    await a.client.create('note.md', 'base\n');
+    await a.client.sync();
+    await b.client.sync();
+
+    // A edits on the server while B deletes offline: B's delete conflicts against the newer head.
+    await a.client.update('note.md', 'edited on a\n');
+    await a.client.sync();
+    await b.client.remove('note.md');
+    const report = await b.client.sync();
+    expect(report.conflicts).toBe(1);
+    const conflict = b.replica.outbox()[0];
+    expect(conflict.op.kind).toBe('note.delete');
+    expect(conflict.conflict?.head_deleted).toBe(false);
+    expect(server.live()['note.md']).toBe('edited on a\n');
+
+    // Delete anyway: the delete lands on the head the server has now, and history keeps A's version.
+    await b.client.resolve(conflict.seq, { choice: 'mine' });
+    await b.client.sync();
+    expect(server.live()['note.md']).toBeUndefined();
+    expect(server.versions.map((v) => v.kind)).toContain('update');
+
+    // Now the other way round: A deletes, B's delete conflicts against a live head and keeps theirs.
+    await a.client.sync();
+    await a.client.create('note.md', 'again\n');
+    await a.client.sync();
+    await b.client.sync();
+    await a.client.update('note.md', 'a again\n');
+    await a.client.sync();
+    await b.client.remove('note.md');
+    await b.client.sync();
+    const second = b.replica.outbox()[0];
+    expect(second.conflict?.head_deleted).toBe(false);
+    await b.client.resolve(second.seq, { choice: 'theirs' });
+    await b.client.sync();
+    expect(server.live()['note.md']).toBe('a again\n');
+    expect(b.replica.note('note.md')?.content).toBe('a again\n');
+  });
+
+  it('resolves a move conflict: a busy destination keeps the note at its source, a stale source moves anyway', async () => {
+    const server = new FakeServer();
+    const a = makeClient('dev-a', server);
+    const b = makeClient('dev-b', server);
+    await a.ready;
+    await b.ready;
+    await a.client.create('inbox/idea.md', 'idea\n');
+    await a.client.create('notes/idea.md', 'the other idea\n');
+    await a.client.sync();
+    await b.client.sync();
+
+    // B moves onto a path that is already live on the server: conflict exists, the destination's head.
+    await b.client.move('inbox/idea.md', 'notes/idea.md');
+    const report = await b.client.sync();
+    expect(report.conflicts).toBe(1);
+    const busy = b.replica.outbox()[0];
+    expect(busy.conflict?.reason).toBe('exists');
+    await b.client.resolve(busy.seq, { choice: 'theirs' });
+    await b.client.sync();
+    expect(server.live()['inbox/idea.md']).toBe('idea\n');
+    expect(server.live()['notes/idea.md']).toBe('the other idea\n');
+    expect(b.replica.note('inbox/idea.md')?.content).toBe('idea\n');
+    expect(b.replica.note('inbox/idea.md')?.deleted).toBe(false);
+    // The local copy at the destination is gone (the server's note there is fetched when opened).
+    expect(b.replica.note('notes/idea.md')?.deleted).toBe(true);
+
+    // A changes the source while B is offline and B moves it from the old base: stale source, and keep
+    // mine moves the newer head.
+    await a.client.update('inbox/idea.md', 'idea, improved on a\n');
+    await a.client.sync();
+    await b.client.move('inbox/idea.md', 'archive/idea.md');
+    await b.client.sync();
+    const stale = b.replica.outbox()[0];
+    expect(stale.conflict?.reason).toBe('stale');
+    await b.client.resolve(stale.seq, { choice: 'mine' });
+    await b.client.sync();
+    expect(server.live()['archive/idea.md']).toBe('idea, improved on a\n');
+    expect(server.live()['inbox/idea.md']).toBeUndefined();
+  });
+
   it('keeps a conflicted edit safe from a pull, and keep-mine with no content keeps the device words', async () => {
     const server = new FakeServer();
     const a = makeClient('dev-a', server);

@@ -237,14 +237,18 @@ export class SyncClient {
     const conflict = entry.conflict;
 
     if (resolution.choice === 'theirs' || resolution.choice === 'discard') {
+      // A move that did not happen on the server leaves the note at its source. A busy destination
+      // (`exists`) named the destination's head, so the source's head is still the move's base_hash; a
+      // stale source named the source's head. Either way the source comes back with the server's words.
+      const move = entry.op.kind === 'note.move';
+      const restoreHash = move
+        ? conflict?.reason === 'exists'
+          ? conflict.base_hash
+          : conflict?.head_hash
+        : conflict?.head_hash;
       let body: string | undefined;
-      if (
-        resolution.choice === 'theirs' &&
-        conflict &&
-        !conflict.head_deleted &&
-        conflict.head_hash
-      ) {
-        body = await this.transport.content(conflict.head_hash);
+      if (resolution.choice === 'theirs' && conflict && !conflict.head_deleted && restoreHash) {
+        body = await this.transport.content(restoreHash);
       }
       await this.replica.transaction(async (tx) => {
         await tx.deleteOutbox(entry.seq);
@@ -256,11 +260,19 @@ export class SyncClient {
         } else if (body !== undefined) {
           await tx.putNote({
             path: entry.op.path,
-            hash: conflict.head_hash,
+            hash: restoreHash ?? conflict.head_hash,
             content: body,
             updatedAt: this.clock.now(),
             deleted: false,
           });
+        }
+        if (move && entry.op.to_path) {
+          // The local copy at the destination was this device's move, not the server's note; tombstone it
+          // so the note list matches the server and opening it fetches the server's note if there is one.
+          const dest = await tx.getNote(entry.op.to_path);
+          if (dest && !dest.deleted) {
+            await tx.putNote({ ...dest, deleted: true, content: '', updatedAt: this.clock.now() });
+          }
         }
       });
       return;
@@ -295,6 +307,34 @@ export class SyncClient {
       if (!conflict) throw new Error('sync: conflict entry has no detail');
       if (conflict.head_deleted)
         throw new Error('sync: a deleted conflict needs new-note or discard');
+      // Keeping a delete or a move means pushing that same op onto the head the server has now; keeping
+      // an edit or a create means pushing the text as an update on that head (D57: a new id at the tail).
+      if (entry.op.kind === 'note.delete') {
+        if (resolution.choice === 'merge')
+          throw new Error('sync: a delete conflict cannot be merged');
+        const op = await this.assignId(tx, meta, {
+          kind: 'note.delete',
+          path: entry.op.path,
+          base_hash: conflict.head_hash,
+        });
+        await this.appendOutbox(tx, op);
+        const local = await tx.getNote(entry.op.path);
+        if (local)
+          await tx.putNote({ ...local, deleted: true, content: '', updatedAt: this.clock.now() });
+        return;
+      }
+      if (entry.op.kind === 'note.move') {
+        if (resolution.choice === 'merge')
+          throw new Error('sync: a move conflict cannot be merged');
+        const op = await this.assignId(tx, meta, {
+          kind: 'note.move',
+          path: entry.op.path,
+          to_path: entry.op.to_path,
+          base_hash: conflict.head_hash,
+        });
+        await this.appendOutbox(tx, op);
+        return;
+      }
       const op = await this.assignId(tx, meta, {
         kind: 'note.update',
         path: entry.op.path,
