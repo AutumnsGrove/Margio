@@ -699,10 +699,8 @@ describe('the sync client', () => {
     // The moved words are at the destination in the replica.
     expect(b.replica.note('notes/idea.md')?.content).toBe('the moved words\n');
 
-    await b.client.resolve(conflict.seq, {
-      choice: 'new-note',
-      content: b.replica.note('notes/idea.md')?.content ?? '',
-    });
+    // No content passed: the client itself takes the words from the destination before tombstoning it.
+    await b.client.resolve(conflict.seq, { choice: 'new-note' });
     await b.client.sync();
     expect(server.live()['inbox/idea.md']).toBe('the moved words\n');
     expect(b.replica.note('inbox/idea.md')?.content).toBe('the moved words\n');

@@ -291,25 +291,30 @@ export class SyncClient {
       const meta = this.requireMeta(await tx.getMeta());
       await tx.deleteOutbox(entry.seq);
       if (resolution.choice === 'new-note') {
+        // A move op carries no content: the device's words live at the destination in the replica, so the
+        // new note at the source takes them before the destination copy is tombstoned (never lose a word).
+        const dest =
+          entry.op.kind === 'note.move' && entry.op.to_path
+            ? await tx.getNote(entry.op.to_path)
+            : undefined;
+        const moved = dest && !dest.deleted ? dest.content : undefined;
+        const words = resolution.content ?? entry.op.content ?? moved ?? content;
         const op = await this.assignId(tx, meta, {
           kind: 'note.create',
           path: entry.op.path,
-          content,
+          content: words,
         });
         await this.appendOutbox(tx, op);
         await tx.putNote({
           path: entry.op.path,
-          hash: await this.hash(content),
-          content,
+          hash: await this.hash(words),
+          content: words,
           updatedAt: this.clock.now(),
           deleted: false,
         });
-        if (entry.op.kind === 'note.move' && entry.op.to_path) {
+        if (dest && !dest.deleted) {
           // The moved copy at the destination is now a duplicate of the new note at the source.
-          const dest = await tx.getNote(entry.op.to_path);
-          if (dest && !dest.deleted) {
-            await tx.putNote({ ...dest, deleted: true, content: '', updatedAt: this.clock.now() });
-          }
+          await tx.putNote({ ...dest, deleted: true, content: '', updatedAt: this.clock.now() });
         }
         return;
       }
