@@ -255,7 +255,8 @@ export class InkSession {
         this.afterSyncWork = this.afterSync(report);
       },
       onFailure: () => {
-        this.syncDot = 'offline';
+        // An unresolved conflict outranks being offline: it still needs an answer.
+        this.syncDot = this.conflicts.length > 0 ? 'conflict' : 'offline';
       },
       onBusy: () => {
         // Another tab is flushing this origin's outbox; this tab's next trigger or poll catches up.

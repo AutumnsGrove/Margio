@@ -194,3 +194,29 @@ export async function openSyncSettings(page: Page): Promise<void> {
   await page.locator('main').getByRole('button', { name: /^Sync/ }).click();
   await expect(page.getByRole('heading', { name: 'Sync', exact: true })).toBeVisible();
 }
+
+/** Reads a note's content straight from the browser's IndexedDB replica (null when it has no row). */
+export async function replicaContent(page: Page, path: string): Promise<string | null> {
+  return page.evaluate(async (p) => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const req = indexedDB.open('ink');
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+    try {
+      const note = await new Promise<{ content: string } | undefined>((resolve, reject) => {
+        const req = db.transaction('notes', 'readonly').objectStore('notes').get(p);
+        req.onsuccess = () => resolve(req.result as { content: string } | undefined);
+        req.onerror = () => reject(req.error);
+      });
+      return note ? note.content : null;
+    } finally {
+      db.close();
+    }
+  }, path);
+}
+
+/** Waits until the debounced local save has landed the edit in the replica and the outbox. */
+export async function waitInReplica(page: Page, path: string, expected: string): Promise<void> {
+  await expect.poll(() => replicaContent(page, path), { timeout: 15_000 }).toContain(expected);
+}

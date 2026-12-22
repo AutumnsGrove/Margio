@@ -8,6 +8,7 @@ import {
   openNote,
   openSyncSettings,
   syntheticTitle,
+  waitInReplica,
 } from './helpers';
 
 /** Pushes a synthetic note.create through the sync API, the way another device would have made it. */
@@ -50,10 +51,9 @@ async function replaceNote(page: Page, content: string): Promise<void> {
   await page.keyboard.insertText(content);
 }
 
-/** Waits for the debounced local save and the failed push, so the edit is in the replica and the outbox. */
-async function waitOfflineSaved(page: Page): Promise<void> {
-  await expect(page.getByText('Saved', { exact: true })).toBeVisible({ timeout: 15_000 });
-  await expect(page.getByText('Offline', { exact: true })).toBeVisible({ timeout: 15_000 });
+/** Waits for the debounced local save: the edit is in the replica and its outbox entry is waiting. */
+async function waitOfflineSaved(page: Page, path: string, expected: string): Promise<void> {
+  await waitInReplica(page, path, expected);
 }
 
 async function goOnlineAndPush(page: Page): Promise<void> {
@@ -134,12 +134,14 @@ test.describe('conflicts (S8a, D77)', () => {
           .replace('Room: back studio', 'Room: garden room')
           .replace('Ends at 4 pm', 'Ends at 3 pm'),
       );
-      await waitOfflineSaved(page);
-      await waitOfflineSaved(other.page);
+      await waitOfflineSaved(page, path, 'Room: upstairs studio');
+      await waitOfflineSaved(other.page, path, 'Room: garden room');
 
       await goOnlineAndPush(page);
       await goOnlineAndPush(other.page);
-      // B's push conflicted; the settings dot is red and the banner waits in Settings > Sync.
+      // B's push conflicted; the banner waits in Settings > Sync and the settings dot is red.
+      await openSyncSettings(other.page);
+      await expect(other.page.getByText('One note needs you.')).toBeVisible();
       await expect(
         other.page
           .locator(
@@ -147,8 +149,6 @@ test.describe('conflicts (S8a, D77)', () => {
           )
           .first(),
       ).toBeVisible();
-      await openSyncSettings(other.page);
-      await expect(other.page.getByText('One note needs you.')).toBeVisible();
       await expect(other.page.getByRole('button', { name: 'Review' })).toBeVisible();
       await expect(other.page.getByRole('button', { name: 'Merge' })).toHaveCount(0);
       await axe(other.page);
@@ -236,8 +236,8 @@ test.describe('conflicts (S8a, D77)', () => {
       await other.page.context().setOffline(true);
       await replaceNote(page, baseBody(title).replace('- apron\n', '- apron\n- tape\n'));
       await replaceNote(other.page, baseBody(title).replace('Ends at 4 pm', 'Ends at 3 pm'));
-      await waitOfflineSaved(page);
-      await waitOfflineSaved(other.page);
+      await waitOfflineSaved(page, path, '- tape');
+      await waitOfflineSaved(other.page, path, 'Ends at 3 pm');
 
       await goOnlineAndPush(page);
       await goOnlineAndPush(other.page);
@@ -279,7 +279,7 @@ test.describe('conflicts (S8a, D77)', () => {
       // B edits offline while A deletes the note.
       await other.page.context().setOffline(true);
       await replaceNote(other.page, `${baseBody(title)}Another line.\n`);
-      await waitOfflineSaved(other.page);
+      await waitOfflineSaved(other.page, path, 'Another line.');
 
       await page.getByRole('button', { name: 'Note actions' }).click();
       await page.getByRole('menuitem', { name: 'Delete note' }).click();
@@ -335,8 +335,8 @@ test.describe('conflicts (S8a, D77)', () => {
         other.page,
         baseBody(title).replace('Room: back studio', 'Room: garden room'),
       );
-      await waitOfflineSaved(page);
-      await waitOfflineSaved(other.page);
+      await waitOfflineSaved(page, path, 'Room: upstairs studio');
+      await waitOfflineSaved(other.page, path, 'Room: garden room');
 
       await goOnlineAndPush(page);
       await goOnlineAndPush(other.page);

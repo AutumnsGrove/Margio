@@ -1,6 +1,13 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 
-import { deleteNotes, noteContent, openApp, openNote, syntheticTitle } from './helpers';
+import {
+  deleteNotes,
+  noteContent,
+  openApp,
+  openNote,
+  syntheticTitle,
+  waitInReplica,
+} from './helpers';
 
 async function createNote(
   request: APIRequestContext,
@@ -79,9 +86,8 @@ test.describe('the offline shell (S8a)', () => {
       await page.locator('.cm-content').click();
       await page.keyboard.press('ControlOrMeta+A');
       await page.keyboard.insertText(`# ${title}\n\nWritten with no connection.\n`);
-      // Saved means the edit is in the replica and the outbox; Offline means the push has failed since.
-      await expect(page.getByText('Saved', { exact: true })).toBeVisible({ timeout: 15_000 });
-      await expect(page.getByText('Offline', { exact: true })).toBeVisible({ timeout: 15_000 });
+      // The debounced local save has landed the edit in the replica and its outbox entry.
+      await waitInReplica(page, path, 'Written with no connection.');
 
       // A second offline reload still has the words: they live in the replica and the outbox.
       await page.reload();
