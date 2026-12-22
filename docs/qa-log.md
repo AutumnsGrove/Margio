@@ -485,3 +485,20 @@ Asked with previews after the S6a plan review, before any S6a code:
 - **Go:** start building S6a.
 
 → D75.
+
+## Round 13 — 2026-12-22 — the S8a conflict calls and the potato refresh
+
+Asked with previews after S6a landed, before any S8a code:
+
+- **Clean merge (G7):** a conflict with no real clash offers one-tap Merge from the banner; real clashes
+  still open the three-way view.
+- **"Keep theirs" wording:** the button says "Keep theirs", with the hint "Your version stays in history
+  and can be restored." beside it.
+- **Conflict view:** the mockup as drawn (Base / Yours / Theirs columns with change marks and Keep mine /
+  Keep theirs; Merge opens per-hunk choices and a result preview; Save and sync; phone shows the three as
+  tabs).
+- **Potato refresh:** refresh the box now with what was merged. Done the same day: `r117.149a2f5` →
+  `r136.8ff0e45` (scroll fix, publish guard, note menu and S6a), `/healthz` ok, homelab page and README
+  digest updated in the same pass.
+
+→ D77.

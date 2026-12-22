@@ -599,7 +599,7 @@ land in. "Done when" is the gate — a slice is not done because the code exists
   `main`; a note written offline survives reload and syncs on reconnect; two devices editing the same note
   get the three-way view and every resolution keeps both versions; the SW cache test pins both halves (shell
   precached, no content cached); the header test is green; axe green.
-- **Gates**: icon master direction with her; the conflict view signed off (mockups exist).
+- **Gates**: none left; D77 settled the conflict view (as drawn, one-tap clean merge, "Keep theirs" with the history hint) and the icon master direction landed early (D55).
 
 ## Phase 4 — On the phone
 

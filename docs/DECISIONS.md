@@ -1198,3 +1198,21 @@ Settled 2026-12-21 from the S6a build.
 - **A case-only rename on a case-insensitive filesystem still logs one `vault change not applied`
   warning.** The watcher's event for the old spelling resolves to the renamed row's fold and is refused
   as a collision; it applies nothing and is harmless. This predates S6a and is left as is.
+
+## D77 — The S8a conflict calls (settled)
+
+Settled 2026-12-22 from Q&A round 13, before any S8a code.
+
+- **Clean merges are one tap (G7).** When the conflicting versions do not overlap, the sync conflict banner
+  offers a one-tap Merge that applies both sides; a conflict with a real clash still opens the three-way
+  view, and nothing is saved until the person presses Save and sync (D2).
+- **"Keep theirs" stays, with the history hint.** The button label is "Keep theirs"; the hint beside it
+  says "Your version stays in history and can be restored." ("Keep mine" says the same about the other
+  version.)
+- **The conflict view is the mockup as drawn.** Base / Yours / Theirs columns with change marks, Keep mine /
+  Keep theirs on the columns, Merge showing per-hunk choices (use mine / use theirs / keep both) and a
+  result preview, then Save and sync; on the phone the three versions are tabs. The deleted-on-device flow
+  offers keep as a new note or discard, never a silent resurrection (docs/BUILD.md §5).
+- **The box was refreshed.** On 2026-12-22 the watcher installed `r136.8ff0e45` (from `r117.149a2f5`); the
+  homelab page and README digest are updated in the same pass. Later deploys still wait for her ok — the S9
+  grant is spent.
