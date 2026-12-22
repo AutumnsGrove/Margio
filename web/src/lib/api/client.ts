@@ -204,10 +204,10 @@ export function createApi(fetchFn: FetchFn = fetch, onBuild?: (build: string) =>
     return res.blob();
   }
 
-  async function putBlob(hash: string, bytes: Blob, mediaType = 'application/octet-stream'): Promise<void> {
+  async function putBlob(hash: string, bytes: Blob, mediaType?: string): Promise<void> {
     const res = await fetchFn(`/api/blobs/${encodeURIComponent(hash)}`, {
       method: 'PUT',
-      headers: { 'Content-Type': mediaType },
+      headers: { 'Content-Type': mediaType ?? (bytes.type || 'application/octet-stream') },
       body: bytes,
     });
     noteBuild(res);

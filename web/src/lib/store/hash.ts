@@ -9,6 +9,11 @@ export function sha256Hex(text: string): string {
   return bytesToHex(sha256(utf8ToBytes(text)));
 }
 
+/** SHA-256 hex of raw bytes (attachment blobs are hashed by their content, like the server's). */
+export function sha256Bytes(bytes: Uint8Array): string {
+  return bytesToHex(sha256(bytes));
+}
+
 /** The HashFn the sync client expects (async shape, resolves immediately). */
 export async function hashContent(text: string): Promise<string> {
   return sha256Hex(text);

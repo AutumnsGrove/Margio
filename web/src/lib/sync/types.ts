@@ -103,6 +103,27 @@ export interface NoteRecord {
   content: string;
   updatedAt: number;
   deleted: boolean;
+  /**
+   * False when the index row is here but the body is not held on this device (D39, D79). Absent means
+   * held (a version-2 row keeps its body). The index is always whole; the body is the cache.
+   */
+  hasBody?: boolean;
+  /** When this note was last opened on this device (ms), for LRU eviction of bodies (D44). */
+  openedAt?: number;
+  /** For a tombstone: when and on which device it was deleted, for the trash list (G3). */
+  deletedAt?: number;
+  deletedBy?: string;
+}
+
+/** One attachment's index row in the replica (D79). Its bytes live in the `blobs` store and arrive only
+ * on demand; the index row never carries them. */
+export interface AttachmentRecord {
+  path: string;
+  hash: string;
+  size: number;
+  mediaType?: string;
+  updatedAt: number;
+  deleted: boolean;
 }
 
 export type OutboxStatus = 'pending' | 'conflict' | 'failed';
@@ -146,6 +167,12 @@ export interface ReplicaTx {
   outbox(): Promise<OutboxEntry[]>;
   putOutbox(entry: OutboxEntry): Promise<void>;
   deleteOutbox(seq: number): Promise<void>;
+  /** Attachment bytes in the replica's `blobs` store, by content hash. */
+  getBlob(hash: string): Promise<Blob | undefined>;
+  putBlob(hash: string, blob: Blob): Promise<void>;
+  getAttachment(path: string): Promise<AttachmentRecord | undefined>;
+  putAttachment(rec: AttachmentRecord): Promise<void>;
+  allAttachments(): Promise<AttachmentRecord[]>;
 }
 
 export interface Replica {

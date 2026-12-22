@@ -9,7 +9,18 @@ interface Call {
   headers?: Record<string, string>;
 }
 
-function fakeFetch(responses: Record<string, { status?: number; json?: unknown; text?: string; bytes?: BodyInit; headers?: Record<string, string> }>): {
+function fakeFetch(
+  responses: Record<
+    string,
+    {
+      status?: number;
+      json?: unknown;
+      text?: string;
+      bytes?: BodyInit;
+      headers?: Record<string, string>;
+    }
+  >,
+): {
   fetch: FetchFn;
   calls: Call[];
 } {
