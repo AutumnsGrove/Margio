@@ -89,7 +89,12 @@ export class InkSession {
 
   booting = $state(true);
   bootError = $state<string | null>(null);
+  /** The build this shell was served with (stamped into the page, G10). */
   build = $state('');
+  /** The build the server named on its last /api/* response (G10). */
+  serverBuild = $state('');
+  /** True when this shell is older than the server, or the worker cached a newer shell (G10). */
+  stale = $state(false);
   deviceId = $state('');
   notes = $state<NoteSummary[]>([]);
   currentPath = $state<string | null>(null);
@@ -129,10 +134,11 @@ export class InkSession {
   async boot(): Promise<void> {
     this.readDailyCache();
     this.readCaptureDest();
-    this.api = createApi();
+    this.readShellBuild();
+    this.api = createApi(undefined, (build) => this.noteServerBuild(build));
     try {
       const status = await this.api.status();
-      this.build = status.version;
+      this.build = this.build || status.version;
       this.stats = { notes: status.notes, attachments: status.attachments };
     } catch {
       this.bootError = 'The server did not answer. You can still write; changes wait to be sent.';
@@ -163,8 +169,47 @@ export class InkSession {
     } else {
       this.loop?.start(true);
     }
+    if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+      navigator.serviceWorker.addEventListener('message', (event) => {
+        const data = event.data as { type?: string } | null;
+        if (data?.type === 'shell-updated') this.stale = true;
+      });
+    }
     await this.syncNow();
     this.booting = false;
+  }
+
+  /** Reads the build the server stamped into the shell it served (G10); empty in dev. */
+  private readShellBuild(): void {
+    if (typeof document === 'undefined') return;
+    const meta = document.querySelector('meta[name="ink-shell-build"]');
+    const content = meta?.getAttribute('content') ?? '';
+    // The dev placeholder never counts as a build, so dev never shows a stale banner.
+    if (content !== '' && !content.includes('%')) this.build = content;
+  }
+
+  /** Every /api/* response names the server's build (G10); a different one means a reload is due. */
+  private noteServerBuild(build: string): void {
+    this.serverBuild = build;
+    if (this.build !== '' && build !== this.build) this.stale = true;
+  }
+
+  /** The reload banner's button: bring the worker's cached shell up to date, then reload (G10). */
+  async reloadApp(): Promise<void> {
+    const sw = typeof navigator !== 'undefined' ? navigator.serviceWorker : undefined;
+    const controller = sw?.controller;
+    if (controller) {
+      await new Promise<void>((resolve) => {
+        const channel = new MessageChannel();
+        const timer = setTimeout(resolve, 2000);
+        channel.port1.onmessage = () => {
+          clearTimeout(timer);
+          resolve();
+        };
+        controller.postMessage({ type: 'refresh-shell' }, [channel.port2]);
+      });
+    }
+    if (typeof location !== 'undefined') location.reload();
   }
 
   private createLoop(): SyncLoop {

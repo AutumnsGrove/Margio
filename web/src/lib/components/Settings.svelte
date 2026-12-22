@@ -76,6 +76,22 @@
       <ChevronLeft size={15} aria-hidden="true" /> Settings
     </button>
     <h1>Sync</h1>
+    {#if session.stale}
+      <div class="banner accent" role="status">
+        <div class="grow">
+          <b>A new version is ready</b>
+          <span>
+            This app is build {session.build}{session.serverBuild &&
+            session.serverBuild !== session.build
+              ? ` and the server is ${session.serverBuild}`
+              : ''}. Reload to use it. Your open note stays as it is.
+          </span>
+        </div>
+        <button class="btn sm" type="button" onclick={() => void session.reloadApp()}>
+          Reload
+        </button>
+      </div>
+    {/if}
     <div class="card">
       <h2>This device</h2>
       <dl class="kv">
@@ -150,6 +166,8 @@
       <dl class="kv">
         <dt>Build</dt>
         <dd>{session.build || 'unknown'}</dd>
+        <dt>Server</dt>
+        <dd>{session.serverBuild || 'unknown'}</dd>
         <dt>Name</dt>
         <dd>This browser</dd>
         <dt>Device id</dt>
