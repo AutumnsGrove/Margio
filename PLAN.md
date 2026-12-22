@@ -11,11 +11,11 @@ The display name is **Inky Letters** — the notes are a bunch of letters, writt
 **Status:** planning complete through Q&A round 12, the build brief and the buildout phases (2026-12-19),
 with the house-sheet alignment pass (2026-12-20); **Phase 1 landed and deployed** (the shell answers on the
 tailnet and updates itself: D54, D55). **Phase 2 has landed**: X1 (the sync spike, `docs/spikes/sync.md`)
-and **S3 — the data layer** (2026-12-21). **Phase 3 is underway**: S4 (editor and shell) and S4b (the note
-menu) landed 2026-12-21; **S6a (daily notes, capture and the slip box) is next**, then S8a (replica core).
+and **S3 — the data layer** (2026-12-21). **Phase 3 is underway**: S4 (editor and shell), S4b (the note
+menu) and **S6a (daily notes, capture and the slip box) landed 2026-12-21**; **S8a (replica core) is next**.
 This file is the source of truth for **what** and **why**; if another doc disagrees, this one wins and the
 other doc is wrong. Settled calls are numbered in
-`docs/DECISIONS.md` (D1–D75), her own words are in `docs/qa-log.md`, and the build brief — invariants,
+`docs/DECISIONS.md` (D1–D76), her own words are in `docs/qa-log.md`, and the build brief — invariants,
 concrete data model, HTTP API, limits, gates and per-slice acceptance criteria — is `docs/BUILD.md`.
 
 ## What it is for
@@ -293,7 +293,7 @@ Why the phases are in this order:
 | S3 | 2 | Data layer: vault dir (folders), `attachments/` blobs, SQLite schema + migrations, FTS5 check, fs watcher, `snapshot`, `doctor`, `reindex` | **done 2026-12-21** — `internal/store` (schema `0001`, single writer + reader pool, FTS5 compiled in, the sync Store/Tx over real tables, index maintenance, blob store, `VACUUM INTO` snapshot, reindex), `internal/vault` (D62 path rules + fuzz, markdown parser + fuzz, atomic IO, fsnotify watcher), `internal/sync` wired to SQLite with D61 coalescing and D62 fold collisions + `ApplyLocal`, real `/api/*` routes with `X-Ink-Epoch`, CLI `snapshot`/`doctor`/`reindex`; G14/G16 settled (D61, D62) |
 | S4 | 3 | Editor: CM6 live preview + Reading mode, extras (tasks, frontmatter, highlights/callouts, embeds, math, Mermaid), note open/save, writing-first shell, dark estate palette, settings shell with the update screen | **done 2026-12-21** — gates settled (D65, G6 audit in BUILD §3), CM6 live preview (`web/src/lib/editor`), sanitised Reading mode (`web/src/lib/reading`, markdown-it + DOMPurify + KaTeX), IndexedDB replica `web/src/lib/store`, typed API client, the shell (rail, tab bar + More, note list slide-over, backlinks strip, suggestion chips, format bar, properties edit in place, settings, Updates), `/api/update` mailbox routes, Playwright + axe + walker + responsive checks across Chromium and WebKit desktop and phone; calls in D66 |
 | S4b | 3 | Note menu: title edits in place and renames the note (incoming basename wikilinks rewritten, D70), Delete confirms once and Undo restores it in the toast | **done 2026-12-21** — engine `applyMove` rewrites incoming basename links in one transaction/log (device `rename`), case-only renames and tombstoned destinations fixed; header title/⋯ menu, delete dialog, toast Undo; Go + Playwright tests, axe/walker clean (D72) |
-| S6a | 3 | Daily notes (`Journal/YYYY`), quick capture composer sheet, note-first capture into `Inbox/`, the slip box with move-to-folder (D22–D26, D40) | not started |
+| S6a | 3 | Daily notes (`Journal/YYYY`), quick capture composer sheet, note-first capture into `Inbox/`, the slip box with move-to-folder (D22–D26, D40) | **done 2026-12-21** — `GET /api/today` from `_ink/settings.md` (`timezone`, `day_start`, injected clock, `time/tzdata`); Today screen with day pager, Captured today, live body and calendar; capture sheet (`+`, desktop `n`, destination memory, folder picker, also-log) writing `note.append` lines and fleeting notes tagged `fleeting`; slip box with Move to folder, Let it go to `Archive/` and note-menu Send to slip box; Settings > Daily notes; `_ink/` hidden from `/api/notes`; the offline `online` retry; watcher disk read moved inside the writer transaction (D76) |
 | S8a | 3 | Replica core: IndexedDB store, outbox, sync client (DOM-free TS), conflict/merge UI, service worker shell, staleness banner (the manifest and icons landed early, D55) | not started |
 | S8b | 4 | On the phone: Home Screen install, medium cache + batch bodies (D44), `persist()` (G4), history + trash (G3), export (G8), offline Playwright (WebKit + Chromium) | not started |
 | S10 | 5 | Backups: R2 bucket, nightly timer, restore drill — **before** the import | not started |

@@ -1183,3 +1183,18 @@ Settled 2026-12-21 from Q&A round 12 and the plan review, before any S6a code.
   of the sync triggers (visibilitychange, 30 s poll, Web Locks) stay S8a.
 - **Every new-note entry point opens the sheet:** the rail `+`, the phone tab bar `+`, and the note list's
   New note (`+` stays always in the middle, D74). The mockup's Capture settings page and templates wait.
+
+## D76 — The S6a watcher race (fix)
+
+Settled 2026-12-21 from the S6a build.
+
+- **The vault watcher reads inside the writer transaction.** Filing a fleeting note strips its tag and
+  moves it in one push: the update writes the old path and the move removes it. fsnotify delivered the
+  queued write event after the push committed, `ReconcilePath` had read the old file before waiting on
+  the writer, and the fs apply then re-created the old path as a live `fs` note (D62's tombstone rule
+  saw a missing note and created it). `Engine.ApplyLocalSource` now takes the disk read inside the
+  store's write transaction, so a watcher event can only see committed disk state. Regression test:
+  `TestApplyLocalSourceReadsInsideTheWriteTransaction`.
+- **A case-only rename on a case-insensitive filesystem still logs one `vault change not applied`
+  warning.** The watcher's event for the old spelling resolves to the renamed row's fold and is refused
+  as a collision; it applies nothing and is harmless. This predates S6a and is left as is.
