@@ -618,9 +618,11 @@ land in. "Done when" is the gate — a slice is not done because the code exists
   attachments never bulk-downloaded; `navigator.storage.persist()` on first run with the result shown in
   settings and an old-outbox warning (G4); blob sync (upload by hash, fetch on demand into IndexedDB, never
   the HTTP cache); the version history and trash screens (G3: restore writes a new version, no permanent
-  delete); export-all zip from the replica (G8); the sync engine never assumes a device holds a given note
-  (D39); the offline Playwright suite in WebKit and Chromium (offline write → reload → reconnect → sync → no
-  lost words); the device-side index decision from G1 recorded (because search and backlinks read it next).
+  delete); export-all zip from the replica (G8); gzip on compressible API responses and the shell (D44: never
+  blobs, `Vary: Accept-Encoding`, ETag of the identity bytes); the sync engine never assumes a device holds
+  a given note (D39); the offline Playwright suite in WebKit and Chromium (offline write → reload →
+  reconnect → sync → no lost words); the device-side index decision from G1 recorded (because search and
+  backlinks read it next).
 - **Done when**: the offline Playwright suite is green in both browsers; the SW cache test still pins both
   halves; cold start on the phone goes straight to capture without waiting on the network; writing with no
   signal and syncing when back loses nothing; export produces a readable zip; history restores a version as

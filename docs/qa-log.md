@@ -512,3 +512,13 @@ Asked after the handoff read and the S8a plan review, before any code:
 - **Go:** "Go: build S8a".
 
 → D78.
+
+## Round 15 — 2026-12-22 — the S8b plan review
+
+Asked after the handoff read and the S8b plan review, before any code:
+
+- **The plan review and step list:** "lets do it. lets do it all please" — plan review accepted as
+  presented, including gzip folded into S8b, the in-tree device index for G1, and the judgement calls in
+  D79.
+
+→ D79.

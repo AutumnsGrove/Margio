@@ -1270,3 +1270,49 @@ Settled 2026-12-22 from the S8a plan review, Q&A round 14 and the build.
 - **The e2e harness mirrors tailscale serve.** `web/e2e/server.mjs` runs the real binary one port up behind
   a tiny proxy that adds `Tailscale-User-Login` to every request, because Playwright cannot add its extra
   headers to the browser's own service-worker script fetch and production never has that gap.
+
+## D79 — The S8b calls: device index (G1), device sizing, gzip, history, export and the first sync
+
+Settled 2026-12-22 from the S8b plan review and her go-ahead.
+
+- **G1: the device-side index is in-tree, in TypeScript.** No search library and no FTS on the device: S5
+  and S6b build link, tag and search indexes over the replica in plain TS (a few thousand notes), and the
+  Go and TS parsers pass the same conformance fixtures. The server's FTS5 index stays for ingest, AI and
+  the API. A `STACK.md` row records the in-tree choice.
+- **How a device knows its default size.** On first run the device picks medium when the layout
+  breakpoint says phone (`max-width: 760px`), everything on the desktop, and stores the choice per device
+  (`localStorage`), not in the vault. Settings > This device offers everything, medium and titles only.
+- **What medium holds.** The whole title and path index (every path, head hash, size, updated time and
+  tombstones), today's note, the open note, saved recents (last opened and last updated), plus bodies of
+  the last 200 opened notes or the byte cap measured in D80, whichever is reached first; least recently
+  opened evicted. Pending outbox paths (and both ends of a move in the outbox), today's note, the open note
+  and attachments are never evicted; attachments are never bulk-downloaded. An index row with no body is
+  the normal state (`hasBody: false`); the sync engine never assumes a device holds a given note, hydrates
+  a body on open (`GET /api/contents/{hash}`) or in batches (`POST /api/contents/batch`) and keeps the
+  head hash in the index either way.
+- **Replica version 3** adds `hasBody`, `deletedAt`/`deletedBy` (for the trash list, taken from the delete
+  log entry) and `openedAt` (LRU) to note rows. The upgrade checks stores by name, so v2 installs keep
+  their notes, outbox, meta and blobs; a migration test pins it.
+- **Blob sync.** An attachment created on the device is a `blob.put` outbox op (bytes uploaded by hash) and
+  the bytes stay in the `blobs` store; pulled `blob` log entries are an index row only — bytes arrive on
+  demand from `GET /api/blobs/{hash}` into IndexedDB, never the HTTP cache.
+- **gzip (D44) lands here**, since no earlier slice owned it: `compress/gzip` from the standard library on
+  responses the server generated or stamps (JSON, the stamped shell, build assets, markdown), only when
+  the client accepts it, with `Vary: Accept-Encoding` and the ETag kept on the identity bytes. Never on
+  blobs, `/healthz` stays exactly its two fields and carries no size-changing header it did not have.
+- **History reads the server; restore writes through the outbox.** The versions list and its diffs need a
+  connection (versions are server data); with no connection the screen says so. Restore is an ordinary
+  `note.update` on the current head (or `note.create` for a tombstoned path), so it queues offline like any
+  edit and lands as a new version. No permanent delete exists anywhere in the UI.
+- **Trash is the tombstoned rows of the index.** Restore fetches the deleted note's last content from its
+  head hash when the device does not hold the body, and creates it again at the same path.
+- **Export-all zips what the device holds.** A small in-tree store-only zip writer with CRC-32 (no package,
+  a `STACK.md` row), every live note body in the replica at its vault path; the UI says how many notes it
+  wrote. It works with the server down, as the mockup promises.
+- **First sync shows its own screen** on a fresh device while the index and bodies arrive, with counts and
+  an interrupted banner that resumes; afterwards it stays reachable from Settings > Your data. The lists
+  it shows are honest about what exists: list, text, and the device index (links and tags arrive with S5,
+  search with S6b).
+- **`navigator.storage.persist()`** runs on first boot; the result is stored and shown in Settings > This
+  device with an Ask again button. A pending outbox entry older than 48 hours shows the "slow software"
+  warning in Settings > Sync with Export note offered, as the mockup draws it.
