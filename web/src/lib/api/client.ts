@@ -129,7 +129,14 @@ export async function listAllNotes(api: InkApi, pageSize = 1000): Promise<NoteSu
   return all;
 }
 
-export function createApi(fetchFn: FetchFn = fetch): InkApi {
+export function createApi(fetchFn: FetchFn = fetch, onBuild?: (build: string) => void): InkApi {
+  // Every /api/* response names the build the server is serving (G10); the shell compares it to its own
+  // stamped build to know when a reload is due.
+  function noteBuild(res: Response): void {
+    const build = res.headers.get('X-Ink-Build');
+    if (build && onBuild) onBuild(build);
+  }
+
   async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
     const init: RequestInit = { method, headers: { Accept: 'application/json' } };
     if (body !== undefined) {
@@ -137,6 +144,7 @@ export function createApi(fetchFn: FetchFn = fetch): InkApi {
       init.body = JSON.stringify(body);
     }
     const res = await fetchFn(path, init);
+    noteBuild(res);
     if (!res.ok) {
       let code = 'internal';
       let message = `request failed (${res.status})`;
@@ -167,6 +175,7 @@ export function createApi(fetchFn: FetchFn = fetch): InkApi {
     },
     async content(hash: string): Promise<string> {
       const res = await fetchFn(`/api/contents/${encodeURIComponent(hash)}`);
+      noteBuild(res);
       if (!res.ok) {
         if (res.status === 409) throw new SyncError('gap');
         throw new ApiError('not_found', res.status, 'content not found');

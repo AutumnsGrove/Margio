@@ -241,7 +241,9 @@ Rules that ride with the schema:
 
 ## 4. HTTP API (v1 contract — shapes frozen at S3)
 
-Every `/api/*` response carries `X-Ink-Epoch` (D58; `/healthz` stays exactly its two fields).
+Every `/api/*` response carries `X-Ink-Epoch` (D58) and `X-Ink-Build` (G10: the build the server is serving;
+the shell it serves is stamped with the same build; `/healthz` stays exactly its two fields and carries no
+header).
 JSON UTF-8. Errors are `{"error":{"code":"…","message":"…"}}` with a short message that never contains note
 content: `invalid` 400, `unauthorized` 401, `forbidden` 403, `not_found` 404, `method_not_allowed` 405,
 `conflict` 409, `gap` 409, `resync_required` 410, `too_large` 413, `internal` 500. Note paths in routes are
@@ -341,7 +343,9 @@ nicety and must not change the sync contract.
   with a new `mutation_id` at the tail (D57), never a rewrite of the conflicted one; it defaults to the
   conflicted op's own content, and the conflict's stored head is refreshed from pulls that skip its path
   (D60). A `deleted` conflict says "deleted on another device" and offers keep as a new note or discard —
-  never a silent resurrection.
+  never a silent resurrection. A delete or move conflict answers the same way (D78): keep mine pushes that
+  delete or move onto the current head, keep theirs drops the op and keeps the server's version (a move puts
+  the note back at its source); neither can be merged.
 - **Instance mismatch** (D58, D59, D60): remember the `X-Ink-Epoch`, the cursor and `cursorMark` (the
   `seq|kind|path|from_path|head_hash|device|ts` fingerprint of the log entry at the cursor). On an initialised device every `sync()` starts with
   one preflight `Since(cursor-1, 2)` before pushing: a different epoch, a `head_seq` below the cursor, or an
@@ -585,21 +589,23 @@ land in. "Done when" is the gate — a slice is not done because the code exists
 
 - **Lands**: the `web/src/lib/sync` client wired to the real transport (typed fetch client in
   `web/src/lib/api/`), the IndexedDB replica and outbox behind `web/src/lib/store/` (one module owns the
-  database name, version and migrations), the sync triggers (startup, `online`, `visibilitychange`, debounced
-  after a write, every 30 s while visible), one flusher per origin via Web Locks; the conflict/merge UI
-  (base / ours / theirs, keep mine / keep theirs / merge, deleted-on-device flow, one-tap merge when hunks do
-  not overlap, G7, sync status chip); `manifest.webmanifest` + icon set rendered from one master SVG via
-  `homelab/scripts/make_icons.sh` (master art agreed with her; square flat opaque master, maskable safe zone
-  and separate maskable manifest entries, opaque `apple-touch-icon.png` linked from `app.html`); the service
-  worker (precache build shell only, versioned with the build, **never** `/api/*`, `/healthz`, note content
-  or blobs); tests pinning the S1 shell cache headers (`no-cache` + validator; `/_app/immutable/*`
-  immutable) and the service worker's shell-only cache; the staleness/reload banner (G10: API version header,
-  an old shell names its build).
+  database name, version and migrations; version 2 adds `blobs` with a migration test), the sync triggers
+  (startup, `online`, `visibilitychange`, debounced after a write, every 30 s while visible), one flusher per
+  origin via Web Locks; the conflict/merge UI (base / ours / theirs, keep mine / keep theirs / merge,
+  deleted-on-device flow, delete and move conflicts, one-tap merge when hunks do not overlap, G7, sync
+  status chip); the service worker (precache build shell only, versioned with the build, **never** `/api/*`,
+  `/healthz`, note content or blobs) and its shell-only cache test; the staleness/reload banner (G10:
+  `X-Ink-Build` on every `/api/*` response and the shell stamped with its build, an old shell names its
+  build). The manifest and icons landed early (D55, `pwa.test.ts`), and the S1 shell cache header tests
+  (`no-cache` + validator; `/_app/immutable/*` immutable) were pinned then too; S8a keeps them green.
 - **Done when**: the PWA installs on the Mac and the installed app shows a new build after a merge to
   `main`; a note written offline survives reload and syncs on reconnect; two devices editing the same note
   get the three-way view and every resolution keeps both versions; the SW cache test pins both halves (shell
   precached, no content cached); the header test is green; axe green.
 - **Gates**: none left; D77 settled the conflict view (as drawn, one-tap clean merge, "Keep theirs" with the history hint) and the icon master direction landed early (D55).
+- **Landed 2026-12-21** (D78): the header and stamped shell, the worker and its tests, the loop and lock,
+  the conflict screen and banner, the replica v2 migration, and the offline/conflict Playwright specs
+  across Chromium and WebKit.
 
 ## Phase 4 — On the phone
 

@@ -44,7 +44,7 @@ The S0 and S1 frontend rows below are already in `web/package.json`; everything 
 | `@noble/hashes` | S4 | MIT | SHA-256 of note bytes in the browser, synchronously: the content address must be computed inside the same IndexedDB transaction as the edit, and `crypto.subtle` is async and would let the transaction auto-commit. Audited, tiny, no native code | A few KB of pure JS |
 | `fake-indexeddb` | S4 | Apache-2.0 | An in-memory IndexedDB for Vitest, so the replica and sync client run their real transactions in unit tests | Build-time only |
 | `@lucide/svelte` | S4 | ISC | The icon set the house uses (D26). Each icon is an imported component, tree-shaken into the build | Build-time only; no runtime fetch, no icon font |
-| IndexedDB layer (pending) | S8a | — | The offline replica + outbox. Candidate: raw `indexedDB` behind one small module, or `idb` (MIT, ~1 KB) for promise ergonomics. **Decision at S8a** | Not chosen yet |
+| `indexedDB` (browser API, no package) | S4, S8a | — | The offline replica, outbox and blobs behind one small module, `web/src/lib/store/replica.ts`. **Decision at S8a:** raw `indexedDB` wrapped in that module rather than the `idb` package — the wrapper is about 150 lines, it owns the database name, version and migrations (version 2 adds `blobs`), and it keeps a local write and its outbox entry in one transaction with no new dependency | No package, no supply chain; the wrapper is ours to keep small |
 
 ## Deliberately not taken
 

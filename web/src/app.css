@@ -188,6 +188,7 @@ select {
   }
 }
 .tb {
+  position: relative;
   min-width: 44px;
   min-height: 44px;
   padding: 4px 10px;
@@ -200,6 +201,10 @@ select {
 }
 .tb[aria-current='true'] {
   color: var(--accent);
+}
+.tb .dot {
+  right: 8px;
+  top: 4px;
 }
 .tb.cap .circ {
   width: 40px;
@@ -1001,6 +1006,34 @@ pre.mermaid {
   color: var(--ink-faint);
   font-size: 12px;
 }
+.banner {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--rule-strong);
+  background: var(--raised);
+}
+.banner.alert {
+  border-color: color-mix(in srgb, var(--alert) 55%, transparent);
+  background: var(--alert-soft);
+}
+.banner.accent {
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+}
+.banner .grow {
+  flex: 1;
+}
+.banner b {
+  display: block;
+}
+.banner span {
+  color: var(--ink-dim);
+  font-size: 13.5px;
+}
+
 .card {
   border: 1px solid var(--rule);
   border-radius: 12px;
@@ -1514,4 +1547,200 @@ pre.mermaid {
   flex-wrap: wrap;
   gap: 6px;
   margin: 4px 0 12px;
+}
+
+/* --- conflict screen (S8a, D77) ------------------------------------------------------------------- */
+
+.row2 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.note {
+  color: var(--ink-dim);
+  font-size: 13.5px;
+}
+.sect {
+  padding: 8px 14px 0;
+  color: var(--ink-faint);
+  font-size: 12px;
+}
+.seg {
+  display: inline-flex;
+  background: var(--sunk);
+  border: 1px solid var(--rule);
+  border-radius: 9px;
+  padding: 2px;
+}
+.seg button {
+  padding: 5px 10px;
+  border-radius: 7px;
+  color: var(--ink-dim);
+  min-height: 30px;
+}
+.seg button[aria-pressed='true'] {
+  background: var(--hover);
+  color: var(--ink);
+  box-shadow: inset 0 0 0 1px var(--rule-strong);
+}
+
+.conflict {
+  display: grid;
+  gap: 14px;
+  padding: 18px 20px 40px;
+  max-width: 1100px;
+  width: 100%;
+  margin: 0 auto;
+  overflow-y: auto;
+}
+.conflict h1 {
+  margin: 0;
+  font: 600 22px var(--font-prose);
+}
+.cfseg {
+  display: none;
+}
+.cfx {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+.cfcol {
+  background: var(--raised);
+  border: 1px solid var(--rule);
+  border-radius: 14px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.cfcol.pick {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+.cfcol header {
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--rule);
+  display: grid;
+  gap: 1px;
+}
+.cfcol header b {
+  font-size: 14px;
+}
+.cfcol header span {
+  color: var(--ink-faint);
+  font-size: 12px;
+}
+.cfcol pre {
+  margin: 0;
+  padding: 10px 0;
+  font: 13px / 1.7 var(--font-mono);
+  overflow-x: auto;
+  flex: 1;
+}
+.cfcol pre div {
+  padding: 0 14px;
+  white-space: pre;
+  min-height: 1.7em;
+}
+.cfcol pre .chg {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+.cfcol pre .add {
+  background: color-mix(in srgb, var(--ok) 15%, transparent);
+  box-shadow: inset 3px 0 0 var(--ok);
+}
+.cfcol footer {
+  padding: 10px 12px;
+  border-top: 1px solid var(--rule);
+  margin-top: auto;
+}
+.cfcol footer .btn {
+  width: 100%;
+}
+.hunks {
+  display: grid;
+  gap: 10px;
+}
+.hunk {
+  border: 1px solid var(--rule-strong);
+  border-radius: 12px;
+  padding: 12px 14px;
+  display: grid;
+  gap: 8px;
+  background: var(--raised);
+}
+.hunk.clash {
+  border-color: color-mix(in srgb, var(--alert) 55%, transparent);
+}
+.hunk .hh {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+  font-size: 14px;
+  flex-wrap: wrap;
+}
+.tag {
+  font: 11px var(--font-ui);
+  border-radius: 99px;
+  padding: 2px 8px;
+  border: 1px solid var(--rule-strong);
+  color: var(--ink-dim);
+}
+.tag.ok {
+  color: var(--ok);
+  border-color: color-mix(in srgb, var(--ok) 50%, transparent);
+}
+.tag.clash {
+  color: var(--alert);
+  border-color: color-mix(in srgb, var(--alert) 50%, transparent);
+}
+.result {
+  background: var(--sunk);
+  border: 1px solid var(--rule);
+  border-radius: 12px;
+}
+.result pre {
+  margin: 0;
+  padding: 10px 0;
+  font: 13px / 1.7 var(--font-mono);
+  overflow-x: auto;
+}
+.result pre div {
+  padding: 0 14px;
+  min-height: 1.7em;
+}
+.result .unset {
+  color: var(--alert);
+  background: var(--alert-soft);
+}
+.cftext {
+  margin: 0;
+  padding: 0;
+  font: 13px / 1.7 var(--font-mono);
+  white-space: pre-wrap;
+  overflow-x: auto;
+}
+.cfactions {
+  margin-top: 4px;
+}
+
+@media (max-width: 759px) {
+  .conflict {
+    padding: 14px 14px 90px;
+  }
+  .cfseg {
+    display: inline-flex;
+  }
+  .cfx {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .cfx[data-active='base'] .cfcol:not([data-tab='base']),
+  .cfx[data-active='ours'] .cfcol:not([data-tab='ours']),
+  .cfx[data-active='theirs'] .cfcol:not([data-tab='theirs']) {
+    display: none;
+  }
 }

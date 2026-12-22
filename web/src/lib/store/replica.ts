@@ -10,9 +10,9 @@
 import type { Meta, NoteRecord, OutboxEntry, Replica, ReplicaTx } from '../sync/types';
 
 export const DB_NAME = 'ink';
-export const DB_VERSION = 1;
+export const DB_VERSION = 2;
 
-const STORES = ['notes', 'outbox', 'meta'] as const;
+const STORES = ['notes', 'outbox', 'meta', 'blobs'] as const;
 
 function request<T>(req: IDBRequest<T>): Promise<T> {
   return new Promise((resolve, reject) => {
@@ -40,6 +40,9 @@ export class IdbReplica implements Replica {
         if (!db.objectStoreNames.contains('outbox'))
           db.createObjectStore('outbox', { keyPath: 'seq' });
         if (!db.objectStoreNames.contains('meta')) db.createObjectStore('meta', { keyPath: 'key' });
+        // Version 2 (S8a, G10): attachments by content hash. Each check is by name, so the v1 installs keep
+        // their notes, outbox and meta and only gain the new store.
+        if (!db.objectStoreNames.contains('blobs')) db.createObjectStore('blobs');
       };
       req.onsuccess = () => resolve(new IdbReplica(req.result));
       req.onerror = () => reject(req.error ?? new Error('indexeddb open failed'));
@@ -50,6 +53,25 @@ export class IdbReplica implements Replica {
   /** Closes the connection (tests, teardown). */
   close(): void {
     this.db.close();
+  }
+
+  /** Reads an attachment blob by its content hash (S8b syncs them; S8a only owns the store). */
+  getBlob(hash: string): Promise<Blob | undefined> {
+    return new Promise((resolve, reject) => {
+      const req = this.db.transaction('blobs', 'readonly').objectStore('blobs').get(hash);
+      req.onsuccess = () => resolve(req.result as Blob | undefined);
+      req.onerror = () => reject(req.error ?? new Error('indexeddb blob read failed'));
+    });
+  }
+
+  /** Stores an attachment blob under its content hash, idempotent by hash. */
+  putBlob(hash: string, blob: Blob): Promise<void> {
+    return new Promise((resolve, reject) => {
+      const tx = this.db.transaction('blobs', 'readwrite');
+      tx.objectStore('blobs').put(blob, hash);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error ?? new Error('indexeddb blob write failed'));
+    });
   }
 
   read<T>(fn: (tx: ReplicaTx) => Promise<T>): Promise<T> {

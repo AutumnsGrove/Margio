@@ -4,12 +4,14 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"html"
 	"io/fs"
 	"log/slog"
 	"net/http"
@@ -23,6 +25,11 @@ import (
 	"github.com/AutumnsGrove/ink/internal/store"
 	"github.com/AutumnsGrove/ink/internal/sync"
 )
+
+// BuildHeader names the build the server is serving on every /api/* response (G10). The shell is stamped
+// with the same build, so a cached old shell can tell it is behind and offer a reload. /healthz keeps its
+// exact two-field contract and carries no header.
+const BuildHeader = "X-Ink-Build"
 
 // Server is the HTTP service: the route table, guards, cache and security headers, the build string it
 // reports on /healthz, and the embedded frontend it serves at /.
@@ -93,8 +100,10 @@ func New(version string, log *slog.Logger, static fs.FS, cfg config.Config, opts
 	}
 	if static != nil {
 		if b, err := fs.ReadFile(static, "index.html"); err == nil {
-			s.index = b
-			sum := sha256.Sum256(b)
+			// Stamp the build into the shell it serves (G10) and ETag the stamped bytes, so a new build is a
+			// new shell to every cache and an old cached shell names the build it was served with.
+			s.index = stampShell(b, s.version)
+			sum := sha256.Sum256(s.index)
 			s.shellETag = `"` + hex.EncodeToString(sum[:]) + `"`
 		}
 	}
@@ -178,7 +187,9 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	h.Set("Content-Security-Policy", s.csp)
 	if r.URL.Path == "/api" || strings.HasPrefix(r.URL.Path, "/api/") {
 		h.Set("Cache-Control", "no-store")
-		// Every /api/* response carries the instance epoch (D58); /healthz stays exactly its two fields.
+		// Every /api/* response names the build it is talking to (G10) and the instance epoch (D58);
+		// /healthz stays exactly its two fields.
+		h.Set(BuildHeader, s.version)
 		if s.data != nil {
 			h.Set(sync.EpochHeader, s.data.Epoch())
 		}
@@ -275,6 +286,26 @@ func (s *Server) staticHandler() http.Handler {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write(s.index)
 	})
+}
+
+// stampShell inserts the build meta into the shell's head (G10). A shell with no head opening tag gets the
+// meta at the end: prepending it before the doctype would drop the browser out of standards mode.
+func stampShell(index []byte, version string) []byte {
+	meta := []byte(`<meta name="ink-shell-build" content="` + html.EscapeString(version) + `">`)
+	start := bytes.Index(index, []byte("<head"))
+	if start < 0 {
+		return append(append([]byte{}, index...), meta...)
+	}
+	open := bytes.IndexByte(index[start:], '>')
+	if open < 0 {
+		return append(append([]byte{}, index...), meta...)
+	}
+	at := start + open + 1
+	out := make([]byte, 0, len(index)+len(meta))
+	out = append(out, index[:at]...)
+	out = append(out, meta...)
+	out = append(out, index[at:]...)
+	return out
 }
 
 func etagMatches(header, etag string) bool {

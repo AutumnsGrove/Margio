@@ -11,6 +11,12 @@ import {
   type NoteSummary,
   type UpdateState,
 } from '../api/client';
+import {
+  buildConflictView,
+  mergeWithChoices,
+  type ConflictView,
+  type MergeChoice,
+} from './conflict';
 import { parseFrontmatter, removeProperty, setProperty, tidyFrontmatter } from '../frontmatter';
 import { deleteFootnote } from '../markdown/footnotes';
 import {
@@ -35,7 +41,9 @@ import { foldPath, previewText, renameTarget, todayISO } from './paths';
 import { addTag, FLEETING_TAG, isFleeting, noteTags, removeTag } from './tags';
 import { hashContent } from '../store/hash';
 import { IdbReplica, newDeviceId } from '../store/replica';
-import { SyncClient } from '../sync/client';
+import { SyncClient, type ClientSyncReport, type ResolutionChoice } from '../sync/client';
+import { SyncLoop, originLock } from '../sync/loop';
+import type { OutboxEntry } from '../sync/types';
 
 export type SyncDot = 'saved' | 'saving' | 'syncing' | 'offline' | 'conflict' | 'failed';
 
@@ -49,7 +57,10 @@ export type ScreenName =
   | 'daily'
   | 'inbox'
   | 'literature'
-  | 'graph';
+  | 'graph'
+  | 'conflict';
+
+export type { ConflictKind, ConflictView } from './conflict';
 
 export type NoteTab = 'notes' | 'folders' | 'tags';
 
@@ -80,12 +91,19 @@ export class InkSession {
   api: InkApi | null = null;
   private replica: IdbReplica | null = null;
   private client: SyncClient | null = null;
+  private loop: SyncLoop | null = null;
+  private afterSyncWork: Promise<void> = Promise.resolve();
   private saveTimer: ReturnType<typeof setTimeout> | null = null;
   private updateTimer: ReturnType<typeof setTimeout> | null = null;
 
   booting = $state(true);
   bootError = $state<string | null>(null);
+  /** The build this shell was served with (stamped into the page, G10). */
   build = $state('');
+  /** The build the server named on its last /api/* response (G10). */
+  serverBuild = $state('');
+  /** True when this shell is older than the server, or the worker cached a newer shell (G10). */
+  stale = $state(false);
   deviceId = $state('');
   notes = $state<NoteSummary[]>([]);
   currentPath = $state<string | null>(null);
@@ -97,6 +115,12 @@ export class InkSession {
   drawer = $state<false | { kind: 'notes' | 'links' }>(false);
   noteTab = $state<NoteTab>('notes');
   syncDot = $state<SyncDot>('saved');
+  /** Outbox entries the server refused and only the person can answer (S8a). */
+  conflicts = $state<OutboxEntry[]>([]);
+  /** Per conflict: whether a clean merge can be one tap, and its merged text (G7). */
+  conflictPreviews = $state<Record<number, { clean: boolean; merged: string }>>({});
+  /** The conflict the conflict screen is showing. */
+  conflictView = $state<ConflictView | null>(null);
   links = $state<LinkInfo | null>(null);
   updateState = $state<UpdateState | null>(null);
   updateBusy = $state(false);
@@ -123,10 +147,11 @@ export class InkSession {
   async boot(): Promise<void> {
     this.readDailyCache();
     this.readCaptureDest();
-    this.api = createApi();
+    this.readShellBuild();
+    this.api = createApi(undefined, (build) => this.noteServerBuild(build));
     try {
       const status = await this.api.status();
-      this.build = status.version;
+      this.build = this.build || status.version;
       this.stats = { notes: status.notes, attachments: status.attachments };
     } catch {
       this.bootError = 'The server did not answer. You can still write; changes wait to be sent.';
@@ -142,17 +167,105 @@ export class InkSession {
       this.deviceId = id;
       const name = localStorage.getItem('ink-device-name') ?? 'This browser';
       await this.client.init(id, name);
+      this.loop = this.createLoop();
     } catch {
       this.bootError = 'This browser would not keep a local copy of your notes.';
     }
     await this.refreshToday();
     await this.refreshNotes();
-    await this.syncNow();
-    // The minimal offline retry S6a owes (D75): the full sync triggers and Web Locks are S8a.
-    if (typeof window !== 'undefined') {
-      window.addEventListener('online', () => void this.syncNow());
+    // The sync triggers (S8a, docs/BUILD.md §5): startup, online, becoming visible, a 30 s poll while
+    // visible, and a debounced pass after each local write, all under the origin lock.
+    if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+      window.addEventListener('online', () => this.loop?.online());
+      document.addEventListener('visibilitychange', () => this.loop?.setVisible(!document.hidden));
+      this.loop?.start(!document.hidden);
+    } else {
+      this.loop?.start(true);
     }
+    if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+      navigator.serviceWorker.addEventListener('message', (event) => {
+        const data = event.data as { type?: string } | null;
+        if (data?.type === 'shell-updated') this.stale = true;
+      });
+    }
+    await this.syncNow();
     this.booting = false;
+  }
+
+  /** Reads the build the server stamped into the shell it served (G10); empty in dev. */
+  private readShellBuild(): void {
+    if (typeof document === 'undefined') return;
+    const meta = document.querySelector('meta[name="ink-shell-build"]');
+    const content = meta?.getAttribute('content') ?? '';
+    // The dev placeholder never counts as a build, so dev never shows a stale banner.
+    if (content !== '' && !content.includes('%')) this.build = content;
+  }
+
+  /** Every /api/* response names the server's build (G10); a different one means a reload is due. */
+  private noteServerBuild(build: string): void {
+    this.serverBuild = build;
+    if (this.build !== '' && build !== this.build) this.stale = true;
+  }
+
+  /** The reload banner's button: bring the worker's cached shell up to date, then reload (G10). */
+  async reloadApp(): Promise<void> {
+    const sw = typeof navigator !== 'undefined' ? navigator.serviceWorker : undefined;
+    const controller = sw?.controller;
+    if (controller) {
+      await new Promise<void>((resolve) => {
+        const channel = new MessageChannel();
+        const timer = setTimeout(resolve, 2000);
+        channel.port1.onmessage = () => {
+          clearTimeout(timer);
+          resolve();
+        };
+        controller.postMessage({ type: 'refresh-shell' }, [channel.port2]);
+      });
+    }
+    if (typeof location !== 'undefined') location.reload();
+  }
+
+  private createLoop(): SyncLoop {
+    return new SyncLoop({
+      sync: () => (this.client as SyncClient).sync(),
+      acquire: originLock(typeof navigator !== 'undefined' ? navigator.locks : undefined),
+      setTimeout: (fn, ms) => setTimeout(fn, ms),
+      clearTimeout: (id) => clearTimeout(id as ReturnType<typeof setTimeout>),
+      setInterval: (fn, ms) => setInterval(fn, ms),
+      clearInterval: (id) => clearInterval(id as ReturnType<typeof setTimeout>),
+      random: () => Math.random(),
+      onStart: () => {
+        this.syncDot = 'syncing';
+      },
+      onReport: (report) => {
+        this.afterSyncWork = this.afterSync(report);
+      },
+      onFailure: () => {
+        // An unresolved conflict outranks being offline: it still needs an answer.
+        this.syncDot = this.conflicts.length > 0 ? 'conflict' : 'offline';
+      },
+      onBusy: () => {
+        // Another tab is flushing this origin's outbox; this tab's next trigger or poll catches up.
+        if (this.syncDot === 'syncing') this.syncDot = 'saved';
+      },
+    });
+  }
+
+  /** After one sync pass: refresh the list and the conflict queue, then settle the status dot. */
+  private async afterSync(report: ClientSyncReport): Promise<void> {
+    await this.refreshConflicts();
+    await this.refreshNotes();
+    if (this.conflicts.length > 0 || report.conflicts > 0) this.syncDot = 'conflict';
+    else if (report.failed > 0) this.syncDot = 'failed';
+    else this.syncDot = 'saved';
+    if (this.currentPath && this.content === this.savedContent) await this.reloadFromReplica();
+  }
+
+  /** Reads the outbox's unresolved conflicts for the banner and the conflict screen (S8a). */
+  async refreshConflicts(): Promise<void> {
+    if (!this.replica) return;
+    const entries = await this.replica.read((tx) => tx.outbox());
+    this.conflicts = entries.filter((e) => e.status === 'conflict');
   }
 
   async refreshNotes(): Promise<void> {
@@ -183,23 +296,14 @@ export class InkSession {
 
   /** Push what is waiting and pull what is new; never throws at the UI. */
   async syncNow(): Promise<void> {
-    if (!this.client || !this.api) return;
+    if (!this.client || !this.api || !this.loop) return;
     if (this.saveTimer) {
       clearTimeout(this.saveTimer);
       this.saveTimer = null;
-      this.flushSave();
+      await this.flushSave();
     }
-    this.syncDot = 'syncing';
-    try {
-      const report = await this.client.sync();
-      await this.refreshNotes();
-      if (report.conflicts > 0) this.syncDot = 'conflict';
-      else if (report.failed > 0) this.syncDot = 'failed';
-      else this.syncDot = 'saved';
-      if (this.currentPath && this.content === this.savedContent) await this.reloadFromReplica();
-    } catch {
-      this.syncDot = 'offline';
-    }
+    await this.loop.now();
+    await this.afterSyncWork;
   }
 
   private async reloadFromReplica(): Promise<void> {
@@ -307,22 +411,15 @@ export class InkSession {
       else await this.client.create(path, text);
       this.savedContent = text;
       if (this.syncDot !== 'syncing') this.syncDot = 'saved';
-      void this.pushSoon();
+      this.pushSoon();
     } catch {
       this.syncDot = 'failed';
     }
   }
 
-  private async pushSoon(): Promise<void> {
-    if (!this.client || !this.api) return;
-    try {
-      const report = await this.client.sync();
-      await this.refreshNotes();
-      if (report.conflicts > 0) this.syncDot = 'conflict';
-      else this.syncDot = 'saved';
-    } catch {
-      this.syncDot = 'offline';
-    }
+  /** A local write landed in the outbox: the loop syncs after a short debounce (S8a). */
+  private pushSoon(): void {
+    this.loop?.wrote();
   }
 
   // --- capture, daily notes and the slip box (D42, D74, D75) -------------------------------------------
@@ -478,7 +575,7 @@ export class InkSession {
         this.toast = {
           message: online ? "Added to today's note" : 'Saved on this device, will send when online',
         };
-        void this.pushSoon();
+        this.pushSoon();
         return null;
       }
       const folder = input.dest === 'fleeting' ? 'Inbox' : input.folder;
@@ -512,7 +609,7 @@ export class InkSession {
           ? 'Saved to the slip box'
           : `Created "${target.title}" in ${folderOf(target.path) || 'the top level'}`;
       this.toast = { message: online ? created : 'Saved on this device, will send when online' };
-      void this.pushSoon();
+      this.pushSoon();
       return null;
     } catch {
       return 'That could not be saved.';
@@ -547,7 +644,7 @@ export class InkSession {
       this.writeDailyCache();
       this.todayInfo = currentToday(zone, dayStart);
       this.dailyToday = this.todayInfo.date;
-      void this.pushSoon().then(() => this.refreshToday());
+      void this.syncNow().then(() => this.refreshToday());
       return null;
     } catch {
       return 'The daily settings could not be saved.';
@@ -625,7 +722,7 @@ export class InkSession {
       this.currentPath = target;
       void this.loadLinks(target);
     }
-    void this.pushSoon();
+    this.pushSoon();
     return null;
   }
 
@@ -671,8 +768,121 @@ export class InkSession {
       this.currentPath = target;
       void this.loadLinks(target);
     }
-    void this.pushSoon();
+    this.pushSoon();
     return null;
+  }
+
+  // --- conflicts (S8a, D77, G7) ------------------------------------------------------------------------
+
+  /**
+   * Loads base, ours and theirs for one conflicted outbox entry. Base and theirs come from
+   * GET /api/contents/{hash}; ours is the device's own words from the conflicted op.
+   */
+  private async loadConflict(entry: OutboxEntry): Promise<ConflictView | null> {
+    if (!this.api || !this.replica) return null;
+    const conflict = entry.conflict;
+    const path = entry.op.path;
+    const toPath = entry.op.to_path;
+    const local = await this.replica.read((tx) => tx.getNote(path));
+    const ours = entry.op.content ?? (local && !local.deleted ? local.content : '');
+    // A move op carries no content: the moved words live at the destination in the replica.
+    let moved: string | undefined;
+    if (entry.op.kind === 'note.move' && toPath) {
+      const dest = await this.replica.read((tx) => tx.getNote(toPath));
+      if (dest && !dest.deleted) moved = dest.content;
+    }
+    const transport = this.api.transport;
+    return buildConflictView(
+      {
+        seq: entry.seq,
+        path,
+        title: titleOf(path),
+        opKind: entry.op.kind,
+        toPath,
+        reason: conflict?.reason ?? '',
+        baseHash: conflict?.base_hash,
+        headHash: conflict?.head_hash,
+        headDeleted: conflict?.head_deleted === true,
+        ours,
+        moved,
+      },
+      (hash) => transport.content(hash),
+    );
+  }
+
+  /** Checks each unresolved conflict for a clean merge, so the banner can offer one-tap Merge (G7). */
+  async prepareConflicts(): Promise<void> {
+    const next: Record<number, { clean: boolean; merged: string }> = {};
+    for (const entry of this.conflicts) {
+      const view = await this.loadConflict(entry);
+      if (view)
+        next[entry.seq] = { clean: view.kind === 'merge' && view.clean, merged: view.merged };
+    }
+    this.conflictPreviews = next;
+  }
+
+  /** Opens the conflict screen on one conflicted note (the first when no seq is given). */
+  async openConflict(seq?: number): Promise<void> {
+    await this.refreshConflicts();
+    const entry = seq === undefined ? this.conflicts[0] : this.conflicts.find((e) => e.seq === seq);
+    if (!entry) {
+      this.screen = 'prefs';
+      this.prefsPage = 'sync';
+      return;
+    }
+    const view = await this.loadConflict(entry);
+    if (!view) {
+      this.toast = { message: 'That conflict could not be loaded' };
+      return;
+    }
+    this.conflictView = view;
+    this.screen = 'conflict';
+    this.moreOpen = false;
+    this.drawer = false;
+  }
+
+  /** One-tap merge from the banner when the conflict has no real clash (G7); otherwise opens it. */
+  async mergeConflict(seq: number): Promise<void> {
+    const preview = this.conflictPreviews[seq];
+    if (!preview || !preview.clean) {
+      await this.openConflict(seq);
+      return;
+    }
+    await this.answerConflict(seq, 'merge', preview.merged);
+  }
+
+  /** Answers a conflict: a new outbox entry at the tail, then a sync (D57). */
+  async answerConflict(seq: number, choice: ResolutionChoice, content?: string): Promise<void> {
+    if (!this.client) return;
+    try {
+      await this.client.resolve(seq, { choice, content });
+    } catch {
+      this.toast = { message: 'That answer could not be saved' };
+      return;
+    }
+    this.conflictView = null;
+    await this.syncNow();
+    if (choice === 'merge') this.toast = { message: 'Merged and saved as a new version' };
+    await this.refreshConflicts();
+    if (this.conflicts.length > 0) {
+      await this.openConflict();
+      return;
+    }
+    this.screen = 'prefs';
+    this.prefsPage = 'sync';
+  }
+
+  /** Back from the conflict screen to Settings > Sync. */
+  backToSync(): void {
+    this.screen = 'prefs';
+    this.prefsPage = 'sync';
+  }
+
+  /** The merge preview for the conflict screen's per-hunk choices (D77). */
+  mergePreview(choices: (MergeChoice | undefined)[]): { text: string; ready: boolean } {
+    const view = this.conflictView;
+    if (!view) return { text: '', ready: false };
+    return mergeWithChoices(view.base, view.ours, view.theirs, choices);
   }
 
   // --- rename and delete (G22, D70) ---------------------------------------------------------------------
@@ -706,7 +916,7 @@ export class InkSession {
       .sort((a, b) => b.updated_at - a.updated_at);
     this.toast = { message: `Renamed to ${target.title}` };
     // Backlinks for the new path only exist once the move has been pushed, so reload after the sync.
-    void this.pushSoon().then(() => {
+    void this.syncNow().then(() => {
       if (this.currentPath === target.path) void this.loadLinks(target.path);
     });
     return null;
@@ -739,7 +949,7 @@ export class InkSession {
         void this.restoreDeleted(path, content, title);
       },
     };
-    void this.pushSoon();
+    this.pushSoon();
   }
 
   private async restoreDeleted(path: string, content: string, title: string): Promise<void> {
@@ -757,7 +967,7 @@ export class InkSession {
     this.toast = null;
     await this.openNote(path);
     // The restored note's links are indexed on the server once the create is pushed.
-    void this.pushSoon().then(() => {
+    void this.syncNow().then(() => {
       if (this.currentPath === path) void this.loadLinks(path);
     });
   }

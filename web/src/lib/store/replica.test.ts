@@ -169,3 +169,83 @@ describe('IdbReplica with the sync client', () => {
     expect(a).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
   });
 });
+
+/** Opens a database at the version-1 shape (before S8a added blobs), the way an existing install has it. */
+function openV1(name: string, factory: IDBFactory): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const req = factory.open(name, 1);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      db.createObjectStore('notes', { keyPath: 'path' });
+      db.createObjectStore('outbox', { keyPath: 'seq' });
+      db.createObjectStore('meta', { keyPath: 'key' });
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+describe('the replica migration (G10)', () => {
+  it('happy: a version-1 install keeps its notes, outbox and meta and gains blobs', async () => {
+    const name = 'ink-migrate-' + Math.random().toString(36).slice(2);
+    const factory = new IDBFactory();
+    const old = await openV1(name, factory);
+    await new Promise<void>((resolve, reject) => {
+      const tx = old.transaction(['notes', 'outbox', 'meta'], 'readwrite');
+      tx.objectStore('notes').put({
+        path: 'Notes/kept.md',
+        hash: sha256Hex('kept words'),
+        content: 'kept words',
+        updatedAt: 42,
+        deleted: false,
+      });
+      tx.objectStore('outbox').put({
+        seq: 1,
+        op: { mutation_id: 1, kind: 'note.create', path: 'Notes/kept.md' },
+        status: 'pending',
+      });
+      tx.objectStore('meta').put({
+        key: 'meta',
+        value: {
+          deviceId: 'device-a',
+          deviceName: 'Laptop',
+          lastMutationId: 1,
+          cursor: 3,
+          epoch: 'e1',
+        },
+      });
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    old.close();
+
+    const replica = await IdbReplica.open(name, factory);
+    const notes = await replica.read((tx) => tx.allNotes());
+    expect(notes.map((n) => n.path)).toEqual(['Notes/kept.md']);
+    expect(notes[0].content).toBe('kept words');
+    const outbox = await replica.read((tx) => tx.outbox());
+    expect(outbox).toHaveLength(1);
+    expect(outbox[0].status).toBe('pending');
+    expect((await replica.read((tx) => tx.getMeta()))?.cursor).toBe(3);
+    await replica.putBlob('hash-a', new Blob(['bytes'], { type: 'image/png' }));
+    const blob = await replica.getBlob('hash-a');
+    expect(await blob?.text()).toBe('bytes');
+    replica.close();
+  });
+
+  it('bad: opening the same database again does not re-run the upgrade or lose data', async () => {
+    const name = 'ink-migrate-' + Math.random().toString(36).slice(2);
+    const factory = new IDBFactory();
+    const first = await IdbReplica.open(name, factory);
+    await first.putBlob('hash-b', new Blob(['one']));
+    first.close();
+    const second = await IdbReplica.open(name, factory);
+    expect(await (await second.getBlob('hash-b'))?.text()).toBe('one');
+    second.close();
+  });
+
+  it('sad: a blob that was never stored reads back as undefined, never a broken record', async () => {
+    const replica = await freshReplica();
+    expect(await replica.getBlob('never-stored')).toBeUndefined();
+  });
+});

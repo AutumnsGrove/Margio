@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { InkSession, ScreenName } from '../app/session.svelte';
   import CaptureSheet from './CaptureSheet.svelte';
+  import Conflict from './Conflict.svelte';
   import DailyScreen from './DailyScreen.svelte';
   import Drawer from './Drawer.svelte';
   import More from './More.svelte';
@@ -72,6 +73,8 @@
         <DailyScreen {session} />
       {:else if session.screen === 'inbox'}
         <SlipBox {session} />
+      {:else if session.screen === 'conflict'}
+        <Conflict {session} />
       {:else}
         {@const p = placeholders[session.screen]}
         <Placeholder title={p?.title ?? ''} body={p?.body ?? ''} {session} />

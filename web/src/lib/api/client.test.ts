@@ -134,6 +134,47 @@ describe('the api client', () => {
   });
 });
 
+describe('the build header (G10)', () => {
+  it('happy: reports the build the server names on api responses and content fetches', async () => {
+    const builds: string[] = [];
+    const fetchFn: FetchFn = async (url) => {
+      const headers = new Headers({ 'X-Ink-Build': 'r2.new' });
+      if (url === '/api/contents/abc') return new Response('# body', { headers });
+      return new Response(
+        JSON.stringify({
+          version: 'r2.new',
+          notes: 0,
+          attachments: 0,
+          head_seq: 0,
+          schema_version: 1,
+        }),
+        { headers },
+      );
+    };
+    const api = createApi(fetchFn, (build) => builds.push(build));
+    await api.status();
+    await api.transport.content('abc');
+    expect(builds).toEqual(['r2.new', 'r2.new']);
+  });
+
+  it('sad: a response without the header reports nothing and does not fail the call', async () => {
+    const builds: string[] = [];
+    const fetchFn: FetchFn = async () =>
+      new Response(
+        JSON.stringify({
+          version: 'dev',
+          notes: 0,
+          attachments: 0,
+          head_seq: 0,
+          schema_version: 1,
+        }),
+      );
+    const api = createApi(fetchFn, (build) => builds.push(build));
+    expect((await api.status()).version).toBe('dev');
+    expect(builds).toEqual([]);
+  });
+});
+
 describe('listAllNotes', () => {
   it('follows next_cursor until the last page', async () => {
     const { fetch, calls } = fakeFetch({
