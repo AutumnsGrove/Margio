@@ -242,7 +242,9 @@
         {/if}
       </div>
     {:else}
-      <PropertiesPanel {session} />
+      {#key session.currentPath}
+        <PropertiesPanel {session} />
+      {/key}
       {#if session.reading}
         <ReadingPane {session} />
       {:else}

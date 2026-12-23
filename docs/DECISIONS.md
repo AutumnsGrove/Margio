@@ -1476,7 +1476,9 @@ button was in Settings > Sync.
 
 - **Component drafts are tracked, not focus.** Three component-local text drafts report to the session
   and clear on unmount: the capture sheet's title/text (`captureDraftDirty`), the note title rename
-  (`renameDraftDirty`), and the property editor's changed value or half-typed new row (`propDraftDirty`).
+  (`renameDraftDirty`), and the property editor's changed value or half-typed new row (`propDraftDirty`,
+  remounted by `{#key session.currentPath}` so switching notes clears it rather than leaking A's draft
+  onto B).
   `textDraftDirty()` is true while any holds words, so focus moving off a field (or an iOS button tap that
   does not blur the editor) cannot hide a draft. The CodeMirror editor's words are covered by
   `content !== savedContent`, so a focused but saved editor does **not** block an update.

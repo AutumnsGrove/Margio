@@ -474,6 +474,40 @@ test.describe('conflicts (S8a, D77)', () => {
     await expect(box).toHaveValue('draft words that must survive');
   });
 
+  test('switching notes clears an unsaved property draft so Update is not blocked (G10, #30)', async ({
+    page,
+  }) => {
+    await openApp(page);
+    await page.evaluate(() => navigator.serviceWorker.ready);
+    await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true);
+    const shellBuild = await page.locator('meta[name="ink-shell-build"]').getAttribute('content');
+    expect(shellBuild).toBeTruthy();
+
+    await cacheOlderShell(page);
+    await page.evaluate((b) => sessionStorage.setItem('ink-auto-update-for', b), shellBuild!);
+    await page.reload();
+    await expect(page.getByRole('heading', { name: 'No note open' })).toBeVisible();
+    await dismissCapture(page);
+    await openNote(page, 'Slow software');
+
+    // Change a property value without saving, then switch to another note.
+    const moodRow = page.locator('.prop[data-prop-key="mood"]');
+    await moodRow.getByRole('button', { name: 'Edit mood' }).click();
+    await moodRow.getByRole('textbox', { name: 'Value for mood' }).fill('changed but not saved');
+    await openNote(page, 'Garden of small tools');
+    await expect(page.getByRole('textbox', { name: 'Value for mood' })).toHaveCount(0);
+
+    // The draft is gone, so Update now reloads to the current shell instead of refusing.
+    const bar = page.locator('.update-bar');
+    await expect(bar).toBeVisible();
+    await bar.getByRole('button', { name: 'Update', exact: true }).click();
+    await expect(page.locator('meta[name="ink-shell-build"]')).toHaveAttribute(
+      'content',
+      shellBuild!,
+      { timeout: 15_000 },
+    );
+  });
+
   /** Rewrites the worker's cached shell to look older, like a Home Screen app a deploy behind. */
   async function cacheOlderShell(page: Page): Promise<void> {
     await page.evaluate(async () => {
