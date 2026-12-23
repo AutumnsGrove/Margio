@@ -12,8 +12,8 @@
 #      INTO, then read back as a database). The file name is deliberately not the watcher's
 #      `pre-update.db`: the watcher reads "that file exists" as proof its own snapshot ran, and a backup
 #      must never satisfy that check.
-#   2. One bundle: `ink-<date>.tar.gz` holding `ink.db` (the snapshot) and `vault/` (every note and
-#      attachment, paths verbatim). Checked with tar before it is trusted.
+#   2. One bundle: `ink-<date>.tar.gz` holding `ink.db` (the snapshot), `vault/` (every note, paths
+#      verbatim) and `blobs/` (attachment bytes by hash, D63). Checked with tar before it is trusted.
 #   3. `rclone copyto` the bundle to the remote. The remote is a `crypt` remote over the bucket (default
 #      `r2inkcrypt:`), so the bucket never sees a plaintext note; the credentials live in the deploy
 #      user's rclone config, never in this repository, the container or `.env`.
@@ -84,15 +84,15 @@ if ! timeout 120 docker compose exec -T "$SERVICE" /ink snapshot -data /data -ou
 fi
 [ -s "$snap" ] || fail "the snapshot command reported success but backups/nightly.db is empty or missing, nothing was uploaded"
 
-# 2. One bundle: ink.db at the root and vault/ beside it, so restoring is extracting into an empty data
-#    directory. Built in a temp dir that is removed on exit.
+# 2. One bundle: ink.db at the root with vault/ and blobs/ beside it, so restoring is extracting into an
+#    empty data directory. Built in a temp dir that is removed on exit.
 stage="$(mktemp -d)"
 trap 'rm -rf "$stage" "$snap_log"' EXIT
 cp "$snap" "$stage/ink.db"
 stamp="$(date -u +%Y-%m-%d)"
 name="ink-$stamp.tar.gz"
 bundle="$stage/$name"
-if ! tar -czf "$bundle" -C "$stage" ink.db -C "$DATA" vault; then
+if ! tar -czf "$bundle" -C "$stage" ink.db -C "$DATA" vault blobs; then
 	fail "could not build the bundle, nothing was uploaded"
 fi
 # Integrity check: the whole archive must open, and carry both halves.
@@ -101,6 +101,7 @@ if ! listing="$(tar -tzf "$bundle" 2>&1)"; then
 fi
 printf '%s\n' "$listing" | grep -qx 'ink.db' || fail "the bundle is missing ink.db"
 printf '%s\n' "$listing" | grep -q '^vault/' || fail "the bundle is missing vault/"
+printf '%s\n' "$listing" | grep -q '^blobs/' || fail "the bundle is missing blobs/"
 local_sum="$(sha256 "$bundle")"
 notes="$(find "$DATA/vault" -type f -name '*.md' 2>/dev/null | wc -l | tr -d ' ')"
 

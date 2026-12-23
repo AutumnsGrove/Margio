@@ -115,8 +115,9 @@ live in that user's rclone config. The job:
 1. takes a fresh database snapshot through the running container:
    `docker compose exec -T ink /ink snapshot -data /data -out backups/nightly.db` (a separate file from the
    watcher's `pre-update.db` so the two never collide);
-2. builds one bundle `ink-YYYY-MM-DD.tar.gz` holding `ink.db` (the snapshot) and `vault/` (every note and
-   attachment, paths verbatim), and checks that the archive opens and carries both;
+2. builds one bundle `ink-YYYY-MM-DD.tar.gz` holding `ink.db` (the snapshot), `vault/` (every note, paths
+   verbatim) and `blobs/` (every attachment's bytes by hash), and checks that the archive opens and carries
+   all three;
 3. uploads with `rclone copyto` (never `sync`) through the crypt remote to the `ink-backups` bucket;
 4. reads the object back and compares SHA-256 with the local bundle;
 5. keeps the newest 30 `ink-*.tar.gz` objects on the remote and deletes the rest;
@@ -171,8 +172,8 @@ heartbeat file; the Meridian tile shows it as its `backup` vital (the tile's sni
 
 ### Restoring
 
-The bundle holds `ink.db` and `vault/` at its root, so a restore is: get the bundle, extract into an empty
-data directory, start the container, run `doctor`.
+The bundle holds `ink.db`, `vault/` and `blobs/` at its root, so a restore is: get the bundle, extract into
+an empty data directory, start the container, run `doctor`.
 
 ```bash
 cd ~/ink
@@ -184,7 +185,7 @@ sudo systemctl stop ink-backup.timer                       # keep a restore from
 docker compose stop ink
 mv data "data.broken-$(date -u +%Y%m%dT%H%M%SZ)"
 mkdir -p data && chmod 750 data
-tar -xzf /tmp/ink-restore.tar.gz -C data                   # ink.db and vault/
+tar -xzf /tmp/ink-restore.tar.gz -C data                   # ink.db, vault/ and blobs/
 sudo chown -R 1000:1000 data
 docker compose start ink
 docker compose exec ink /ink doctor                        # db readable; backup heartbeat warns until the next run

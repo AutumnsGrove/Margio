@@ -1395,8 +1395,8 @@ use CF for all the cloudflare stuff, the cli ... lets make it happen. get starte
   the written copy again with `store.Readable` before reporting success. The nightly job writes
   `backups/nightly.db` so it can never satisfy the watcher's "`pre-update.db` exists" check.
 - **One bundle a night: `ink-YYYY-MM-DD.tar.gz`** with `ink.db` (the snapshot) at the root and `vault/`
-  (notes and attachments, paths verbatim) beside it, so restoring is extracting into an empty data
-  directory. The archive is checked with `tar -tzf` before upload; `rclone copyto` (never `sync`) sends it
+  (notes, paths verbatim) and `blobs/` (attachment bytes by hash, D63 — they live outside the vault)
+  beside it, so restoring is extracting into an empty data directory. The archive is checked with `tar -tzf` before upload; `rclone copyto` (never `sync`) sends it
   through the crypt remote; the object is read back and its SHA-256 compared with the local bundle;
   retention keeps the newest 30 matches of `ink-*.tar.gz` and deletes the rest; nothing else in the
   bucket is touched.
