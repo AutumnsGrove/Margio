@@ -73,6 +73,13 @@ gid="$(read_env INK_GID || true)"
 uid="${uid:-1000}"
 gid="${gid:-1000}"
 
+# The backup target line is this script's to add, never to rewrite, so changing the bucket is an edit to
+# the line rather than a code change (docs/INSTALL.md).
+if ! grep -q '^INK_BACKUP_REMOTE=' "$ENV_FILE"; then
+	printf 'INK_BACKUP_REMOTE=r2inkcrypt:\n' >>"$ENV_FILE"
+	log "added INK_BACKUP_REMOTE=r2inkcrypt: to .env"
+fi
+
 # ── 2. directories ──────────────────────────────────────────────────────────
 
 install -d -m 755 "$ROOT/data" "$ROOT/update-signal"
@@ -111,10 +118,17 @@ for unit in "${units[@]}"; do
 	install -m 644 "$tmp/$unit" "/etc/systemd/system/$unit"
 	log "installed /etc/systemd/system/$unit"
 done
-chmod +x "$ROOT/deploy/watcher/update.sh"
+backup_units=(ink-backup.service ink-backup.timer)
+for unit in "${backup_units[@]}"; do
+	sed -e "s|@INSTALL_DIR@|$ROOT|g" -e "s|@USER@|$DEPLOY_USER|g" \
+		"$ROOT/deploy/backup/$unit" >"$tmp/$unit"
+	install -m 644 "$tmp/$unit" "/etc/systemd/system/$unit"
+	log "installed /etc/systemd/system/$unit"
+done
+chmod +x "$ROOT/deploy/watcher/update.sh" "$ROOT/deploy/backup/backup.sh"
 systemctl daemon-reload
-systemctl enable --now ink-update.path ink-tick.timer >/dev/null
-log "enabled ink-update.path and ink-tick.timer"
+systemctl enable --now ink-update.path ink-tick.timer ink-backup.timer >/dev/null
+log "enabled ink-update.path, ink-tick.timer and ink-backup.timer"
 
 # ── 5. first run ────────────────────────────────────────────────────────────
 

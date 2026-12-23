@@ -1,6 +1,9 @@
 # Add this under `services:` in ~/Meridian/config.yaml. It follows the Polaris/Warbler
-# entries: a health probe on /healthz, the build version as a vital, and the control
-# actions allowed by /etc/meridian/targets.json.
+# entries: a health probe on /healthz, the build version and the last backup age as vitals, and
+# the control actions allowed by /etc/meridian/targets.json. `/healthz` is exempt from the
+# identity lock; `/api/status` is inside it, so the backup vital sends the operator's
+# Tailscale-User-Login as a literal header (the value is the host's INK_OWNER_LOGIN, never
+# this repository's placeholder; Meridian's config lives only on the box).
   - id: ink
     name: Inky Letters
     section: everyday
@@ -15,6 +18,13 @@
         equals: ok
       vitals:
         - {kind: json_field, label: build, url: "http://localhost:8902/healthz", path: version}
+        - kind: json_field
+          label: backup
+          url: http://localhost:8902/api/status
+          path: backup_age
+          auth:
+            header:
+              Tailscale-User-Login: you@example.com
     control:
       target: ink
       actions: [restart, stop, start, update]

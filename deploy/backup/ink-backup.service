@@ -1,0 +1,19 @@
+[Unit]
+Description=Inky Letters nightly backup (vault and database snapshot to R2)
+After=network-online.target
+Wants=network-online.target
+# A nightly timer that fires while the previous run is still going should skip, not stack; the journal and
+# the timer's state are the alarm instead of a unit silently disabled by the start limit.
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+# The deploy user, never root: the script runs one fixed sequence and reads rclone's config in that user's
+# home directory. The credentials never enter the container.
+User=@USER@
+WorkingDirectory=@INSTALL_DIR@
+Environment=PATH=/usr/local/bin:/usr/bin:/bin
+ExecStart=@INSTALL_DIR@/deploy/backup/backup.sh
+# The script's own bounds: snapshot 120 + upload 600 + read-back 120 + retention 60 each; this exceeds
+# their sum so a wedged run ends as a failure rather than a hung unit.
+TimeoutStartSec=1800

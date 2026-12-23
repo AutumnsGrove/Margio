@@ -64,6 +64,8 @@ jobs:
         run: make fuzz-smoke FUZZTIME=10s
       - name: Watcher tests
         run: make test-watcher
+      - name: Backup tests
+        run: make test-backup
       - name: govulncheck
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...
       - name: Compile for the potato

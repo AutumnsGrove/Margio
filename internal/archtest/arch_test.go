@@ -346,6 +346,8 @@ func TestScriptsParse(t *testing.T) {
 		"deploy/install.sh",
 		"deploy/watcher/update.sh",
 		"deploy/watcher/test.sh",
+		"deploy/backup/backup.sh",
+		"deploy/backup/test.sh",
 		"scripts/guard.sh",
 	} {
 		cmd := exec.CommandContext(context.Background(), "bash", "-n", filepath.Join(repoRoot(t), name))
@@ -359,6 +361,30 @@ func TestScriptsParse(t *testing.T) {
 	}
 	if info.Mode()&0o111 == 0 {
 		t.Error("deploy/install.sh is not executable")
+	}
+}
+
+func TestBackupUnits(t *testing.T) {
+	for _, name := range []string{
+		"deploy/backup/ink-backup.service",
+		"deploy/backup/ink-backup.timer",
+	} {
+		body := repoFile(t, name)
+		if !strings.Contains(body, "Inky Letters") {
+			t.Errorf("%s is not an Inky Letters backup unit template", name)
+		}
+		if name != "deploy/backup/ink-backup.timer" && !strings.Contains(body, "@INSTALL_DIR@") {
+			t.Errorf("%s does not use the install dir placeholder", name)
+		}
+	}
+	for _, name := range []string{"deploy/backup/backup.sh", "deploy/backup/test.sh"} {
+		info, err := os.Stat(filepath.Join(repoRoot(t), name))
+		if err != nil {
+			t.Fatalf("stat %s: %v", name, err)
+		}
+		if info.Mode()&0o111 == 0 {
+			t.Errorf("%s is not executable", name)
+		}
 	}
 }
 
