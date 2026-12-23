@@ -535,30 +535,38 @@ export class InkSession {
         this.afterSyncWork = this.afterSync(report);
       },
       onFailure: (err) => {
-        // An unresolved conflict outranks a failed pass; refused ops outrank a network failure because
-        // Try again can never resend them, so the banner must keep saying so.
-        if (this.conflicts.length > 0) {
-          this.syncDot = 'conflict';
-          this.syncReason = null;
-          this.syncRetryable = true;
-          return;
-        }
-        if (this.outboxFailed > 0) {
-          this.syncDot = 'failed';
-          this.syncRetryable = false;
-          this.syncReason = refusedReason(this.outboxFailed);
-          return;
-        }
-        const failure = describeSyncFailure(err);
-        this.syncReason = failure.reason;
-        this.syncRetryable = true;
-        this.syncDot = failure.dot;
+        void this.handleSyncFailure(err);
       },
       onBusy: () => {
         // Another tab is flushing this origin's outbox; this tab's next trigger or poll catches up.
         if (this.syncDot === 'syncing') this.syncDot = 'saved';
       },
     });
+  }
+
+  /** Settles the state after a failed pass. The outbox is read first: a pass can record a refusal (or a
+   *  conflict) and then throw later (e.g. the following pull fails), and automatic loop passes only come
+   *  through here — deciding from stale in-memory counts would hide the refused entries. */
+  private async handleSyncFailure(err: unknown): Promise<void> {
+    await this.refreshOutbox();
+    // An unresolved conflict outranks a failed pass; refused ops outrank a network failure because Try
+    // again can never resend them, so the banner must keep saying so.
+    if (this.conflicts.length > 0) {
+      this.syncDot = 'conflict';
+      this.syncReason = null;
+      this.syncRetryable = true;
+      return;
+    }
+    if (this.outboxFailed > 0) {
+      this.syncDot = 'failed';
+      this.syncRetryable = false;
+      this.syncReason = refusedReason(this.outboxFailed);
+      return;
+    }
+    const failure = describeSyncFailure(err);
+    this.syncReason = failure.reason;
+    this.syncRetryable = true;
+    this.syncDot = failure.dot;
   }
 
   /** After one sync pass: refresh the list and the conflict queue, then settle the status dot. */
