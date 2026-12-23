@@ -11,7 +11,10 @@
     <meta name="theme-color" content="#15120f" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <!-- `default`, not `black-translucent`: on iOS 26+ a translucent status bar makes a Home Screen app
+         size its viewport one status-bar tall short in portrait (a dead strip at the bottom, issue #30).
+         With default the status bar takes its own strip above the viewport, coloured by theme-color. -->
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="apple-mobile-web-app-title" content="Inky Letters" />
     <!-- One master, web/static/app-icon.svg; the rest is generated and committed. iOS reads only the opaque
          touch icon for the Home Screen and ignores an SVG. The service worker is S8a. -->

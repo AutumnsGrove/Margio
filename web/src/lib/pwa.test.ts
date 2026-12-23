@@ -1,8 +1,13 @@
+import { readFileSync } from 'node:fs';
+
 import { describe, expect, it } from 'vitest';
 
 import manifestText from '../../static/manifest.webmanifest?raw';
 import appHtml from '../app.html?raw';
 import masterSvg from '../../static/app-icon.svg?raw';
+
+// Read the stylesheet from disk: a ?raw import of a processed .css file is empty under Vitest.
+const appCss = readFileSync(new URL('../app.css', import.meta.url), 'utf8');
 
 // The manifest half of the installable-app rule (homelab project-start 2.16): the manifest is installable,
 // every icon it names exists at the size it claims, maskable art has its own entries and never shares a file
@@ -113,5 +118,19 @@ describe('the document head', () => {
   it('sad: the touch icon is a PNG that exists at 180, because iOS ignores an SVG', () => {
     expect(staticFiles).toContain('/static/apple-touch-icon.png');
     expect(pngSize('/apple-touch-icon.png')).toBe('180x180');
+  });
+
+  it('happy: the installed-app frame keeps its full height on iOS (issue #30)', () => {
+    // black-translucent made iOS 26+ Home Screen apps size the viewport short by the status bar; the
+    // default style puts the status bar in its own strip, and standalone takes 100vh for the frame.
+    expect(appHtml).toContain(
+      '<meta name="apple-mobile-web-app-status-bar-style" content="default" />',
+    );
+    expect(appHtml).not.toMatch(
+      /name="apple-mobile-web-app-status-bar-style" content="black-translucent"/,
+    );
+    expect(appCss).toMatch(
+      /@media \(display-mode: standalone\), \(display-mode: fullscreen\) \{[\s\S]*?height: 100vh;/,
+    );
   });
 });
