@@ -1160,6 +1160,27 @@ pre.mermaid {
   }
 }
 
+/* A newer shell is ready (G10, issue #30): visible on every screen, so a deploy is never hidden behind
+   Settings > Sync. Tapping Update refreshes the worker's cached shell and reloads. */
+.update-bar {
+  position: fixed;
+  top: calc(8px + var(--safe-top));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: calc(100vw - 24px);
+  padding: 6px 8px 6px 14px;
+  background: var(--raised);
+  border: 1px solid var(--accent-line);
+  border-radius: 999px;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.5);
+  font-size: 13px;
+  white-space: nowrap;
+}
+
 .sr-only {
   position: absolute;
   width: 1px;

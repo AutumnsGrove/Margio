@@ -1,5 +1,6 @@
 <script lang="ts">
   import { Pencil, Plus, Trash } from '@lucide/svelte';
+  import { onDestroy } from 'svelte';
 
   import type { InkSession } from '../app/session.svelte';
 
@@ -7,6 +8,7 @@
 
   let editing = $state<string | null>(null);
   let draft = $state('');
+  let editStart = $state('');
   let adding = $state(false);
   let newKey = $state('');
   let newValue = $state('');
@@ -16,7 +18,20 @@
   function startEdit(key: string, value: string, list: boolean): void {
     editing = key;
     draft = list ? value.split('\n').join(', ') : value;
+    editStart = draft;
   }
+
+  // A changed property value or a half-typed new row is a draft: tell the session so an update reload
+  // never discards it.
+  $effect(() => {
+    session.propDraftDirty =
+      (editing !== null && draft !== editStart) ||
+      (adding && (newKey.trim() !== '' || newValue.trim() !== ''));
+  });
+
+  onDestroy(() => {
+    session.propDraftDirty = false;
+  });
 
   async function saveEdit(key: string, list: boolean): Promise<void> {
     const value = list

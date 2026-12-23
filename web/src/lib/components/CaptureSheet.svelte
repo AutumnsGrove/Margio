@@ -19,6 +19,11 @@
 
   const dest = $derived(session.captureDest);
   const folder = $derived(session.captureFolder);
+
+  // The draft lives only in this sheet: tell the session so a reload never discards typed words.
+  $effect(() => {
+    session.captureDraftDirty = title.trim() !== '' || text.trim() !== '';
+  });
   const todayPath = $derived(session.todayInfo?.path ?? 'today');
   const offline = $derived(session.syncDot === 'offline');
 
@@ -50,6 +55,7 @@
   });
 
   onDestroy(() => {
+    session.captureDraftDirty = false;
     opener?.focus?.();
   });
 

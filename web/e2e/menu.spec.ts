@@ -1,6 +1,13 @@
 import { expect, test, type Page } from '@playwright/test';
 
-import { afterPush, dismissCapture, openApp, openNote } from './helpers';
+import {
+  afterPush,
+  captureNote,
+  dismissCapture,
+  openApp,
+  openNote,
+  syntheticTitle,
+} from './helpers';
 
 /** Starts a new note through the capture sheet and opens it from the note list. */
 async function newNote(page: Page): Promise<void> {
@@ -106,6 +113,28 @@ test.describe('the note menu', () => {
       .click();
     await deleteOpenNote(page);
     await openFromList(page, 'Beta note');
+    await deleteOpenNote(page);
+  });
+
+  test('renaming the open note keeps an unsaved property edit', async ({ page }) => {
+    await openApp(page);
+    const title = syntheticTitle('Prop draft');
+    await captureNote(page, {
+      dest: 'New note',
+      title,
+      text: '---\nmood: calm\n---\n\nA note with a property.',
+    });
+    await openNote(page, title);
+    const row = page.locator('.prop[data-prop-key="mood"]');
+    await row.getByRole('button', { name: 'Edit mood' }).click();
+    const input = row.getByRole('textbox', { name: 'Value for mood' });
+    await input.fill('sunny draft');
+
+    // A rename changes the path of the same open note; the property editor must not remount or lose it.
+    await renameOpenNote(page, `${title} renamed`);
+    await expect(
+      page.locator('.prop[data-prop-key="mood"]').getByRole('textbox', { name: 'Value for mood' }),
+    ).toHaveValue('sunny draft');
     await deleteOpenNote(page);
   });
 

@@ -46,6 +46,7 @@ import { SyncLoop, originLock } from '../sync/loop';
 import { recentPaths, textBytes, type SizingMode } from '../sync/sizing';
 import type { OutboxEntry, VersionRow } from '../sync/types';
 import { describeSyncFailure } from './syncstatus';
+import { canAutoUpdate, claimAutoUpdate, stillSafeToReload } from './updates';
 import { buildZip, exportName } from './zip';
 import {
   deviceLabel,
@@ -147,6 +148,9 @@ export class InkSession {
   deviceId = $state('');
   notes = $state<NoteSummary[]>([]);
   currentPath = $state<string | null>(null);
+  /** Changes only when a note is opened, not when the open note's path changes (rename/move), so a
+   *  property draft survives a rename and a note switch still clears it (issue #30 follow-up). */
+  noteIdentity = $state(0);
   content = $state('');
   savedContent = $state('');
   reading = $state(false);
@@ -236,6 +240,11 @@ export class InkSession {
 
   // --- capture, daily notes and the slip box (D42, D74, D75) -------------------------------------------
   captureOpen = $state(false);
+  /** True while the capture sheet holds typed words (its inputs are local to the sheet). */
+  captureDraftDirty = $state(false);
+  /** True while the note's rename or a property edit/new row holds typed words. */
+  renameDraftDirty = $state(false);
+  propDraftDirty = $state(false);
   captureDest = $state<CaptureDest>('note');
   captureFolder = $state('Inbox');
   dailyDate = $state('');
@@ -332,6 +341,7 @@ export class InkSession {
         (this.syncDot === 'offline' || this.syncDot === 'failed');
       if (this.screen === 'firstsync' && complete) this.screen = 'note';
       this.ready = true;
+      this.maybeAutoUpdateOnBoot();
     }
   }
 
@@ -503,8 +513,49 @@ export class InkSession {
     if (this.build !== '' && build !== this.build) this.stale = true;
   }
 
-  /** The reload banner's button: bring the worker's cached shell up to date, then reload (G10). */
+  /** Any component-local text draft (capture sheet, note rename, property editor) holds typed words. */
+  private textDraftDirty(): boolean {
+    return this.captureDraftDirty || this.renameDraftDirty || this.propDraftDirty;
+  }
+
+  /**
+   * A cold open may load a cached shell the server has since replaced (G10). Refresh it and reload once,
+   * before anything is being typed; guarded per target build in sessionStorage so a shell that cannot
+   * refresh never loops. A shell that goes stale while the app is open shows the update bar instead.
+   */
+  private maybeAutoUpdateOnBoot(): void {
+    if (
+      !canAutoUpdate({
+        stale: this.stale,
+        ready: this.ready,
+        saving: this.saveTimer !== null,
+        dirty: this.content !== this.savedContent,
+        draft: this.textDraftDirty(),
+      })
+    ) {
+      return;
+    }
+    const target = this.serverBuild || this.build;
+    const storage = typeof sessionStorage !== 'undefined' ? sessionStorage : null;
+    if (!claimAutoUpdate(storage, target)) return;
+    void this.reloadApp();
+  }
+
+  /** The reload banner's button (and the update bar's): flush what is typed, refresh the cached shell,
+   *  then reload (G10). Never loses a word: a component draft blocks the reload, and the editor must be
+   *  saved to the replica before the reload can proceed. A focused but saved editor does not block. */
   async reloadApp(): Promise<void> {
+    if (this.textDraftDirty()) {
+      this.toast = { message: 'Save or close your draft first, then update.' };
+      return;
+    }
+    const saved = await this.flushSave();
+    if (!saved || !stillSafeToReload(this.textDraftDirty(), this.content !== this.savedContent)) {
+      this.toast = {
+        message: 'That change is not saved on this device yet. Try again in a moment.',
+      };
+      return;
+    }
     const sw = typeof navigator !== 'undefined' ? navigator.serviceWorker : undefined;
     const controller = sw?.controller;
     if (controller) {
@@ -517,6 +568,14 @@ export class InkSession {
         };
         controller.postMessage({ type: 'refresh-shell' }, [channel.port2]);
       });
+    }
+    // Typing can start while the worker refreshes (up to 2 s): check again right before reloading.
+    if (!stillSafeToReload(this.textDraftDirty(), this.content !== this.savedContent)) {
+      this.toast = {
+        message:
+          'You started typing while the update was preparing. Finish or save it, then update.',
+      };
+      return;
     }
     if (typeof location !== 'undefined') location.reload();
   }
@@ -782,6 +841,7 @@ export class InkSession {
       return;
     }
     this.currentPath = path;
+    this.noteIdentity++;
     this.applySizing();
     this.content = content;
     this.savedContent = this.content;
@@ -829,16 +889,17 @@ export class InkSession {
     }, 900);
   }
 
-  /** Writes the current content through the sync client (local replica + outbox) and pushes. */
-  async flushSave(): Promise<void> {
+  /** Writes the current content through the sync client (local replica + outbox) and pushes. Returns
+   *  whether the words are now safe on this device (true when there was nothing to save). */
+  async flushSave(): Promise<boolean> {
     if (this.saveTimer) {
       clearTimeout(this.saveTimer);
       this.saveTimer = null;
     }
-    if (!this.client || !this.currentPath) return;
+    if (!this.client || !this.currentPath) return true;
     if (this.content === this.savedContent) {
       if (this.syncDot === 'saving') this.syncDot = 'saved';
-      return;
+      return true;
     }
     const path = this.currentPath;
     const text = this.content;
@@ -851,7 +912,7 @@ export class InkSession {
         } catch {
           this.toast = { message: 'Connect once to bring this note here before editing it.' };
           if (this.syncDot !== 'syncing') this.syncDot = 'offline';
-          return;
+          return false;
         }
       }
       if (existing && !existing.deleted) await this.client.update(path, text);
@@ -859,8 +920,10 @@ export class InkSession {
       this.savedContent = text;
       if (this.syncDot !== 'syncing') this.syncDot = 'saved';
       this.pushSoon();
+      return true;
     } catch {
       this.syncDot = 'failed';
+      return false;
     }
   }
 

@@ -1468,6 +1468,46 @@ one status-bar tall (62 px on her iPhone) showed at the bottom in every screen a
 - **Tests.** `web/src/lib/pwa.test.ts` pins the `default` status-bar meta (and no `black-translucent`) and
   the standalone `100vh` rule; the phone Playwright safe-area cases still pass with the variables.
 
+## D86 — The installed app updates its shell itself (G10 follow-up)
+
+Settled 2026-12-23 from the r152-to-r177 stale-shell incident she hit while testing the phone frame: the
+installed app stayed on a cached shell for days because it resumed without navigating, and the only Reload
+button was in Settings > Sync.
+
+- **Component drafts are tracked, not focus.** Three component-local text drafts report to the session
+  and clear on unmount: the capture sheet's title/text (`captureDraftDirty`), the note title rename
+  (`renameDraftDirty`), and the property editor's changed value or half-typed new row (`propDraftDirty`,
+  remounted by `{#key session.noteIdentity}` (incremented only in `openNote`, not on rename/move) so
+  switching notes clears it and a same-note path change keeps the editor and its draft).
+  `textDraftDirty()` is true while any holds words, so focus moving off a field (or an iOS button tap that
+  does not blur the editor) cannot hide a draft. The CodeMirror editor's words are covered by
+  `content !== savedContent`, so a focused but saved editor does **not** block an update.
+- **Cold open updates silently, once.** After boot is ready, if the shell is stale against the server's
+  build (the `X-Ink-Build` header on the status call), `canAutoUpdate` requires clean state — not saving,
+  content equal to the saved content, and no text draft. `claimAutoUpdate` records the
+  target build in sessionStorage (`ink-auto-update-for`), so a shell that cannot refresh is never reloaded
+  in a loop; the app then runs `reloadApp` (below). If auto-update cannot run, the update bar is the
+  fallback.
+- **A visible update bar on every screen.** Whenever the shell is stale and the app is ready, Shell renders
+  a fixed pill at the top (`role="status"`, "A new version is ready" + **Update**), positioned below the
+  top safe-area inset. The Settings > Sync banner still names both builds and offers Reload; the
+  app-wide pill is what makes a deploy visible without hunting. Detection needs no new polling: the sync
+  loop already runs a pass on `visibilitychange` → visible, so a resumed app sees the new server build in
+  the response header and marks itself stale.
+- **Reloading refuses to lose a draft.** `reloadApp` first refuses while any text draft is dirty (a toast
+  says to save or close the draft); then it awaits `flushSave`, which returns whether the words are safe
+  on this device (true when nothing was pending; false when hydration or the local write failed instead of
+  swallowing it), and checks `content === savedContent`. Only when both hold does it ask the worker to
+  `refresh-shell`; **after that wait (up to 2 s) it checks `stillSafeToReload` again** — any text draft or
+  unsaved editor words — in case typing started in the meantime, and aborts with a toast instead of
+  reloading if so. Otherwise it reloads, and the update bar stays on any abort.
+- **Tests.** `web/src/lib/app/updates.test.ts` pins the clean-state rules (including a typed draft
+  blocking auto-update) and the per-target claim (happy, bad, sad). `web/e2e/conflict.spec.ts`'s G10
+  coverage is four cases: a cold open silently updates a cached older shell; a stale shell shows the
+  update bar everywhere and Update reloads; the Settings > Sync banner still names both builds and its
+  Reload works; and a typed capture draft (focus moved off the textarea) blocks Update and survives with
+  the sheet still holding the words.
+
 ## D87 — Sync's empty lists were null, a retry control, and honest failure reasons (issue #35)
 
 Settled 2026-12-23 from her report that the phone PWA said it was Offline with Tailscale on, held notes
@@ -1494,4 +1534,3 @@ locally that would not go, and offered no way to force a reconnect.
   device card gains **Waiting to send** (pending outbox count, refreshed after each local write and pass).
   `web/e2e/sync.spec.ts` covers both: a deterministic failed fetch shows the reason and recovers via Try
   again, and a note captured offline waits (count 1) then reaches the server on reconnect.
-
