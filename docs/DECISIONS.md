@@ -1444,3 +1444,27 @@ chrome was stretched thin and the top was not usable.
   padding (More, Today), the drawer ending above the tab bar, the capture sheet and toast clearance, and the
   16 px input sizes.
 
+## D85 — The iOS bottom band: default status bar, standalone 100vh, no root overflow lock (issue #30 follow-up)
+
+Settled 2026-12-23 from her r177 screenshots: the top sat right after the safe-area fix, but a dead band
+one status-bar tall (62 px on her iPhone) showed at the bottom in every screen and sheet.
+
+- **Cause: the iOS 26+ Home Screen standalone viewport regression** with `apple-mobile-web-app-status-bar-style:
+  black-translucent` + `viewport-fit=cover`: at launch the layout viewport is sized short by the top
+  inset (`100dvh`, `innerHeight`, fixed `bottom: 0` all stop a status bar above the screen bottom) while the
+  safe-area numbers still read normally. It also explained the old r152 shell's blurred top before the
+  safe-area fix.
+- **The status bar style becomes `default`.** Content starts below the status bar (painted with `theme-color`
+  #15120f), so the viewport is never sized under it and the bottom lands flush on the screen. iOS bakes this
+  meta into an already-installed icon, so existing icons keep the old style until re-added; the CSS fix
+  below covers them in the meantime.
+- **Standalone takes `100vh` for the root and `.app`.** In `@media (display-mode: standalone), (display-mode:
+  fullscreen)`, `html, body, .app { height: 100vh }`: `100vh` is the full screen height in that context and
+  makes iOS grow a short viewport to full screen (the browser-tab rule stays `100dvh`). Fixed elements
+  (`position: fixed; bottom: 0`) then follow.
+- **`html, body { overflow: hidden }` is reverted** (it came in with D84): the root can stay scroll-free
+  because `.app` is `overflow: hidden`, and locking the root is one of the things reported to stop iOS
+  growing a short standalone viewport. `overscroll-behavior: none` and `text-size-adjust: 100%` stay.
+- **Tests.** `web/src/lib/pwa.test.ts` pins the `default` status-bar meta (and no `black-translucent`) and
+  the standalone `100vh` rule; the phone Playwright safe-area cases still pass with the variables.
+

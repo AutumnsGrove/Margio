@@ -44,7 +44,6 @@ html,
 body {
   margin: 0;
   height: 100%;
-  overflow: hidden;
   overscroll-behavior: none;
 }
 
@@ -103,6 +102,18 @@ select {
   display: grid;
   grid-template-columns: 60px 1fr;
   overflow: hidden;
+}
+
+/* iOS Home Screen apps with a translucent status bar can size the page one status bar short in portrait,
+   leaving a dead strip at the bottom as tall as the top safe area (issue #30 follow-up). There 100vh is
+   the full screen, so an installed app takes 100vh for the root and frame and iOS grows the view to match
+   within a second; a browser tab keeps 100dvh. */
+@media (display-mode: standalone), (display-mode: fullscreen) {
+  html,
+  body,
+  .app {
+    height: 100vh;
+  }
 }
 
 /* Phone layout: one column, bottom tab bar (docs/BUILD.md §8 S4; breakpoint 760px). */
