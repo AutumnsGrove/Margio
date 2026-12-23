@@ -1468,3 +1468,30 @@ one status-bar tall (62 px on her iPhone) showed at the bottom in every screen a
 - **Tests.** `web/src/lib/pwa.test.ts` pins the `default` status-bar meta (and no `black-translucent`) and
   the standalone `100vh` rule; the phone Playwright safe-area cases still pass with the variables.
 
+## D87 — Sync's empty lists were null, a retry control, and honest failure reasons (issue #35)
+
+Settled 2026-12-23 from her report that the phone PWA said it was Offline with Tailscale on, held notes
+locally that would not go, and offered no way to force a reconnect.
+
+- **Root cause: empty Go slices encoded as `null`.** `store.txn.LogSince` and `LiveFiles` declared `var out
+  []T`, so a quiet sync pass answered `{"ops":null}` (and an empty vault's snapshot `{"files":null}`). The
+  TypeScript client read `page.ops.length` / `ops.find` on that null, threw a `TypeError` inside the sync
+  loop, and `SyncLoop` reports any throw as a failed pass — so the app showed **Offline** even with the
+  network and Tailscale fine, and every "nothing new" pass crashed the same way. Fixed in the stores
+  (`out := []T{}`), in `MemStore.LogSince`, and normalised in `Engine.Since`/`Snapshot`; pinned by
+  `TestEmptyCollectionsAreArrays` (ops/files/notes/results/tags, including a since at the head) and
+  `TestSinceAndSnapshotEmptyAreNonNil`. Server contract: every JSON array is `[]`, never `null`.
+- **Honest failure reasons.** `web/src/lib/app/syncstatus.ts` maps a failed pass to the dot and sentence
+  Settings > Sync shows: `TypeError`/`AbortError` → **Offline**, "Could not reach the server. Check that
+  Tailscale is connected on this device."; `ApiError` 401/403 → **Could not send**, "The server refused
+  this device (…). Tailscale may not be passing your login through."; 5xx → "The server had a problem (…).";
+  other statuses → "The server answered N."; anything else → a generic sentence. It never echoes the error
+  message (client errors can contain a note path). A recorded conflict still outranks a failed pass, and a
+  successful pass clears the reason. Unit tests cover offline, refused, 5xx, other and path-safety cases.
+- **A way to force a retry and see the queue.** Settings > Sync gets a **Sync now** button (always,
+  disabled while syncing) that calls `session.syncNow()` → `loop.now()`, cancelling backoff and running a
+  pass immediately; when the state is offline/failed a banner shows the reason with **Try again**; the
+  device card gains **Waiting to send** (pending outbox count, refreshed after each local write and pass).
+  `web/e2e/sync.spec.ts` covers both: a deterministic failed fetch shows the reason and recovers via Try
+  again, and a note captured offline waits (count 1) then reaches the server on reconnect.
+
