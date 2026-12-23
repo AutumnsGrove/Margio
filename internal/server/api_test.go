@@ -9,8 +9,11 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/AutumnsGrove/ink/internal/store"
 	"github.com/AutumnsGrove/ink/internal/sync"
@@ -307,6 +310,88 @@ func TestAPIBadRequests(t *testing.T) {
 	rec = requestBody(t, h, http.MethodPost, "/api/contents/batch", body, writeHeaders(nil))
 	if rec.Code != http.StatusBadRequest {
 		t.Errorf("too many hashes = %d", rec.Code)
+	}
+}
+
+func TestStatusBackupAgeHappy(t *testing.T) {
+	dir := t.TempDir()
+	s, err := store.Open(t.Context(), dir)
+	if err != nil {
+		t.Fatalf("store.Open: %v", err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	fixed := time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	h := New("r99.abc1234", log, testStatic(), testConfig(), WithData(s, sync.New(s)),
+		WithClock(func() time.Time { return fixed })).Handler()
+
+	backupAge := func() string {
+		t.Helper()
+		rec := request(t, h, http.MethodGet, "/api/status", "example.test", authed())
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d: %s", rec.Code, rec.Body.String())
+		}
+		var body struct {
+			BackupAge string `json:"backup_age"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+			t.Fatalf("status body: %v", err)
+		}
+		return body.BackupAge
+	}
+
+	if got := backupAge(); got != "none yet" {
+		t.Errorf("no heartbeat: backup_age = %q, want %q", got, "none yet")
+	}
+	hb := filepath.Join(dir, "backups", "heartbeat")
+	if err := os.WriteFile(hb, []byte("2026-12-23T10:00:00Z\n"), 0o600); err != nil {
+		t.Fatalf("write heartbeat: %v", err)
+	}
+	twoHoursAgo := fixed.Add(-2*time.Hour - 5*time.Minute)
+	if err := os.Chtimes(hb, twoHoursAgo, twoHoursAgo); err != nil {
+		t.Fatalf("chtimes heartbeat: %v", err)
+	}
+	if got := backupAge(); got != "2h ago" {
+		t.Errorf("2h old heartbeat: backup_age = %q, want %q", got, "2h ago")
+	}
+	threeDaysAgo := fixed.Add(-72 * time.Hour)
+	if err := os.Chtimes(hb, threeDaysAgo, threeDaysAgo); err != nil {
+		t.Fatalf("chtimes heartbeat: %v", err)
+	}
+	if got := backupAge(); got != "3d ago" {
+		t.Errorf("3d old heartbeat: backup_age = %q, want %q", got, "3d ago")
+	}
+}
+
+func TestStatusBackupAgeSad(t *testing.T) {
+	dir := t.TempDir()
+	s, err := store.Open(t.Context(), dir)
+	if err != nil {
+		t.Fatalf("store.Open: %v", err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	// Make the heartbeat unreadable by replacing backups/ with a plain file: status still answers,
+	// with a label that does not pretend a backup exists.
+	if err := os.RemoveAll(filepath.Join(dir, "backups")); err != nil {
+		t.Fatalf("remove backups: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "backups"), []byte("x"), 0o600); err != nil {
+		t.Fatalf("write backups file: %v", err)
+	}
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	h := New("r99.abc1234", log, testStatic(), testConfig(), WithData(s, sync.New(s))).Handler()
+	rec := request(t, h, http.MethodGet, "/api/status", "example.test", authed())
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d: %s", rec.Code, rec.Body.String())
+	}
+	var body struct {
+		BackupAge string `json:"backup_age"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("status body: %v", err)
+	}
+	if body.BackupAge != "unknown" {
+		t.Errorf("unreadable heartbeat: backup_age = %q, want %q", body.BackupAge, "unknown")
 	}
 }
 

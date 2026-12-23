@@ -14,9 +14,6 @@ import (
 	"github.com/AutumnsGrove/ink/internal/store"
 )
 
-// backupHeartbeatStale is how old the nightly backup heartbeat may be before doctor calls it a failure.
-const backupHeartbeatStale = 48 * time.Hour
-
 type doctorCheck struct {
 	name   string
 	status string // "ok", "warn" or "fail"
@@ -188,20 +185,19 @@ func checkDatabase(ctx context.Context, dir string) doctorCheck {
 	return doctorCheck{"database", "ok", path + " is 0600 and readable"}
 }
 
-// checkBackupHeartbeat looks at data/backups/heartbeat, which the S10 nightly backup writes. Until that
-// job exists an absent heartbeat is a warning, not a failure; a heartbeat that exists and has gone stale
-// is a failure, because it means backups stopped.
+// checkBackupHeartbeat looks at data/backups/heartbeat, which the nightly backup writes after a run
+// succeeds (docs/INSTALL.md). An absent heartbeat is only a warning — a fresh install has not had its
+// first night yet — while a heartbeat that exists and has gone stale is a failure, because backups stopped.
 func checkBackupHeartbeat(dir string) doctorCheck {
-	path := dir + "/backups/heartbeat"
-	info, err := os.Stat(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return doctorCheck{"backup heartbeat", "warn", "none yet (S10 adds the nightly backup job)"}
-	}
+	at, ok, err := store.BackupHeartbeat(dir)
 	if err != nil {
-		return doctorCheck{"backup heartbeat", "fail", fmt.Sprintf("%s cannot be read: check the ./data mount", path)}
+		return doctorCheck{"backup heartbeat", "fail", fmt.Sprintf("%s cannot be read: check the ./data mount", dir)}
 	}
-	age := time.Since(info.ModTime())
-	if age > backupHeartbeatStale {
+	if !ok {
+		return doctorCheck{"backup heartbeat", "warn", "none yet: the nightly backup has not run on this box"}
+	}
+	age := time.Since(at)
+	if age > store.BackupHeartbeatStale {
 		return doctorCheck{
 			"backup heartbeat", "fail",
 			fmt.Sprintf("last backup was %s ago: check ink-backup.timer and the backup log", age.Round(time.Hour)),
