@@ -1375,3 +1375,43 @@ Fixed 2026-12-22 after the pi-review round and the first e2e run on PR #27.
   read too. Previously a sync that finished between the click and the first keystroke could reset the
   editor to the replica's older text and leave the debounced save with nothing to push (the CI e2e
   failure on `menu.spec` "delete confirms once"). Regression test in `session.test.ts`.
+
+## D83 — The S10 backup calls: crypt remote, key custody, bundle, tile line, schedule and drill
+
+Settled 2026-12-23 while building S10. She said to do all the Cloudflare work with the `cf` CLI ("you can
+use CF for all the cloudflare stuff, the cli ... lets make it happen. get started right away").
+
+- **Encryption: `rclone crypt` over a bucket-scoped remote.** `r2ink` is an R2 S3 remote for the
+  `ink-backups` bucket with a token carrying only *Workers R2 Storage Bucket Item Write* on that bucket;
+  `r2inkcrypt` is a `crypt` remote over `r2ink:ink-backups`. Both live only in the deploy user's
+  `~/.config/rclone/rclone.conf` (mode `0600`), never in the repository, the container or `.env`. The
+  bucket never holds plaintext notes, and revoking the token breaks the nightly job and nothing else.
+- **Key custody.** The job runs unattended on the potato, so the obscured crypt passphrase must sit in
+  that host rclone config; the passphrase's readable recovery copy is kept **off the potato** (her password
+  manager, with a copy written to her Mac the day it was made) so losing the box never loses the ability
+  to decrypt what it backed up. It is never in the repo, the container, a log or `.env`.
+- **`ink snapshot -out PATH`** names another snapshot inside the data directory (default
+  `backups/pre-update.db`), resolves it under `-data`, and refuses an absolute or escaping path. It opens
+  the written copy again with `store.Readable` before reporting success. The nightly job writes
+  `backups/nightly.db` so it can never satisfy the watcher's "`pre-update.db` exists" check.
+- **One bundle a night: `ink-YYYY-MM-DD.tar.gz`** with `ink.db` (the snapshot) at the root and `vault/`
+  (notes, paths verbatim) and `blobs/` (attachment bytes by hash, D63 — they live outside the vault)
+  beside it, so restoring is extracting into an empty data directory. The archive is checked with `tar -tzf` before upload; `rclone copyto` (never `sync`) sends it
+  through the crypt remote; the object is read back and its SHA-256 compared with the local bundle;
+  retention keeps the newest 30 matches of `ink-*.tar.gz` and deletes the rest; nothing else in the
+  bucket is touched.
+- **Heartbeat: `data/backups/heartbeat`**, a UTC timestamp written atomically on success only. The store
+  owns the path and threshold (`Store.BackupHeartbeat`, `BackupHeartbeatStale` = 48 h); `doctor` keeps a
+  missing heartbeat as a warning (a fresh install has not had its first night) and a heartbeat older than
+  48 h as a failure.
+- **The tile line** is `GET /api/status`'s `backup_age`: `"2h ago"`, `"3d ago"`, `"none yet"` or
+  `"unknown"` when the heartbeat cannot be read. Meridian's tile shows it as a `backup` vital; because
+  `/api/status` is inside the identity lock, that probe sends `Tailscale-User-Login` in Meridian's auth
+  header (Meridian's config is host-only; the repo snippet carries a placeholder login).
+- **Schedule: 04:10 with `RandomizedDelaySec=20min`, `Persistent=true`** — after Harbor (03:10), Sepia
+  (03:30), Cinnabar and Pixelsort (03:40) and Glimmer (03:50), and off the hour.
+- **The drill**: pull the newest bundle into an empty directory; compare the vault's file count and
+  SHA-256 manifest against the live `data/vault/` and the restored server's `/api/sync/snapshot` (note
+  count and head hashes) against the live one; then push a newer note from a device whose cursor is above
+  the restored head and see the push accepted rather than a wipe (G12: `TestG12RestoreFromBackupDiffsInsteadOfWiping`).
+

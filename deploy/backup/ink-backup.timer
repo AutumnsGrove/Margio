@@ -1,0 +1,14 @@
+[Unit]
+Description=Inky Letters nightly backup at 04:10
+
+[Timer]
+# After the other backups on the board (Harbor 03:10, Sepia 03:30, Cinnabar and Pixelsort 03:40,
+# Glimmer 03:50), with jitter so a slow night does not line up with the clock.
+OnCalendar=*-*-* 04:10:00
+RandomizedDelaySec=20min
+# A box that was off at 04:10 takes the backup when it comes back rather than skipping the night.
+Persistent=true
+Unit=ink-backup.service
+
+[Install]
+WantedBy=timers.target

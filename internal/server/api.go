@@ -5,11 +5,14 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
+	"github.com/AutumnsGrove/ink/internal/store"
 	"github.com/AutumnsGrove/ink/internal/sync"
 	"github.com/AutumnsGrove/ink/internal/vault"
 )
@@ -96,13 +99,41 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 		writeStoreError(w, err)
 		return
 	}
+	at, ok, hbErr := s.data.BackupHeartbeat()
 	writeJSON(w, http.StatusOK, map[string]any{
 		"version":        s.version,
 		"notes":          st.Notes,
 		"attachments":    st.Attachments,
 		"head_seq":       st.HeadSeq,
 		"schema_version": st.SchemaVersion,
+		"backup_age":     backupAgeLabel(s.now(), at, ok, hbErr),
 	})
+}
+
+// backupAgeLabel is the one-line backup heartbeat the Meridian tile carries: the age of the last
+// successful nightly backup, or a plain word when there is no heartbeat yet or it cannot be read. It is
+// derived from data/backups/heartbeat, the file the backup job writes after a run succeeds.
+func backupAgeLabel(now, at time.Time, ok bool, err error) string {
+	switch {
+	case err != nil:
+		return "unknown"
+	case !ok:
+		return "none yet"
+	}
+	age := now.Sub(at)
+	if age < 0 {
+		age = 0
+	}
+	switch {
+	case age < time.Minute:
+		return "just now"
+	case age < time.Hour:
+		return fmt.Sprintf("%dm ago", int(age/time.Minute))
+	case age < store.BackupHeartbeatStale:
+		return fmt.Sprintf("%dh ago", int(age/time.Hour))
+	default:
+		return fmt.Sprintf("%dd ago", int(age/(24*time.Hour)))
+	}
 }
 
 // handleToday answers the logical day and the home-zone capture time (D42, D75). The settings live in

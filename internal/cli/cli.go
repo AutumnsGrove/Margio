@@ -66,7 +66,7 @@ func usage(w io.Writer) {
 Usage:
   ink serve [-addr 127.0.0.1:8902]   run the server
   ink healthcheck [-addr host:port]  ask the local /healthz whether it is up
-  ink snapshot [-data DIR]           snapshot the database with VACUUM INTO (no-op before one exists)
+  ink snapshot [-data DIR] [-out PATH] snapshot the database with VACUUM INTO (no-op before one exists)
   ink doctor [-data DIR] [-env FILE] check binding, data dir, .env, database and backup heartbeat
   ink reindex [-data DIR]            rebuild the index and heads from the vault directory
   ink version                        print the build string
@@ -231,14 +231,21 @@ func dataDirFromEnv() string {
 	return "./data"
 }
 
-// runSnapshot writes a consistent database copy with VACUUM INTO to data/backups/pre-update.db, the file
-// the update watcher restores on a failed update (docs/UPDATE.md). While no database exists it is a
+// runSnapshot writes a consistent database copy with VACUUM INTO to backups/pre-update.db by default,
+// the file the update watcher restores on a failed update (docs/UPDATE.md). -out names another file
+// inside the data directory (the nightly backup uses backups/nightly.db so the two never collide), and
+// the copy is opened again as a database before success is reported. While no database exists it is a
 // successful no-op, which is what lets the S9 watcher call it before the data layer has ever run.
 func runSnapshot(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("snapshot", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	dataDir := fs.String("data", dataDirFromEnv(), "data directory (default from INK_DATA_DIR or ./data)")
+	out := fs.String("out", filepath.Join(store.BackupName, "pre-update.db"), "snapshot path inside the data directory")
 	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	if *out == "" || filepath.IsAbs(*out) || !filepath.IsLocal(*out) {
+		fmt.Fprintf(stderr, "ink: snapshot: -out %q must be a relative path inside the data directory\n", *out)
 		return 2
 	}
 	if _, err := os.Stat(store.DBPath(*dataDir)); errors.Is(err, os.ErrNotExist) {
@@ -254,9 +261,14 @@ func runSnapshot(ctx context.Context, args []string, stdout, stderr io.Writer) i
 		return 1
 	}
 	defer func() { _ = st.Close() }()
-	dest := filepath.Join(store.BackupDir(*dataDir), "pre-update.db")
+	dest := filepath.Join(*dataDir, *out)
 	if err := st.Snapshot(ctx, dest); err != nil {
 		fmt.Fprintf(stderr, "ink: snapshot: %v\n", err)
+		return 1
+	}
+	// The copy is a whole database or it is not a backup: open it before reporting success.
+	if err := store.Readable(ctx, dest); err != nil {
+		fmt.Fprintf(stderr, "ink: snapshot: %s is not readable as a database: %v\n", dest, err)
 		return 1
 	}
 	fmt.Fprintf(stdout, "snapshot: wrote %s\n", dest)

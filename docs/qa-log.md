@@ -534,3 +534,15 @@ Asked with previews during the S8b build:
   data afterwards.
 
 → D81.
+
+## Round 17 — 2026-12-23 — the S10 backups go-ahead
+
+Asked after the handoff read and the S10 plan review, while she was under the weather and wanted easy steps:
+
+- **S10 start and Cloudflare:** "thats relatively easy actually. you can use CF for all the cloudflare
+  stuff, the cli, its super easy to use and perfect for this. lets make it happen. get started right away"
+
+→ The `ink-backups` bucket, its scoped token and the rclone remotes were created with the `cf` CLI; the
+S10 calls (crypt remote and key custody, bundle layout, 04:10 + jitter, `backup_age` tile vital, drill
+shape) are D83.
+

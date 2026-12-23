@@ -22,7 +22,9 @@ values; the container receives only the runtime subset.
 | `INK_UPDATE_TAG` | watcher | Optional tag for the watcher to follow; default `latest` (only the host `.env` decides this; the app cannot) |
 
 Secrets (ingest tokens, and `OPENROUTER_KEY` if the AI slice lands) live in `.env` too, mode `0600`, names only
-in docs. The core app needs none.
+in docs. The core app needs none. The nightly backup's R2 token and crypt passphrase live only in the deploy
+user's `~/.config/rclone/rclone.conf` (mode `0600`) — never in the repo, the container or `.env` — and the
+passphrase's recovery copy is kept off the potato (see Backups below).
 
 ## Local check on a laptop
 
@@ -84,23 +86,129 @@ The container keeps everything under `/data`, which is the host's `~/ink/data`:
 | `vault/` | The vault directory: the `.md` files in their folders. **This is the truth** — deleting `ink.db` and running `ink reindex` rebuilds the index and heads from it (history is the only thing lost) |
 | `ink.db` (+ `-wal`, `-shm`) | SQLite (WAL, mode `0600`): the index (FTS5, links, tags) plus the version and sync history |
 | `blobs/` | Attachment bytes by content hash until S3c decides the vault layout (D63) |
-| `backups/` | `pre-update.db` (written by `ink snapshot`, the file the watcher restores on a failed update) and, from S10, the backup heartbeat |
+| `backups/` | `pre-update.db` (written by `ink snapshot`, the file the watcher restores on a failed update), `nightly.db` (the nightly backup's staging snapshot) and `heartbeat` (written by the nightly backup; doctor and the tile read it) |
 
 ```bash
 docker compose -f ~/ink/docker-compose.yml exec ink /ink doctor     # config, data dir, .env, db, heartbeat
 docker compose -f ~/ink/docker-compose.yml exec ink /ink snapshot   # VACUUM INTO /data/backups/pre-update.db
+docker compose -f ~/ink/docker-compose.yml exec ink /ink snapshot -out backups/nightly.db  # elsewhere inside /data
 docker compose -f ~/ink/docker-compose.yml exec ink /ink reindex    # rebuild from /data/vault (no-op if unchanged)
 ```
 
 `ink doctor` names each check and prints an actionable sentence for every failure; it never prints an `.env`
-value, only key names. A missing backup heartbeat is a warning until S10 lands the nightly job; a stale one
-is a failure. `ink snapshot` is a successful no-op while no database exists, which is what lets the S9
-watcher call it.
+value, only key names. A missing backup heartbeat is a warning (a fresh install has not had its first night
+yet); a heartbeat older than 48 hours is a failure. `ink snapshot` writes the copy by `VACUUM INTO`, opens it
+again as a database before reporting success, refuses a `-out` path outside the data directory, and is a
+successful no-op while no database exists, which is what lets the watcher call it.
 
 The server writes a note's bytes to `vault/` inside the same transaction that records its version and log
 row, and the filesystem watcher turns outside edits (a `.md` dropped into `vault/`) into `fs` versions
 within a second. The app's own writes do not echo back as `fs` versions: the watcher compares the file's
 hash with the recorded head.
+
+## Backups (S10)
+
+Nightly at **04:10** local time with up to 20 minutes of jitter (`ink-backup.timer`, `Persistent=true`),
+`ink-backup.service` runs `deploy/backup/backup.sh` as the deploy user — never root, because the credentials
+live in that user's rclone config. The job:
+
+1. takes a fresh database snapshot through the running container:
+   `docker compose exec -T ink /ink snapshot -data /data -out backups/nightly.db` (a separate file from the
+   watcher's `pre-update.db` so the two never collide);
+2. builds one bundle `ink-YYYY-MM-DD.tar.gz` holding `ink.db` (the snapshot), `vault/` (every note, paths
+   verbatim) and `blobs/` (every attachment's bytes by hash), and checks that the archive opens and carries
+   all three;
+3. uploads with `rclone copyto` (never `sync`) through the crypt remote to the `ink-backups` bucket;
+4. reads the object back and compares SHA-256 with the local bundle;
+5. keeps the newest 30 `ink-*.tar.gz` objects on the remote and deletes the rest;
+6. writes `data/backups/heartbeat` (UTC timestamp) only on success.
+
+The crypt layer means the bucket never sees plaintext notes. The R2 token and the crypt passphrase live in
+`~/.config/rclone/rclone.conf` on the potato (mode `0600`); the passphrase's **recovery copy is kept off the
+potato** (her password manager) so losing the box never loses the ability to decrypt what it uploaded.
+
+### The bucket, token and rclone remote (one-time)
+
+Created with Cloudflare's own CLI (`cf`, as for Glimmer and Harbor):
+
+```bash
+cf r2 buckets create --name ink-backups --location-hint enam
+cf accounts tokens permission-groups list | jq -r '.[] | select(.name|test("R2 Storage Bucket Item")) | "\(.id)\t\(.name)"'
+# Workers R2 Storage Bucket Item Write (2efd5506f9c8494dacb1fa10a3e7d5b6)
+cf accounts tokens create --body '{
+  "name": "ink-backups",
+  "policies": [{
+    "effect": "allow",
+    "resources": {"com.cloudflare.edge.r2.bucket.<ACCOUNT_ID>_default_ink-backups": "*"},
+    "permission_groups": [{"id": "2efd5506f9c8494dacb1fa10a3e7d5b6",
+                           "name": "Workers R2 Storage Bucket Item Write"}]
+  }]
+}'
+```
+
+The token's `value` is shown once. R2's S3 pair is the token's `id` as the access key and `sha256(value)` in
+hex as the secret. Both go in the deploy user's `~/.config/rclone/rclone.conf` (mode `0600`) as two remotes:
+`r2ink` (type `s3`, provider `Cloudflare`, endpoint `https://<ACCOUNT_ID>.r2.cloudflarestorage.com`, bucket
+`ink-backups`) and `r2inkcrypt` (type `crypt`, `remote = r2ink:ink-backups`, the two `rclone obscure`d
+passwords). A bucket-scoped token cannot list buckets (`rclone lsf r2ink:` is 403 by design); every path is
+checked with the bucket name: `rclone lsf r2inkcrypt:` and
+`rclone copyto /tmp/probe r2inkcrypt:probe && rclone deletefile r2inkcrypt:probe`. The backup target is
+`INK_BACKUP_REMOTE=r2inkcrypt:` in `.env` (written by `install.sh` if missing); `INK_BACKUP_KEEP` overrides 30.
+
+### Running and checking it
+
+```bash
+sudo systemctl list-timers ink-backup.timer
+sudo systemctl start ink-backup.service                    # run one now
+journalctl -u ink-backup.service -n 12 --no-pager          # one "backup ok: …" line
+docker compose -f ~/ink/docker-compose.yml exec ink /ink doctor   # backup heartbeat ok
+rclone lsf r2inkcrypt:                                     # ink-YYYY-MM-DD.tar.gz objects
+```
+
+`GET /api/status` carries `backup_age` (e.g. `"2h ago"`, `"none yet"`, `"unknown"`), derived from the
+heartbeat file; the Meridian tile shows it as its `backup` vital (the tile's snippet is in
+`deploy/meridian/config-snippet.yaml`; `/api/status` is inside the identity lock, so that one probe sends
+`Tailscale-User-Login` in Meridian's auth header).
+
+### Restoring
+
+The bundle holds `ink.db`, `vault/` and `blobs/` at its root, so a restore is: get the bundle, extract into
+an empty data directory, start the container, run `doctor`.
+
+```bash
+cd ~/ink
+NEWEST=$(rclone lsf r2inkcrypt: | sort | tail -n 1)
+rclone copyto "r2inkcrypt:$NEWEST" /tmp/ink-restore.tar.gz
+
+# Rehearse into an empty directory first (the drill), or replace data/ for a real restore:
+sudo systemctl stop ink-backup.timer                       # keep a restore from racing a backup
+docker compose stop ink
+mv data "data.broken-$(date -u +%Y%m%dT%H%M%SZ)"
+mkdir -p data && chmod 750 data
+tar -xzf /tmp/ink-restore.tar.gz -C data                   # ink.db, vault/ and blobs/
+sudo chown -R 1000:1000 data
+docker compose start ink
+docker compose exec ink /ink doctor                        # db readable; backup heartbeat warns until the next run
+sudo systemctl start ink-backup.timer
+```
+
+The restored `ink.db` is a whole database: never copy a `-wal` or `-shm` beside it. The heartbeat is not in
+the bundle, so `doctor` warns `none yet` until the next nightly backup runs; that is not an error.
+
+**The G12 epoch check.** Clients keep a cursor (`head_seq`). A restore from a backup is the same database —
+the same `X-Ink-Epoch` — with a *lower* `head_seq` than a device that has synced since. When a device sees
+its cursor above the server's head (or a different epoch), it does **not** wipe its replica: it diffs its
+replica against the server's snapshot and re-pushes anything newer as ordinary operations (D58, D59). So the
+words written after the backup are not lost by the restore; they come back as new versions. The engine tests
+pin both halves (`TestG12RestoreFromBackupDiffsInsteadOfWiping`, `TestG12NewDatabaseGetsNewEpoch`); repeat
+the restored-server push in the drill whenever the restore path is exercised.
+
+**The restore drill (done once before the real vault is imported).** Pull the newest bundle into a fresh
+empty directory, confirm the restored vault's file count and SHA-256 manifest match the live
+`data/vault/`, and confirm the restored database's note count and head hashes match the live
+`/api/sync/snapshot` — then start the restored server on a scratch port, push a newer note from a fictional
+device whose cursor is ahead of the restored head, and see the push accepted instead of the device being
+wiped. Record the date and the two numbers in `homelab/docs/ink.md`.
 
 ## Meridian and the homelab
 
@@ -118,8 +226,8 @@ failure; the app's own update screen arrives with the editor shell in S4.
 
 ## Restore and uninstall
 
-Backups, the restore drill and the runbook land in S10, before the real vault is imported. Until then do not
-treat Inky Letters as the only copy and never delete `data/` to fix an update.
+The backup restore runbook and the drill are under [Backups](#backups-s10) above. Never delete `data/` to fix
+an update without a restore at hand.
 
 To uninstall without touching data:
 
