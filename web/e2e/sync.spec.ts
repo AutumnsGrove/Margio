@@ -3,6 +3,7 @@ import { expect, test } from '@playwright/test';
 import {
   captureNote,
   deleteNotes,
+  dismissCapture,
   goToSettings,
   openApp,
   openSyncSettings,
@@ -52,6 +53,58 @@ test.describe('sync now and honest failure reasons (issue #35)', () => {
     await page.getByRole('button', { name: 'Try again', exact: true }).click();
     await expect(page.getByText(/Could not reach the server/)).toHaveCount(0);
     await expect(state).toHaveText('Saved');
+  });
+
+  test('a refused op stays flagged after later clean passes', async ({ page }) => {
+    await openApp(page);
+    // Seed an outbox entry the server refused (stored as failed; pushPending never retries it).
+    await page.evaluate(async () => {
+      const db = await new Promise<IDBDatabase>((resolve, reject) => {
+        const req = indexedDB.open('ink');
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+      await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction('outbox', 'readwrite');
+        tx.objectStore('outbox').put({
+          seq: 777,
+          op: {
+            mutation_id: 777,
+            kind: 'note.create',
+            path: 'Inbox/Refused draft.md',
+            content: 'too big for the server',
+          },
+          status: 'failed',
+          conflict: {
+            base_hash: '',
+            head_hash: '',
+            head_deleted: false,
+            reason: 'too_large',
+          },
+          createdAt: Date.now(),
+        });
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      });
+      db.close();
+    });
+    await page.reload();
+    await expect(page.locator('.app[data-ready="true"]')).toBeAttached();
+    await dismissCapture(page);
+    await openSyncSettings(page);
+    await expect(page.getByText(/1 change was refused by the server/)).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Try again', exact: true })).toHaveCount(0);
+    const refused = page.locator('section.prefs dl.kv dd', { hasText: '1' });
+    await expect(refused).not.toHaveCount(0);
+
+    // A clean pass afterwards must not clear the refusal state.
+    const pass = page.waitForResponse(
+      (r) => r.url().includes('/api/sync/since') && r.status() === 200,
+    );
+    await page.getByRole('button', { name: 'Sync now', exact: true }).click();
+    await pass;
+    await expect(page.getByText(/1 change was refused by the server/)).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Try again', exact: true })).toHaveCount(0);
   });
 
   test('a settings change written offline counts in Waiting to send after a failed Sync now', async ({

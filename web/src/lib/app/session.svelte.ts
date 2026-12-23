@@ -109,6 +109,10 @@ export interface CaptureInput {
   alsoLog: boolean;
 }
 
+function refusedReason(count: number): string {
+  return `${count} ${count === 1 ? 'change was' : 'changes were'} refused by the server.`;
+}
+
 function titleOf(path: string): string {
   const base = path.split('/').pop() ?? path;
   return base.replace(/\.md$/i, '');
@@ -155,6 +159,8 @@ export class InkSession {
   syncRetryable = $state(true);
   /** Changes waiting in the outbox to reach the server. */
   outboxWaiting = $state(0);
+  /** Outbox entries the server refused (status failed); Try again cannot resend them. */
+  outboxFailed = $state(0);
   /** Outbox entries the server refused and only the person can answer (S8a). */
   conflicts = $state<OutboxEntry[]>([]);
   /** This device's replica sizing (D39, D44): everything, medium or titles. */
@@ -529,12 +535,24 @@ export class InkSession {
         this.afterSyncWork = this.afterSync(report);
       },
       onFailure: (err) => {
+        // An unresolved conflict outranks a failed pass; refused ops outrank a network failure because
+        // Try again can never resend them, so the banner must keep saying so.
+        if (this.conflicts.length > 0) {
+          this.syncDot = 'conflict';
+          this.syncReason = null;
+          this.syncRetryable = true;
+          return;
+        }
+        if (this.outboxFailed > 0) {
+          this.syncDot = 'failed';
+          this.syncRetryable = false;
+          this.syncReason = refusedReason(this.outboxFailed);
+          return;
+        }
         const failure = describeSyncFailure(err);
         this.syncReason = failure.reason;
         this.syncRetryable = true;
-        // An unresolved conflict outranks a failed pass: it still needs an answer. A server answer is a
-        // failure (Could not send), not Offline; a network failure stays Offline.
-        this.syncDot = this.conflicts.length > 0 ? 'conflict' : failure.dot;
+        this.syncDot = failure.dot;
       },
       onBusy: () => {
         // Another tab is flushing this origin's outbox; this tab's next trigger or poll catches up.
@@ -555,11 +573,11 @@ export class InkSession {
     await this.refreshNotes();
     if (this.conflicts.length > 0 || report.conflicts > 0) {
       this.syncDot = 'conflict';
-    } else if (report.failed > 0) {
-      // The server answered and refused these ops; they are stored as failed and Try again cannot resend.
+    } else if (this.outboxFailed > 0) {
+      // Refused entries stay in the outbox as failed, so the state survives later clean passes.
       this.syncDot = 'failed';
       this.syncRetryable = false;
-      this.syncReason = `${report.failed} ${report.failed === 1 ? 'change was' : 'changes were'} refused by the server.`;
+      this.syncReason = refusedReason(this.outboxFailed);
     } else {
       this.syncDot = 'saved';
     }
@@ -618,6 +636,7 @@ export class InkSession {
     const entries = await this.replica.read((tx) => tx.outbox());
     this.conflicts = entries.filter((e) => e.status === 'conflict');
     this.outboxWaiting = entries.filter((e) => e.status === 'pending').length;
+    this.outboxFailed = entries.filter((e) => e.status === 'failed').length;
     let oldest: number | null = null;
     for (const e of entries) {
       if (e.status === 'conflict' || typeof e.createdAt !== 'number') continue;

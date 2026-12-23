@@ -213,6 +213,10 @@
         <dd>{syncWord(session.syncDot)}</dd>
         <dt>Waiting to send</dt>
         <dd>{session.outboxWaiting}</dd>
+        {#if session.outboxFailed > 0}
+          <dt>Refused by the server</dt>
+          <dd>{session.outboxFailed}</dd>
+        {/if}
         <dt>Notes in the vault</dt>
         <dd>{session.stats?.notes ?? session.notes.length}</dd>
         <dt>Device</dt>
