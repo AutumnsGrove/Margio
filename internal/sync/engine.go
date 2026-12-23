@@ -681,11 +681,17 @@ func (e *Engine) Since(ctx context.Context, after int64, limit int) (SinceRespon
 		if err != nil {
 			return err
 		}
+		if entries == nil {
+			entries = []LogEntry{}
+		}
 		resp = SinceResponse{Epoch: epoch, HeadSeq: head, Ops: entries, More: more}
 		return nil
 	})
 	if err != nil {
 		return SinceResponse{}, err
+	}
+	if resp.Ops == nil {
+		resp.Ops = []LogEntry{}
 	}
 	return resp, nil
 }
@@ -710,6 +716,9 @@ func (e *Engine) Snapshot(ctx context.Context, device string) (Snapshot, error) 
 			return err
 		}
 		sort.Slice(files, func(i, j int) bool { return files[i].Path < files[j].Path })
+		if files == nil {
+			files = []File{}
+		}
 		snap = Snapshot{Epoch: epoch, HeadSeq: head, Files: files}
 		if device != "" {
 			last, err := tx.LastMutationID(ctx, device)

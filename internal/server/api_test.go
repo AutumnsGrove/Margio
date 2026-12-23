@@ -395,6 +395,33 @@ func TestStatusBackupAgeSad(t *testing.T) {
 	}
 }
 
+// Empty sync and list answers carry arrays, never null: a client awaiting `ops.length` or `files.map`
+// must not crash on a quiet vault or a sync pass with nothing new (issue #35).
+func TestEmptyCollectionsAreArrays(t *testing.T) {
+	h, _, _ := newDataServer(t)
+	for _, tc := range []struct{ target, want string }{
+		{"/api/sync/since?seq=0", `"ops":[]`},
+		{"/api/sync/snapshot", `"files":[]`},
+		{"/api/notes", `"notes":[]`},
+		{"/api/search?q=anything", `"results":[]`},
+		{"/api/tags", `"tags":[]`},
+	} {
+		rec := request(t, h, http.MethodGet, tc.target, "example.test", authed())
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET %s = %d: %s", tc.target, rec.Code, rec.Body.String())
+		}
+		if !strings.Contains(rec.Body.String(), tc.want) {
+			t.Errorf("GET %s body = %s, want %s", tc.target, rec.Body.String(), tc.want)
+		}
+	}
+	// After a push, a pull with the cursor at the head still answers an empty array.
+	pushNote(t, h, "dev1", 1, "ideas.md", "An idea. #writing\n")
+	rec := request(t, h, http.MethodGet, "/api/sync/since?seq=1", "example.test", authed())
+	if !strings.Contains(rec.Body.String(), `"ops":[]`) {
+		t.Errorf("since at head = %s, want an empty ops array", rec.Body.String())
+	}
+}
+
 func TestAPISadPathStoreClosed(t *testing.T) {
 	h, s, _ := newDataServer(t)
 	if err := s.Close(); err != nil {
