@@ -222,6 +222,8 @@ export class InkSession {
 
   // --- capture, daily notes and the slip box (D42, D74, D75) -------------------------------------------
   captureOpen = $state(false);
+  /** True while the capture sheet holds typed words (its inputs are local to the sheet). */
+  captureDraftDirty = $state(false);
   captureDest = $state<CaptureDest>('note');
   captureFolder = $state('Inbox');
   dailyDate = $state('');
@@ -517,6 +519,7 @@ export class InkSession {
         saving: this.saveTimer !== null,
         dirty: this.content !== this.savedContent,
         typing: this.isTyping(),
+        captureDirty: this.captureDraftDirty,
       })
     ) {
       return;
@@ -528,12 +531,19 @@ export class InkSession {
   }
 
   /** The reload banner's button (and the update bar's): flush what is typed, refresh the cached shell,
-   *  then reload (G10). Never loses a word: any pending save is written to the replica first. */
+   *  then reload (G10). Never loses a word: a capture draft blocks the reload, and the editor must be
+   *  saved to the replica before the reload can proceed. */
   async reloadApp(): Promise<void> {
-    try {
-      await this.flushSave();
-    } catch {
-      // a failed push must not block the reload; the replica copy of anything typed is already saved
+    if (this.captureDraftDirty) {
+      this.toast = { message: 'Save or close the capture draft first, then update.' };
+      return;
+    }
+    const saved = await this.flushSave();
+    if (!saved || this.content !== this.savedContent) {
+      this.toast = {
+        message: 'That change is not saved on this device yet. Try again in a moment.',
+      };
+      return;
     }
     const sw = typeof navigator !== 'undefined' ? navigator.serviceWorker : undefined;
     const controller = sw?.controller;
@@ -807,16 +817,17 @@ export class InkSession {
     }, 900);
   }
 
-  /** Writes the current content through the sync client (local replica + outbox) and pushes. */
-  async flushSave(): Promise<void> {
+  /** Writes the current content through the sync client (local replica + outbox) and pushes. Returns
+   *  whether the words are now safe on this device (true when there was nothing to save). */
+  async flushSave(): Promise<boolean> {
     if (this.saveTimer) {
       clearTimeout(this.saveTimer);
       this.saveTimer = null;
     }
-    if (!this.client || !this.currentPath) return;
+    if (!this.client || !this.currentPath) return true;
     if (this.content === this.savedContent) {
       if (this.syncDot === 'saving') this.syncDot = 'saved';
-      return;
+      return true;
     }
     const path = this.currentPath;
     const text = this.content;
@@ -829,7 +840,7 @@ export class InkSession {
         } catch {
           this.toast = { message: 'Connect once to bring this note here before editing it.' };
           if (this.syncDot !== 'syncing') this.syncDot = 'offline';
-          return;
+          return false;
         }
       }
       if (existing && !existing.deleted) await this.client.update(path, text);
@@ -837,8 +848,10 @@ export class InkSession {
       this.savedContent = text;
       if (this.syncDot !== 'syncing') this.syncDot = 'saved';
       this.pushSoon();
+      return true;
     } catch {
       this.syncDot = 'failed';
+      return false;
     }
   }
 

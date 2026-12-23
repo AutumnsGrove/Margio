@@ -22,8 +22,16 @@ export function canAutoUpdate(state: {
   saving: boolean;
   dirty: boolean;
   typing: boolean;
+  captureDirty: boolean;
 }): boolean {
-  return state.stale && state.ready && !state.saving && !state.dirty && !state.typing;
+  return (
+    state.stale &&
+    state.ready &&
+    !state.saving &&
+    !state.dirty &&
+    !state.typing &&
+    !state.captureDirty
+  );
 }
 
 /**

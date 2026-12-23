@@ -1476,21 +1476,29 @@ button was in Settings > Sync.
 
 - **Cold open updates silently, once.** After boot is ready, if the shell is stale against the server's
   build (the `X-Ink-Build` header on the status call), `canAutoUpdate` requires clean state — not saving,
-  content equal to the saved content, and no field with typed text focused (a focused but empty capture
-  textarea on the phone's cold start is not typing). `claimAutoUpdate` records the target build in
-  sessionStorage (`ink-auto-update-for`), so a shell that cannot refresh is never reloaded in a loop; the
-  app then runs `reloadApp` (below). If auto-update cannot run, the update bar is the fallback.
+  content equal to the saved content, no field with typed text focused (a focused but empty capture
+  textarea on the phone's cold start is not typing), and **no typed capture draft**: the capture sheet's
+  title/text are component-local, so it reports `session.captureDraftDirty` while either has words and
+  clears it on unmount; focus leaving the textarea no longer hides a draft. `claimAutoUpdate` records the
+  target build in sessionStorage (`ink-auto-update-for`), so a shell that cannot refresh is never reloaded
+  in a loop; the app then runs `reloadApp` (below). If auto-update cannot run, the update bar is the
+  fallback.
 - **A visible update bar on every screen.** Whenever the shell is stale and the app is ready, Shell renders
   a fixed pill at the top (`role="status"`, "A new version is ready" + **Update**), positioned below the
   top safe-area inset. The Settings > Sync banner still names both builds and offers Reload; the
   app-wide pill is what makes a deploy visible without hunting. Detection needs no new polling: the sync
   loop already runs a pass on `visibilitychange` → visible, so a resumed app sees the new server build in
   the response header and marks itself stale.
-- **Reloading flushes first.** `reloadApp` now calls `flushSave` before asking the worker to `refresh-shell`
-  and reloading, so a pending 500 ms save is written to the replica/outbox instead of being lost in the
-  reload. Everything typed persists in IndexedDB regardless.
-- **Tests.** `web/src/lib/app/updates.test.ts` pins the clean-state rules and the per-target claim (happy,
-  bad, sad). `web/e2e/conflict.spec.ts`'s G10 coverage becomes three cases: a cold open silently updates a
-  cached older shell; a stale shell shows the update bar and Update reloads; the Settings > Sync banner
-  still names both builds and its Reload works.
+- **Reloading refuses to lose a draft.** `reloadApp` first refuses while `captureDraftDirty` is true (a
+  toast says to save or close the capture draft); then it awaits `flushSave`, which now returns whether the
+  words are safe on this device (true when nothing was pending; false when hydration or the local write
+  failed instead of swallowing it), and checks `content === savedContent`. Only when both hold does it ask
+  the worker to `refresh-shell` and reload; otherwise a toast says the change is not saved yet and the
+  update bar stays.
+- **Tests.** `web/src/lib/app/updates.test.ts` pins the clean-state rules (including a typed capture draft
+  blocking auto-update) and the per-target claim (happy, bad, sad). `web/e2e/conflict.spec.ts`'s G10
+  coverage is four cases: a cold open silently updates a cached older shell; a stale shell shows the
+  update bar everywhere and Update reloads; the Settings > Sync banner still names both builds and its
+  Reload works; and a typed capture draft (focus moved off the textarea) blocks Update and survives with
+  the sheet still holding the words.
 

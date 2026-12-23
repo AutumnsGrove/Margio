@@ -10,7 +10,14 @@ function memoryStorage(): UpdateStorage {
   };
 }
 
-const clean = { stale: true, ready: true, saving: false, dirty: false, typing: false };
+const clean = {
+  stale: true,
+  ready: true,
+  saving: false,
+  dirty: false,
+  typing: false,
+  captureDirty: false,
+};
 
 describe('auto-updating the installed shell on a cold open', () => {
   it('happy: allows a cold, clean stale app', () => {
@@ -23,6 +30,8 @@ describe('auto-updating the installed shell on a cold open', () => {
     expect(canAutoUpdate({ ...clean, saving: true })).toBe(false);
     expect(canAutoUpdate({ ...clean, dirty: true })).toBe(false);
     expect(canAutoUpdate({ ...clean, typing: true })).toBe(false);
+    // A typed capture draft survives even when focus has left its textarea.
+    expect(canAutoUpdate({ ...clean, captureDirty: true })).toBe(false);
   });
 
   it('happy: claims once per target build, and again for a newer one', () => {

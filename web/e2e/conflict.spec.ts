@@ -380,9 +380,10 @@ test.describe('conflicts (S8a, D77)', () => {
       shellBuild!,
       { timeout: 15_000 },
     );
+    await expect(page.getByRole('heading', { name: 'No note open' })).toBeVisible();
     await dismissCapture(page);
     await openSyncSettings(page);
-    await expect(page.getByText('A new version is ready')).toHaveCount(0);
+    await expect(page.locator('section.prefs').getByText('A new version is ready')).toHaveCount(0);
   });
 
   test('a stale shell shows the update bar everywhere and Update reloads (G10)', async ({
@@ -409,6 +410,7 @@ test.describe('conflicts (S8a, D77)', () => {
       shellBuild!,
       { timeout: 15_000 },
     );
+    await expect(page.getByRole('heading', { name: 'No note open' })).toBeVisible();
     await dismissCapture(page);
     await expect(page.locator('.update-bar')).toHaveCount(0);
   });
@@ -439,10 +441,37 @@ test.describe('conflicts (S8a, D77)', () => {
       shellBuild!,
       { timeout: 15_000 },
     );
+    await expect(page.getByRole('heading', { name: 'No note open' })).toBeVisible();
     await dismissCapture(page);
     await openSyncSettings(page);
     await expect(page.locator('section.prefs').getByText('A new version is ready')).toHaveCount(0);
     await expect(page.locator('.update-bar')).toHaveCount(0);
+  });
+
+  test('a typed capture draft is never discarded by an update (G10, #30)', async ({ page }) => {
+    test.skip((page.viewportSize()?.width ?? 1280) > 760, 'phone capture sheet only');
+    await openApp(page);
+    await page.evaluate(() => navigator.serviceWorker.ready);
+    await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true);
+    const shellBuild = await page.locator('meta[name="ink-shell-build"]').getAttribute('content');
+    expect(shellBuild).toBeTruthy();
+
+    await cacheOlderShell(page);
+    // Keep the silent cold-open reload out of the way; this checks the Update button with a draft.
+    await page.evaluate((b) => sessionStorage.setItem('ink-auto-update-for', b), shellBuild!);
+    await page.reload();
+    const sheet = page.getByRole('dialog', { name: 'Quick capture' });
+    await expect(sheet).toBeVisible();
+    const box = sheet.getByRole('textbox', { name: 'What do you want to capture?' });
+    await box.fill('draft words that must survive');
+    // Move focus off the textarea: only the session's draft flag knows the words are still there.
+    await sheet.getByRole('button', { name: /^Folder:/ }).click();
+    const bar = page.locator('.update-bar');
+    await expect(bar).toBeVisible();
+    await bar.getByRole('button', { name: 'Update', exact: true }).click();
+    await expect(page.getByText(/Save or close the capture draft first/)).toBeVisible();
+    await expect(page.locator('meta[name="ink-shell-build"]')).toHaveAttribute('content', 'r0.old');
+    await expect(box).toHaveValue('draft words that must survive');
   });
 
   /** Rewrites the worker's cached shell to look older, like a Home Screen app a deploy behind. */
