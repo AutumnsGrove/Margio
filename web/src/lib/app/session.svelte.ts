@@ -45,6 +45,7 @@ import { SyncClient, type ClientSyncReport, type ResolutionChoice } from '../syn
 import { SyncLoop, originLock } from '../sync/loop';
 import { recentPaths, textBytes, type SizingMode } from '../sync/sizing';
 import type { OutboxEntry, VersionRow } from '../sync/types';
+import { canAutoUpdate, claimAutoUpdate } from './updates';
 import { buildZip, exportName } from './zip';
 import {
   deviceLabel,
@@ -317,6 +318,7 @@ export class InkSession {
         (this.syncDot === 'offline' || this.syncDot === 'failed');
       if (this.screen === 'firstsync' && complete) this.screen = 'note';
       this.ready = true;
+      this.maybeAutoUpdateOnBoot();
     }
   }
 
@@ -488,8 +490,51 @@ export class InkSession {
     if (this.build !== '' && build !== this.build) this.stale = true;
   }
 
-  /** The reload banner's button: bring the worker's cached shell up to date, then reload (G10). */
+  /** True while the person has typed something into the focused field, so a reload would lose a draft.
+   *  A focused but empty field (the phone's capture sheet focuses its textarea on open) is not typing. */
+  private isTyping(): boolean {
+    if (typeof document === 'undefined') return false;
+    const el = document.activeElement as HTMLElement | null;
+    if (!el) return false;
+    const tag = el.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA') {
+      return (el as HTMLInputElement | HTMLTextAreaElement).value.length > 0;
+    }
+    if (el.isContentEditable) return (el.textContent ?? '').length > 0;
+    return false;
+  }
+
+  /**
+   * A cold open may load a cached shell the server has since replaced (G10). Refresh it and reload once,
+   * before anything is being typed; guarded per target build in sessionStorage so a shell that cannot
+   * refresh never loops. A shell that goes stale while the app is open shows the update bar instead.
+   */
+  private maybeAutoUpdateOnBoot(): void {
+    if (
+      !canAutoUpdate({
+        stale: this.stale,
+        ready: this.ready,
+        saving: this.saveTimer !== null,
+        dirty: this.content !== this.savedContent,
+        typing: this.isTyping(),
+      })
+    ) {
+      return;
+    }
+    const target = this.serverBuild || this.build;
+    const storage = typeof sessionStorage !== 'undefined' ? sessionStorage : null;
+    if (!claimAutoUpdate(storage, target)) return;
+    void this.reloadApp();
+  }
+
+  /** The reload banner's button (and the update bar's): flush what is typed, refresh the cached shell,
+   *  then reload (G10). Never loses a word: any pending save is written to the replica first. */
   async reloadApp(): Promise<void> {
+    try {
+      await this.flushSave();
+    } catch {
+      // a failed push must not block the reload; the replica copy of anything typed is already saved
+    }
     const sw = typeof navigator !== 'undefined' ? navigator.serviceWorker : undefined;
     const controller = sw?.controller;
     if (controller) {

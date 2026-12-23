@@ -364,6 +364,55 @@ test.describe('conflicts (S8a, D77)', () => {
     }
   });
 
+  test('a cold open updates a cached older shell on its own (G10)', async ({ page }) => {
+    await openApp(page);
+    await page.evaluate(() => navigator.serviceWorker.ready);
+    await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true);
+    const shellBuild = await page.locator('meta[name="ink-shell-build"]').getAttribute('content');
+    expect(shellBuild).toBeTruthy();
+
+    // Cache an old shell, as if the Home Screen app had not reloaded across a deploy.
+    await cacheOlderShell(page);
+    await page.reload();
+    // The stale shell sees the newer server build and reloads itself once, no tap needed.
+    await expect(page.locator('meta[name="ink-shell-build"]')).toHaveAttribute(
+      'content',
+      shellBuild!,
+      { timeout: 15_000 },
+    );
+    await dismissCapture(page);
+    await openSyncSettings(page);
+    await expect(page.getByText('A new version is ready')).toHaveCount(0);
+  });
+
+  test('a stale shell shows the update bar everywhere and Update reloads (G10)', async ({
+    page,
+  }) => {
+    await openApp(page);
+    await page.evaluate(() => navigator.serviceWorker.ready);
+    await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true);
+    const shellBuild = await page.locator('meta[name="ink-shell-build"]').getAttribute('content');
+    expect(shellBuild).toBeTruthy();
+
+    await cacheOlderShell(page);
+    // Stop the cold-open automatic reload once, so the mid-session bar can be checked.
+    await page.evaluate((b) => sessionStorage.setItem('ink-auto-update-for', b), shellBuild!);
+    await page.reload();
+    await expect(page.locator('meta[name="ink-shell-build"]')).toHaveAttribute('content', 'r0.old');
+    await dismissCapture(page);
+    const bar = page.locator('.update-bar');
+    await expect(bar).toBeVisible();
+    await expect(bar.getByText('A new version is ready')).toBeVisible();
+    await bar.getByRole('button', { name: 'Update', exact: true }).click();
+    await expect(page.locator('meta[name="ink-shell-build"]')).toHaveAttribute(
+      'content',
+      shellBuild!,
+      { timeout: 15_000 },
+    );
+    await dismissCapture(page);
+    await expect(page.locator('.update-bar')).toHaveCount(0);
+  });
+
   test('the sync screen offers Reload when the server is a newer build (G10)', async ({ page }) => {
     await openApp(page);
     await page.evaluate(() => navigator.serviceWorker.ready);
@@ -371,9 +420,33 @@ test.describe('conflicts (S8a, D77)', () => {
     const shellBuild = await page.locator('meta[name="ink-shell-build"]').getAttribute('content');
     expect(shellBuild).toBeTruthy();
 
-    // Rewrite the worker's cached shell as if it had been cached before a deploy: an old shell (r0.old)
-    // talking to the newer server. The reload serves the old shell from the cache, so the app compares
-    // its own build with the one the API names and offers the reload.
+    await cacheOlderShell(page);
+    // Keep the cold-open auto-update out of the way so the Settings banner can be checked.
+    await page.evaluate((b) => sessionStorage.setItem('ink-auto-update-for', b), shellBuild!);
+    await page.reload();
+    await expect(page.getByRole('heading', { name: 'No note open' })).toBeVisible();
+    await dismissCapture(page);
+    await openSyncSettings(page);
+    const settings = page.locator('section.prefs');
+    await expect(settings.getByText('A new version is ready')).toBeVisible();
+    await expect(settings.getByText('This app is build r0.old')).toBeVisible();
+    await expect(settings.getByText(`and the server is ${shellBuild}`)).toBeVisible();
+    await axe(page);
+
+    await page.getByRole('button', { name: 'Reload', exact: true }).click();
+    await expect(page.locator('meta[name="ink-shell-build"]')).toHaveAttribute(
+      'content',
+      shellBuild!,
+      { timeout: 15_000 },
+    );
+    await dismissCapture(page);
+    await openSyncSettings(page);
+    await expect(page.locator('section.prefs').getByText('A new version is ready')).toHaveCount(0);
+    await expect(page.locator('.update-bar')).toHaveCount(0);
+  });
+
+  /** Rewrites the worker's cached shell to look older, like a Home Screen app a deploy behind. */
+  async function cacheOlderShell(page: Page): Promise<void> {
     await page.evaluate(async () => {
       for (const name of await caches.keys()) {
         if (!name.startsWith('ink-shell-')) continue;
@@ -390,19 +463,5 @@ test.describe('conflicts (S8a, D77)', () => {
         );
       }
     });
-    await page.reload();
-    await expect(page.getByRole('heading', { name: 'No note open' })).toBeVisible();
-    await dismissCapture(page);
-    await openSyncSettings(page);
-    await expect(page.getByText('A new version is ready')).toBeVisible();
-    await expect(page.getByText('This app is build r0.old')).toBeVisible();
-    await expect(page.getByText(`and the server is ${shellBuild}`)).toBeVisible();
-    await axe(page);
-
-    await page.getByRole('button', { name: 'Reload' }).click();
-    await expect(page.getByRole('heading', { name: 'No note open' })).toBeVisible();
-    await dismissCapture(page);
-    await openSyncSettings(page);
-    await expect(page.getByText('A new version is ready')).toHaveCount(0);
-  });
+  }
 });

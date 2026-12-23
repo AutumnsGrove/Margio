@@ -97,5 +97,13 @@
       <CaptureSheet {session} />
     {/if}
     <Toast {session} />
+    {#if session.stale && session.ready}
+      <div class="update-bar" role="status">
+        <span>A new version is ready</span>
+        <button class="btn sm accent" type="button" onclick={() => void session.reloadApp()}>
+          Update
+        </button>
+      </div>
+    {/if}
   </div>
 {/if}
