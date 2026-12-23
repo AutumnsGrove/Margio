@@ -45,6 +45,7 @@ import { SyncClient, type ClientSyncReport, type ResolutionChoice } from '../syn
 import { SyncLoop, originLock } from '../sync/loop';
 import { recentPaths, textBytes, type SizingMode } from '../sync/sizing';
 import type { OutboxEntry, VersionRow } from '../sync/types';
+import { describeSyncFailure } from './syncstatus';
 import { buildZip, exportName } from './zip';
 import {
   deviceLabel,
@@ -148,6 +149,10 @@ export class InkSession {
   drawer = $state<false | { kind: 'notes' | 'links' }>(false);
   noteTab = $state<NoteTab>('notes');
   syncDot = $state<SyncDot>('saved');
+  /** Why the last sync failed, in words safe for Settings > Sync (issue #35). */
+  syncReason = $state<string | null>(null);
+  /** Changes waiting in the outbox to reach the server. */
+  outboxWaiting = $state(0);
   /** Outbox entries the server refused and only the person can answer (S8a). */
   conflicts = $state<OutboxEntry[]>([]);
   /** This device's replica sizing (D39, D44): everything, medium or titles. */
@@ -521,9 +526,12 @@ export class InkSession {
       onReport: (report) => {
         this.afterSyncWork = this.afterSync(report);
       },
-      onFailure: () => {
-        // An unresolved conflict outranks being offline: it still needs an answer.
-        this.syncDot = this.conflicts.length > 0 ? 'conflict' : 'offline';
+      onFailure: (err) => {
+        const failure = describeSyncFailure(err);
+        this.syncReason = failure.reason;
+        // An unresolved conflict outranks a failed pass: it still needs an answer. A server answer is a
+        // failure (Could not send), not Offline; a network failure stays Offline.
+        this.syncDot = this.conflicts.length > 0 ? 'conflict' : failure.dot;
       },
       onBusy: () => {
         // Another tab is flushing this origin's outbox; this tab's next trigger or poll catches up.
@@ -534,6 +542,7 @@ export class InkSession {
 
   /** After one sync pass: refresh the list and the conflict queue, then settle the status dot. */
   private async afterSync(report: ClientSyncReport): Promise<void> {
+    this.syncReason = null;
     if (report.pulled > 0 || report.pushed > 0 || report.resynced) {
       await this.hydrateWanted();
       await this.refreshTags();
@@ -597,6 +606,7 @@ export class InkSession {
     if (!this.replica) return;
     const entries = await this.replica.read((tx) => tx.outbox());
     this.conflicts = entries.filter((e) => e.status === 'conflict');
+    this.outboxWaiting = entries.filter((e) => e.status === 'pending').length;
     let oldest: number | null = null;
     for (const e of entries) {
       if (e.status === 'conflict' || typeof e.createdAt !== 'number') continue;
@@ -797,9 +807,10 @@ export class InkSession {
     }
   }
 
-  /** A local write landed in the outbox: the loop syncs after a short debounce (S8a). */
+  /** A local write landed in the outbox: refresh the waiting count and sync after a short debounce (S8a). */
   private pushSoon(): void {
     this.loop?.wrote();
+    void this.refreshOutbox();
   }
 
   // --- capture, daily notes and the slip box (D42, D74, D75) -------------------------------------------
