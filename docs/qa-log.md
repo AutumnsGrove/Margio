@@ -573,3 +573,13 @@ bar meta plus `100dvh` at launch). D85 switches the status bar style to `default
 app with `100vh` in standalone mode, so the bottom sits flush; existing Home Screen icons keep the old meta
 until re-added, so the CSS carries them.
 
+## Round 20 — 2026-12-23 — the small PWA update fix
+
+> "lets do the small pwa update please."
+
+→ D86: a cold open silently refreshes and reloads a stale cached shell once (guarded per build in
+sessionStorage), a visible "A new version is ready" update bar with an Update button appears on every
+screen whenever the shell is stale, reloading flushes any pending save first, and the Settings > Sync
+banner and Reload stay. Two things she noticed while testing go on the list: folders in the drawer cannot
+be expanded to see their notes, and the app claimed offline with no way to force a reconnect.
+
