@@ -32,6 +32,8 @@ const build: ShellBuild = {
 /** An in-memory Cache that records every put, so a test can pin exactly what the worker cached. */
 class FakeCache implements ShellCache {
   entries = new Map<string, Response>();
+  /** A key whose put throws, so a test can fail a write half way through an install. */
+  failPut: string | null = null;
   async match(key: string, options?: { ignoreVary?: boolean }): Promise<Response | undefined> {
     const hit = this.entries.get(key);
     if (!hit) return undefined;
@@ -41,6 +43,7 @@ class FakeCache implements ShellCache {
     return hit.clone();
   }
   async put(key: string, response: Response): Promise<void> {
+    if (this.failPut === key) throw new Error(`disk full: ${key}`);
     this.entries.set(key, response.clone());
   }
   keys(): string[] {
@@ -55,12 +58,16 @@ class FakeCache implements ShellCache {
 class FakeCaches implements ShellCaches {
   caches = new Map<string, FakeCache>();
   order: string[] = [];
+  /** Handed to every cache this opens, so a test can make one key's write fail. */
+  failPut: string | null = null;
   async open(name: string): Promise<ShellCache> {
     if (!this.caches.has(name)) {
       this.caches.set(name, new FakeCache());
       this.order.push(name);
     }
-    return this.caches.get(name)!;
+    const cache = this.caches.get(name)!;
+    if (this.failPut !== null) cache.failPut = this.failPut;
+    return cache;
   }
   async keys(): Promise<string[]> {
     return [...this.order];
@@ -242,12 +249,22 @@ describe('precaching the shell', () => {
     );
   });
 
-  it('sad: a failed fetch fails the install instead of half-caching a shell', async () => {
+  it('sad: a failed fetch fails the install and leaves no cache behind', async () => {
     const server = serverWithShell();
     server.files.delete('/icon-192.png');
     const { env, caches } = fakeEnv(server);
     await expect(precache(env, build)).rejects.toThrow(/icon-192\.png/);
-    expect(caches.caches.get(cacheNameFor(build))?.keys() ?? []).toEqual([]);
+    // An empty cache would be kept by the next activation as the newest previous build and the real one
+    // dropped, which is what pages still open on the old build need for their hashed chunks.
+    expect(caches.caches.has(cacheNameFor(build))).toBe(false);
+  });
+
+  it('sad: a failed write also leaves no cache behind', async () => {
+    const server = serverWithShell();
+    const { env, caches } = fakeEnv(server);
+    caches.failPut = '/icon-192.png';
+    await expect(precache(env, build)).rejects.toThrow(/disk full/);
+    expect(caches.caches.has(cacheNameFor(build))).toBe(false);
   });
 });
 

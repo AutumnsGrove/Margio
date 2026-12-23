@@ -111,11 +111,15 @@ export function isNeverCached(pathname: string): boolean {
 
 /**
  * Fetches every file of the build and writes them into this build's cache; a failure fails the install, never
- * half a shell. Nothing is written until every file has been fetched.
+ * half a shell.
+ *
+ * Nothing is opened or written until every file has been fetched, and a failed write deletes the cache this
+ * install created: `caches.open` makes a cache visible at once and an empty one is legal, so a leftover empty
+ * cache would be kept by the next activation as the newest previous build and the real one dropped (ink#37
+ * review).
  */
 export async function precache(env: ShellEnv, build: ShellBuild): Promise<void> {
   const setup = shellSetup(optionsFor(build));
-  const cache = await env.caches.open(setup.current);
   const responses = await Promise.all(
     setup.precache.map(async (path) => {
       const res = await env.fetch(path, { cache: 'no-cache' });
@@ -123,7 +127,14 @@ export async function precache(env: ShellEnv, build: ShellBuild): Promise<void> 
       return res;
     }),
   );
-  for (const [i, path] of setup.precache.entries()) await cache.put(path, responses[i]!);
+  const existed = (await env.caches.keys()).includes(setup.current);
+  const cache = await env.caches.open(setup.current);
+  try {
+    for (const [i, path] of setup.precache.entries()) await cache.put(path, responses[i]!);
+  } catch (error) {
+    if (!existed) await env.caches.delete(setup.current);
+    throw error;
+  }
 }
 
 /**
