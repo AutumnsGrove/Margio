@@ -51,6 +51,9 @@ importers:
         specifier: 13.0.0
         version: 13.0.0
     devDependencies:
+      '@autumnsgrove/shell':
+        specifier: github:AutumnsGrove/shared-shell#77e19519f74b7459225b3d783c48d8a8be281c8a
+        version: https://codeload.github.com/AutumnsGrove/shared-shell/tar.gz/77e19519f74b7459225b3d783c48d8a8be281c8a
       '@axe-core/playwright':
         specifier: 4.14.1
         version: 4.14.1(playwright-core@1.66.1)
@@ -119,6 +122,10 @@ packages:
 
   '@adobe/css-tools@4.5.0':
     resolution: {integrity: sha512-6OzddxPio9UiWTCemp4N8cYLV2ZN1ncRnV1cVGtve7dhPOtRkleRyx32GQCYSwDYgaHU3USMm84tNsvKzRCa1Q==}
+
+  '@autumnsgrove/shell@https://codeload.github.com/AutumnsGrove/shared-shell/tar.gz/77e19519f74b7459225b3d783c48d8a8be281c8a':
+    resolution: {tarball: https://codeload.github.com/AutumnsGrove/shared-shell/tar.gz/77e19519f74b7459225b3d783c48d8a8be281c8a}
+    version: 0.1.0
 
   '@axe-core/playwright@4.14.1':
     resolution: {integrity: sha512-cSN1ijrWLnlOof22sPN4RtWGSoPpt7GzOVyOKomyhnPsy1fPNoRdBiJAUziuCRs8KoK50kKufiMUFt7itAuwOg==}
@@ -1852,6 +1859,8 @@ packages:
 snapshots:
 
   '@adobe/css-tools@4.5.0': {}
+
+  '@autumnsgrove/shell@https://codeload.github.com/AutumnsGrove/shared-shell/tar.gz/77e19519f74b7459225b3d783c48d8a8be281c8a': {}
 
   '@axe-core/playwright@4.14.1(playwright-core@1.66.1)':
     dependencies:

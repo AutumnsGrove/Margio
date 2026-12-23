@@ -2,42 +2,33 @@
 /// <reference lib="esnext" />
 /// <reference lib="webworker" />
 /**
- * The service worker entry (S8a). Everything that can be tested lives in `$lib/sw/shell.ts`; this file only
- * wires it to the worker's own events. It precaches the app shell and never caches `/api/*`, `/healthz`,
- * note content or blobs (docs/STANDARDS.md).
+ * The service worker entry (S8a). Everything that can be tested lives in `src/lib/sw/shell.ts`; this file only
+ * wires it to the worker's own events. The policy, precache list, cache key and fetch decision are the house
+ * package `@autumnsgrove/shell`; the revalidating navigation and the reload-banner message are Ink's own.
  */
+import { version } from '$app/env';
 import { assets, immutable } from '$app/manifest';
 import { self } from '$app/service-worker';
 
 import {
-  SHELL_CACHE_PREFIX,
+  activate,
   assetResponse,
-  cacheNameFor,
   navigateResponse,
   precache,
   refreshShell,
   routeRequest,
-  shellPaths,
-  type ShellCache,
+  type ShellBuild,
   type ShellEnv,
-  type ShellManifest,
 } from '../lib/sw/shell';
 
-const manifest: ShellManifest = {
+const build: ShellBuild = {
   immutable: immutable.map((file) => file.path),
   assets: assets.map((file) => String(file.path)),
+  version,
 };
 
-const cacheName = cacheNameFor(manifest);
-
 const env: ShellEnv = {
-  openCache: async (): Promise<ShellCache> => {
-    const cache = await caches.open(cacheName);
-    return {
-      match: (key) => cache.match(key),
-      put: (key, response) => cache.put(key, response),
-    };
-  },
+  caches,
   fetch: (input, init) => fetch(input, init),
   notify: (message) => {
     void self.clients
@@ -47,37 +38,21 @@ const env: ShellEnv = {
 };
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(precache(env, shellPaths(manifest)).then(() => self.skipWaiting()));
+  event.waitUntil(precache(env, build).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (event) => {
-  event.waitUntil(
-    (async () => {
-      const names = await caches.keys();
-      await Promise.all(
-        names
-          .filter((name) => name.startsWith(SHELL_CACHE_PREFIX) && name !== cacheName)
-          .map((name) => caches.delete(name)),
-      );
-      await self.clients.claim();
-    })(),
-  );
+  event.waitUntil(activate(env, build).then(() => self.clients.claim()));
 });
 
 self.addEventListener('fetch', (event) => {
-  const route = routeRequest(event.request, self.location.origin, manifest);
-  if (route === 'never' || route === 'pass') return;
-  if (route === 'navigate') {
-    event.respondWith(
-      (async () => {
-        const response = await navigateResponse(env, (work) => event.waitUntil(work));
-        return response;
-      })(),
-    );
+  const decision = routeRequest(event.request, self.location.origin, build);
+  if (decision === 'network') return;
+  if (decision === 'shell') {
+    event.respondWith(navigateResponse(env, build, (work) => event.waitUntil(work)));
     return;
   }
-  const pathname = new URL(event.request.url).pathname;
-  event.respondWith(assetResponse(env, pathname));
+  event.respondWith(assetResponse(env, build, new URL(event.request.url).pathname));
 });
 
 self.addEventListener('message', (event) => {
@@ -85,7 +60,7 @@ self.addEventListener('message', (event) => {
   if (!data || data.type !== 'refresh-shell') return;
   const port = event.ports[0];
   event.waitUntil(
-    refreshShell(env).then((changed) => {
+    refreshShell(env, build).then((changed) => {
       port?.postMessage({ type: 'shell-refreshed', changed });
     }),
   );
