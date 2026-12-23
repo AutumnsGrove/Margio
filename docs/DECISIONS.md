@@ -1430,8 +1430,10 @@ chrome was stretched thin and the top was not usable.
   `calc(76px + var(--safe-bottom))`; the note menu opens at `calc(52px + var(--safe-top))`. The capture
   sheet's existing bottom/side padding switches to the variables.
 - **Every screen pads itself, not just `.top`.** `.prefs` (Settings, Updates, More, slip box, history, trash,
-  first sync, placeholders), `.daily` (Today), `.conflict`, and the drawer `.panel` now pad their own top,
-  bottom and sides by the insets, because they do not sit under `.top`. The dead `.page` rule is gone.
+  first sync, placeholders), `.daily` (Today) and `.conflict` now pad their own top, bottom and sides by the
+  insets, because they do not sit under `.top`. The drawer `.panel` (z-index 11) pads its top by the notch
+  and ends above the fixed tab bar (`bottom: calc(60px + var(--safe-bottom))`), because a bottom pad alone
+  left the last rows hidden behind the z-index 20 tab bar. The dead `.page` rule is gone.
 - **No body bounce or focus zoom.** `html, body` are `overflow: hidden` with `overscroll-behavior: none` and
   `text-size-adjust: 100%`; `.app` keeps `height: 100vh` before `height: 100dvh` as the fallback. Inputs that
   could be focused on the phone (`.title-input`, `.props input` — capture fields were already 16 px+) are
@@ -1439,5 +1441,6 @@ chrome was stretched thin and the top was not usable.
 - **Tests.** `web/e2e/phone.spec.ts` gains three phone-only Playwright cases that set the four insets
   (`47px` top, `34px` bottom), then assert the top bar's height and control clearance, the tab bar's grown
   height and controls stacked above the inset, the scroll area ending above the tab bar, every screen's
-  padding (More, Today, drawer), the capture sheet and toast clearance, and the 16 px input sizes.
+  padding (More, Today), the drawer ending above the tab bar, the capture sheet and toast clearance, and the
+  16 px input sizes.
 

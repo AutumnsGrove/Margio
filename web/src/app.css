@@ -875,8 +875,9 @@ pre.mermaid {
   .panel {
     left: 0;
     width: 92vw;
+    /* End above the fixed tab bar (which owns the home-indicator inset) so the last row is reachable. */
+    bottom: calc(60px + var(--safe-bottom));
     padding-top: var(--safe-top);
-    padding-bottom: var(--safe-bottom);
     padding-left: var(--safe-left);
   }
 }

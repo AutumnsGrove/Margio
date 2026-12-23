@@ -221,10 +221,11 @@ test.describe('the phone (S8b)', () => {
     const headBox = await panelHead.boundingBox();
     expect(headBox).not.toBeNull();
     expect(headBox!.y).toBeGreaterThanOrEqual(47 - 0.5);
-    const panelPadBottom = await page
-      .locator('.panel')
-      .evaluate((el) => parseFloat(getComputedStyle(el).paddingBottom));
-    expect(panelPadBottom).toBeGreaterThanOrEqual(34 - 0.5);
+    const panelBox = await page.locator('.panel').boundingBox();
+    const tabbarBox = await page.locator('nav.tabbar').boundingBox();
+    expect(panelBox).not.toBeNull();
+    expect(tabbarBox).not.toBeNull();
+    expect(panelBox!.y + panelBox!.height).toBeLessThanOrEqual(tabbarBox!.y + 0.5);
   });
 
   test('the capture sheet and toast clear the bottom inset, and inputs do not trigger iOS zoom', async ({
