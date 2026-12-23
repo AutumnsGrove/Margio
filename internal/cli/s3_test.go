@@ -59,6 +59,63 @@ func TestSnapshotWritesVacuumInto(t *testing.T) {
 	}
 }
 
+// -out writes the snapshot somewhere else inside the data dir, leaving the watcher's pre-update.db alone.
+func TestSnapshotOutHappy(t *testing.T) {
+	dir := t.TempDir()
+	seedStore(t, dir)
+	code, out, errOut := run(t, "snapshot", "-data", dir, "-out", "backups/nightly.db")
+	if code != 0 {
+		t.Fatalf("exit = %d, want 0 (stderr %q)", code, errOut)
+	}
+	if !strings.Contains(out, filepath.Join("backups", "nightly.db")) {
+		t.Errorf("stdout = %q, want the written path", out)
+	}
+	dest := filepath.Join(dir, "backups", "nightly.db")
+	info, err := os.Stat(dest)
+	if err != nil || info.Size() == 0 {
+		t.Fatalf("snapshot missing at %s: %v", dest, err)
+	}
+	if info.Mode().Perm() != 0o600 {
+		t.Errorf("snapshot mode = %o, want 600", info.Mode().Perm())
+	}
+	if err := store.Readable(context.Background(), dest); err != nil {
+		t.Errorf("snapshot is not readable: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "backups", "pre-update.db")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("pre-update.db exists after -out write (err %v)", err)
+	}
+}
+
+func TestSnapshotOutBad(t *testing.T) {
+	dir := t.TempDir()
+	seedStore(t, dir)
+	for _, out := range []string{"/tmp/ink-escape.db", "../escape.db", "backups/../../escape.db"} {
+		code, _, errOut := run(t, "snapshot", "-data", dir, "-out", out)
+		if code != 2 {
+			t.Errorf("-out %q exit = %d, want 2", out, code)
+		}
+		if !strings.Contains(errOut, "inside the data directory") {
+			t.Errorf("-out %q stderr = %q, want a path-inside sentence", out, errOut)
+		}
+	}
+}
+
+func TestSnapshotOutSad(t *testing.T) {
+	dir := t.TempDir()
+	seedStore(t, dir)
+	// A directory where the snapshot should go fails loudly and leaves no temp file behind.
+	code, _, errOut := run(t, "snapshot", "-data", dir, "-out", "backups")
+	if code != 1 {
+		t.Fatalf("exit = %d, want 1 (stderr %q)", code, errOut)
+	}
+	if !strings.Contains(errOut, "snapshot") {
+		t.Errorf("stderr = %q, want a snapshot error", errOut)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "backups.tmp")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("left a temp snapshot behind (err %v)", err)
+	}
+}
+
 func TestReindexHappy(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.MkdirAll(store.VaultDir(dir), 0o755); err != nil {
