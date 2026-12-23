@@ -287,10 +287,14 @@ func (t *memTx) LogSince(_ context.Context, after int64, limit int) ([]LogEntry,
 		start++
 	}
 	rest := t.data.log[start:]
-	if len(rest) > limit {
-		return slices.Clone(rest[:limit]), true, nil
+	out := slices.Clone(rest)
+	if out == nil {
+		out = []LogEntry{}
 	}
-	return slices.Clone(rest), false, nil
+	if len(rest) > limit {
+		return out[:limit], true, nil
+	}
+	return out, false, nil
 }
 
 func (t *memTx) LiveFiles(context.Context) ([]File, error) {

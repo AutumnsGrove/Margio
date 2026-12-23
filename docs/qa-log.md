@@ -583,3 +583,20 @@ screen whenever the shell is stale, reloading flushes any pending save first, an
 banner and Reload stay. Two things she noticed while testing go on the list: folders in the drawer cannot
 be expanded to see their notes, and the app claimed offline with no way to force a reconnect.
 
+## Round 21 — 2026-12-23 — the phone says Offline and the notes will not sync
+
+Her words while testing the installed PWA:
+
+> "for some reason.... the damn app wont sync with the potato? ive got some notes stored locally on the
+> phone, right now, adn im like... let me see if theyre synced. and they ARENT!! the app even says its
+> offline. there is no way to force it to try and reconnect"
+
+Asked whether Tailscale was connected:
+
+> "yeah tailscale is on. i wouldnt be able to see the app if it wasnt on"
+
+→ The server was healthy and `tailscale serve` had the `:8902` rule; one phone note had reached the server
+at 21:17 UTC. The real bug was in the server's JSON: a sync pass with nothing new answered `"ops": null`
+instead of `[]`, which crashed the client's `pull()` with a TypeError that the loop reported as Offline.
+D87 fixes the empty arrays in the stores/engine, gives Settings > Sync honest reasons (offline vs server
+refused vs server error), a **Waiting to send** count and **Sync now** / **Try again** buttons.

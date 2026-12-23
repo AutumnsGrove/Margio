@@ -158,6 +158,23 @@
         {/if}
       </div>
     {/if}
+    {#if session.syncDot === 'offline' || session.syncDot === 'failed'}
+      <div class="banner accent" role="status">
+        <div class="grow">
+          <b>{session.syncReason ?? 'The sync did not finish.'}</b>
+          <span>
+            {session.syncRetryable
+              ? 'Your changes are saved on this device and will send when the server answers.'
+              : 'Those changes stay on this device; Try again will not send them.'}
+          </span>
+        </div>
+        {#if session.syncRetryable}
+          <button class="btn sm" type="button" onclick={() => void session.syncNow()}>
+            Try again
+          </button>
+        {/if}
+      </div>
+    {/if}
     {#if session.stale}
       <div class="banner accent" role="status">
         <div class="grow">
@@ -194,6 +211,12 @@
       <dl class="kv">
         <dt>State</dt>
         <dd>{syncWord(session.syncDot)}</dd>
+        <dt>Waiting to send</dt>
+        <dd>{session.outboxWaiting}</dd>
+        {#if session.outboxFailed > 0}
+          <dt>Refused by the server</dt>
+          <dd>{session.outboxFailed}</dd>
+        {/if}
         <dt>Notes in the vault</dt>
         <dd>{session.stats?.notes ?? session.notes.length}</dd>
         <dt>Device</dt>
@@ -204,6 +227,14 @@
       Every change is written here first, then sent to the server. Editing never waits for the
       network.
     </p>
+    <button
+      class="btn sm"
+      type="button"
+      disabled={session.syncDot === 'syncing'}
+      onclick={() => void session.syncNow()}
+    >
+      Sync now
+    </button>
   {:else if session.prefsPage === 'daily'}
     <button class="btn sm" type="button" onclick={() => (session.prefsPage = 'root')}>
       <ChevronLeft size={15} aria-hidden="true" /> Settings

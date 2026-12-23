@@ -356,7 +356,7 @@ func (t *txn) LogSince(ctx context.Context, after int64, limit int) ([]sync.LogE
 		return nil, false, fmt.Errorf("store: log since: %w", err)
 	}
 	defer func() { _ = rows.Close() }()
-	var out []sync.LogEntry
+	out := []sync.LogEntry{}
 	for rows.Next() {
 		var (
 			e       sync.LogEntry
@@ -384,7 +384,7 @@ func (t *txn) LiveFiles(ctx context.Context) ([]sync.File, error) {
 		return nil, fmt.Errorf("store: live files: %w", err)
 	}
 	defer func() { _ = rows.Close() }()
-	var out []sync.File
+	out := []sync.File{}
 	for rows.Next() {
 		f, err := scanFile(rows)
 		if err != nil {

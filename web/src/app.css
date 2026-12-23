@@ -1144,7 +1144,9 @@ pre.mermaid {
   display: flex;
   gap: 10px;
   align-items: center;
-  z-index: 30;
+  /* Above the capture sheet (36), dialogs (40) and the update bar (50): a refusal toast for a draft
+     must be readable over the sheet that triggered it. */
+  z-index: 60;
   font-size: 13px;
 }
 .toast button {

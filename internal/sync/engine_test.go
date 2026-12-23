@@ -415,6 +415,25 @@ func TestScenario5SnapshotAndCatchUpMatchHeads(t *testing.T) {
 	}
 }
 
+// Empty answers from either store are non-nil slices, so JSON encodes [] rather than null (issue #35).
+func TestSinceAndSnapshotEmptyAreNonNil(t *testing.T) {
+	f := newFixture(t, "epoch-1")
+	since, err := f.eng.Since(context.Background(), 0, 0)
+	if err != nil {
+		t.Fatalf("since: %v", err)
+	}
+	if since.Ops == nil {
+		t.Error("since ops = nil, want an empty slice")
+	}
+	snap, err := f.eng.Snapshot(context.Background(), "")
+	if err != nil {
+		t.Fatalf("snapshot: %v", err)
+	}
+	if snap.Files == nil {
+		t.Error("snapshot files = nil, want an empty slice")
+	}
+}
+
 // G12: the server is restored from an older backup. The epoch is the same (it is the same database) but the
 // server's head_seq is below the device's cursor; the device diffs and re-pushes, and nothing is lost.
 func TestG12RestoreFromBackupDiffsInsteadOfWiping(t *testing.T) {

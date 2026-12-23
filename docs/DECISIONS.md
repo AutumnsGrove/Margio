@@ -1508,3 +1508,46 @@ button was in Settings > Sync.
   Reload works; and a typed capture draft (focus moved off the textarea) blocks Update and survives with
   the sheet still holding the words.
 
+## D87 — Sync's empty lists were null, a retry control, and honest failure reasons (issue #35)
+
+Settled 2026-12-23 from her report that the phone PWA said it was Offline with Tailscale on, held notes
+locally that would not go, and offered no way to force a reconnect.
+
+- **Root cause: empty Go slices encoded as `null`.** `store.txn.LogSince` and `LiveFiles` declared `var out
+  []T`, so a quiet sync pass answered `{"ops":null}` (and an empty vault's snapshot `{"files":null}`). The
+  TypeScript client read `page.ops.length` / `ops.find` on that null, threw a `TypeError` inside the sync
+  loop, and `SyncLoop` reports any throw as a failed pass — so the app showed **Offline** even with the
+  network and Tailscale fine, and every "nothing new" pass crashed the same way. Fixed in the stores
+  (`out := []T{}`), in `MemStore.LogSince`, and normalised in `Engine.Since`/`Snapshot`; pinned by
+  `TestEmptyCollectionsAreArrays` (ops/files/notes/results/tags, including a since at the head) and
+  `TestSinceAndSnapshotEmptyAreNonNil`. Server contract: every JSON array is `[]`, never `null`.
+- **Honest failure reasons.** `web/src/lib/app/syncstatus.ts` maps a failed pass to the dot and sentence
+  Settings > Sync shows: `TypeError`/`AbortError` → **Offline**, "Could not reach the server. Check that
+  Tailscale is connected on this device."; `ApiError` 401/403 → **Could not send**, "The server refused
+  this device (…). Tailscale may not be passing your login through."; 5xx → "The server had a problem (…).";
+  other statuses → "The server answered N."; anything else → a generic sentence. It never echoes the error
+  message (client errors can contain a note path). A recorded conflict still outranks a failed pass, and a
+  successful pass clears the reason. Unit tests cover offline, refused, 5xx, other and path-safety cases.
+- **A way to force a retry and see the queue.** Settings > Sync gets a **Sync now** button (always,
+  disabled while syncing) that calls `session.syncNow()` → `loop.now()`, cancelling backoff and running a
+  pass immediately; when the state is offline/failed a banner shows the reason with **Try again**; the
+  device card gains **Waiting to send** (pending outbox count, refreshed after each local write, after
+  every pass, and in `syncNow`'s `finally` so a direct write whose pass fails offline is counted, as is a
+  partial push whose pull failed).
+- **Refused ops are derived from the outbox, not one pass.** Refused entries stay in the outbox as
+  `status: 'failed'` and `pushPending` never retries them, so `refreshOutbox` counts both pending
+  (`outboxWaiting`) and failed (`outboxFailed`) entries; `afterSync` and `onFailure` keep
+  `syncDot = 'failed'`, `syncRetryable = false` and "N change(s) were refused by the server." while
+  `outboxFailed > 0`, across later clean passes and network hiccups, and Settings lists **Refused by the
+  server** beside Waiting to send. Try again is hidden and the copy says those changes stay on this device.
+  Network/server errors with no refused entries stay retryable.
+- **Failure settling is ordered and guarded.** `onFailure` stores `handleSyncFailure` in `failureWork`
+  (like `afterSyncWork`), which `syncNow` awaits after `loop.now()` so callers (`afterBoot`,
+  `retryFirstSync`) never read a transient `'syncing'`; a per-pass token (`passSeq`, incremented in
+  `onStart`) makes a stale settle a no-op when a newer pass has started, and a rejected outbox read falls
+  back to a generic retryable failure instead of an unhandled rejection stuck on Syncing. Unit tests in
+  `session.test.ts` pin the refusal-then-throw path and the stale-settle guard.
+- **Tests.** `web/e2e/sync.spec.ts` covers a deterministic failed fetch showing the reason and recovering
+  via Try again, a seeded refused entry staying flagged across a clean pass, an offline settings change
+  counted after a failed Sync now, and a note captured offline waiting (count 1) then reaching the server
+  on reconnect.
