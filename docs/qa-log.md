@@ -546,3 +546,17 @@ Asked after the handoff read and the S10 plan review, while she was under the we
 S10 calls (crypt remote and key custody, bundle layout, 04:10 + jitter, `backup_age` tile vital, drill
 shape) are D83.
 
+## Round 18 — 2026-12-23 — the phone PWA frame (issue #30)
+
+Her report after S10 went live, when asked what the next slice should be:
+
+> "also once we are done - what is the next slice of work. something i can say we need is that on mobile....
+> when i install inky as a PWA, the top and bottom parts of hte ui get kind of blurred and pushed up/down
+> like the chrome is stretched a little thin, if that makes sense. its kind of like... the top part isnt
+> usable either?? like the UI doesnt fit right i dont know a better way to describe it than that
+> unfortunately. but the pwa isnt like... a perfect experience yet"
+
+→ Filed as issue #30 and taken as the next slice before the S3b import: safe-area insets now grow the phone
+chrome (top bar, tab bar, toast, note menu) instead of squeezing it, every screen pads its own top and
+bottom, the body no longer bounces, and inputs are 16 px so iOS does not zoom on focus (D84).
+

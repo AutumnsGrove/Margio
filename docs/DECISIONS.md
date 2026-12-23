@@ -1415,3 +1415,29 @@ use CF for all the cloudflare stuff, the cli ... lets make it happen. get starte
   count and head hashes) against the live one; then push a newer note from a device whose cursor is above
   the restored head and see the push accepted rather than a wipe (G12: `TestG12RestoreFromBackupDiffsInsteadOfWiping`).
 
+## D84 — The phone frame: safe-area insets grow the chrome instead of squeezing it (issue #30)
+
+Settled 2026-12-23 from her report that the installed PWA's top and bottom were blurred/pushed like the
+chrome was stretched thin and the top was not usable.
+
+- **Insets as variables.** `:root` defines `--safe-top/right/bottom/left` from
+  `env(safe-area-inset-*, 0px)`, and every rule uses the variables. That keeps production behaviour the same
+  and lets Playwright simulate a notched iPhone by setting the four properties on `:root`.
+- **The chrome grows; the content row stays whole.** `box-sizing: border-box` means padding inside a fixed
+  height eats the row. So `.tabbar` is `height: calc(60px + var(--safe-bottom))` with the inset as
+  `padding-bottom`; `.top` is `min-height: calc(52px + var(--safe-top))` with the inset as `padding-top`;
+  `.main`'s phone bottom padding is `calc(64px + var(--safe-bottom))`; the toast sits at
+  `calc(76px + var(--safe-bottom))`; the note menu opens at `calc(52px + var(--safe-top))`. The capture
+  sheet's existing bottom/side padding switches to the variables.
+- **Every screen pads itself, not just `.top`.** `.prefs` (Settings, Updates, More, slip box, history, trash,
+  first sync, placeholders), `.daily` (Today), `.conflict`, and the drawer `.panel` now pad their own top,
+  bottom and sides by the insets, because they do not sit under `.top`. The dead `.page` rule is gone.
+- **No body bounce or focus zoom.** `html, body` are `overflow: hidden` with `overscroll-behavior: none` and
+  `text-size-adjust: 100%`; `.app` keeps `height: 100vh` before `height: 100dvh` as the fallback. Inputs that
+  could be focused on the phone (`.title-input`, `.props input` — capture fields were already 16 px+) are
+  16 px so iOS does not zoom the page and shift the frame on focus.
+- **Tests.** `web/e2e/phone.spec.ts` gains three phone-only Playwright cases that set the four insets
+  (`47px` top, `34px` bottom), then assert the top bar's height and control clearance, the tab bar's grown
+  height and controls stacked above the inset, the scroll area ending above the tab bar, every screen's
+  padding (More, Today, drawer), the capture sheet and toast clearance, and the 16 px input sizes.
+
