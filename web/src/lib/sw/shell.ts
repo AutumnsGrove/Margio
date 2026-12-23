@@ -1,98 +1,151 @@
 /**
- * The service worker's shell-only cache (docs/STANDARDS.md, S8a).
+ * Ink's shell cache (docs/STANDARDS.md, S8a), built on the house package `@autumnsgrove/shell`.
  *
- * The worker precaches the app shell — the page at `/`, the build's immutable assets and the static shell
- * files (manifest, icons) — versioned with the build, so the app opens offline. It never intercepts or
- * caches `/api/*`, `/healthz`, a socket upgrade, note content or blobs: those requests go straight to the
- * network, and the IndexedDB replica is the offline store (D49).
+ * The policy, the precache list, the cache key, the fetch decision and the kept-previous-build rules are the
+ * package's (homelab docs/project-start.md §2.16). What stays here is Ink's own: the revalidating navigation,
+ * which serves the cached shell at once and checks for a newer one behind it, keeps the Go server's security
+ * headers on the cached copy and tells open pages to offer the reload banner, plus the message handler that
+ * brings the shell up to date before that reload. Ink is the one app where the shell is rewritten while a
+ * page is open, so its wiring is its own; the rules underneath it are not.
  *
- * All of the logic lives here, plain TypeScript over injected caches and fetch, so Vitest can pin both
- * halves without a browser. `src/service-worker.ts` is the thin wiring.
+ * All of the logic takes injected caches and fetch, so Vitest pins it without a browser. The worker never
+ * touches `/api/*` or `/healthz`, and nothing fetched from the network is ever written into a cache: only the
+ * install writes the build's own files.
  */
 
-/** The build manifest SvelteKit hands the worker: immutable build files and the files from `static/`. */
-export interface ShellManifest {
-  immutable: string[];
-  assets: string[];
-}
+import {
+  SHELL,
+  fallbackCaches,
+  isDataPath,
+  precachePaths,
+  route,
+  shellSetup,
+  staleCaches,
+  type Policy,
+  type Route,
+  type ShellWorkerOptions,
+} from '@autumnsgrove/shell';
 
-export const SHELL_URL = '/';
+/** The fallback document every client-side route is served from. */
+export const SHELL_URL = SHELL;
+
 export const SHELL_CACHE_PREFIX = 'ink-shell-';
+
+/**
+ * Ink's half of the rule: the cache prefix and the paths that are always data. The API holds every note, blob
+ * and sync body; the health probe is not a document either. The IndexedDB replica is the offline store (D49).
+ */
+export const policy: Policy = {
+  cachePrefix: SHELL_CACHE_PREFIX,
+  dataPaths: ['/api', '/healthz'],
+};
+
+/** The build the worker is running against: SvelteKit's two lists and the content digest (from `$app/env`). */
+export interface ShellBuild {
+  immutable: readonly string[];
+  assets: readonly string[];
+  version: string;
+}
 
 /** The slice of the Cache API the worker uses, keyed by pathname. */
 export interface ShellCache {
-  match(key: string): Promise<Response | undefined>;
+  match(key: string, options?: { ignoreVary?: boolean }): Promise<Response | undefined>;
   put(key: string, response: Response): Promise<void>;
 }
 
+export interface ShellCaches {
+  open(name: string): Promise<ShellCache>;
+  keys(): Promise<string[]>;
+  delete(name: string): Promise<boolean>;
+}
+
 export interface ShellEnv {
-  openCache(): Promise<ShellCache>;
+  caches: ShellCaches;
   fetch(input: string, init?: RequestInit): Promise<Response>;
   /** Tells open pages the cached shell changed, so they can offer the reload banner. */
   notify(message: { type: 'shell-updated' }): void;
 }
 
-export type Route = 'never' | 'navigate' | 'asset' | 'pass';
-
-function toPath(p: string): string {
-  return p.startsWith('/') ? p : `/${p}`;
+function optionsFor(build: ShellBuild): ShellWorkerOptions {
+  return { ...policy, version: build.version, immutable: build.immutable, assets: build.assets };
 }
 
 /** Everything the shell needs offline: the page, the immutable build assets and the static shell files. */
-export function shellPaths(manifest: ShellManifest): string[] {
-  const paths = [SHELL_URL];
-  for (const p of manifest.immutable) paths.push(toPath(p));
-  for (const p of manifest.assets) paths.push(toPath(p));
-  return [...new Set(paths)];
+export function shellPaths(build: ShellBuild): string[] {
+  return precachePaths(build.immutable, build.assets);
 }
 
-/** FNV-1a over the immutable asset names: the cache name changes whenever the build does. */
-function fnv1a(text: string): string {
-  let hash = 0x811c9dc5;
-  for (let i = 0; i < text.length; i++) {
-    hash ^= text.charCodeAt(i);
-    hash = Math.imul(hash, 0x01000193) >>> 0;
-  }
-  return hash.toString(16).padStart(8, '0');
+/**
+ * The cache for one build: the prefix and the house key over the content digest and both build lists, so a
+ * release that only touches `app.html` or a static file still gets a new cache name.
+ */
+export function cacheNameFor(build: ShellBuild): string {
+  return shellSetup(optionsFor(build)).current;
 }
 
-export function cacheNameFor(manifest: ShellManifest): string {
-  return SHELL_CACHE_PREFIX + fnv1a([...manifest.immutable].sort().join('\n'));
-}
-
-/** The API and the health probe are never cached or intercepted, whatever the method or mode. */
-export function isNeverCached(pathname: string): boolean {
-  return pathname === '/api' || pathname.startsWith('/api/') || pathname === '/healthz';
-}
-
-export function isShellAsset(pathname: string, manifest: ShellManifest): boolean {
-  return pathname !== SHELL_URL && shellPaths(manifest).includes(pathname);
-}
-
-/** What the fetch handler should do with a request: handle a navigation, serve a shell asset, or pass. */
+/** What the fetch handler should do with a request. `network` leaves it to the browser untouched. */
 export function routeRequest(
-  request: { method: string; url: string; mode: string },
+  request: { method: string; url: string; mode: string; headers?: { has(name: string): boolean } },
   swOrigin: string,
-  manifest: ShellManifest,
+  build: ShellBuild,
 ): Route {
-  if (request.method !== 'GET') return 'never';
   const url = new URL(request.url);
-  if (url.origin !== swOrigin) return 'never';
-  if (isNeverCached(url.pathname)) return 'never';
-  if (request.mode === 'navigate') return 'navigate';
-  if (isShellAsset(url.pathname, manifest)) return 'asset';
-  return 'pass';
+  return route(
+    {
+      method: request.method,
+      pathname: url.pathname,
+      navigate: request.mode === 'navigate',
+      range: request.headers?.has('range') ?? false,
+      precached: new Set(shellPaths(build)),
+      origin: url.origin,
+      selfOrigin: swOrigin,
+    },
+    policy,
+  );
 }
 
-/** Fetches the shell and every build asset into the cache; a failure fails the install, never half a shell. */
-export async function precache(env: ShellEnv, paths: string[]): Promise<void> {
-  const cache = await env.openCache();
-  await Promise.all(
-    paths.map(async (path) => {
+/** Whether a path is Ink's data (`/api` and what is under it, `/healthz`). */
+export function isNeverCached(pathname: string): boolean {
+  return isDataPath(pathname, policy.dataPaths);
+}
+
+/**
+ * Fetches every file of the build and writes them into this build's cache; a failure fails the install, never
+ * half a shell.
+ *
+ * Nothing is opened or written until every file has been fetched, and a failed write deletes the cache this
+ * install created: `caches.open` makes a cache visible at once and an empty one is legal, so a leftover empty
+ * cache would be kept by the next activation as the newest previous build and the real one dropped (ink#37
+ * review).
+ */
+export async function precache(env: ShellEnv, build: ShellBuild): Promise<void> {
+  const setup = shellSetup(optionsFor(build));
+  const responses = await Promise.all(
+    setup.precache.map(async (path) => {
       const res = await env.fetch(path, { cache: 'no-cache' });
       if (!res.ok) throw new Error(`shell precache failed: ${path} (${res.status})`);
-      await cache.put(path, res);
+      return res;
     }),
+  );
+  const existed = (await env.caches.keys()).includes(setup.current);
+  const cache = await env.caches.open(setup.current);
+  try {
+    for (const [i, path] of setup.precache.entries()) await cache.put(path, responses[i]!);
+  } catch (error) {
+    if (!existed) await env.caches.delete(setup.current);
+    throw error;
+  }
+}
+
+/**
+ * Activation: drop the shell's older caches but keep the newest previous one, which a page still open on the
+ * build before this one needs for its own hashed chunks, and leave every other app's cache alone.
+ */
+export async function activate(env: ShellEnv, build: ShellBuild): Promise<void> {
+  const setup = shellSetup(optionsFor(build));
+  const names = await env.caches.keys();
+  await Promise.all(
+    staleCaches(names, setup.current, policy.cachePrefix).map((name) => env.caches.delete(name)),
   );
 }
 
@@ -102,12 +155,16 @@ export async function precache(env: ShellEnv, paths: string[]): Promise<void> {
  */
 export async function navigateResponse(
   env: ShellEnv,
+  build: ShellBuild,
   waitUntil: (work: Promise<unknown>) => void,
 ): Promise<Response> {
-  const cache = await env.openCache();
-  const cached = await cache.match(SHELL_URL);
+  const setup = shellSetup(optionsFor(build));
+  const cache = await env.caches.open(setup.current);
+  // ignoreVary: the Go server says Vary: Accept-Encoding on the shell, and a pathname lookup has no such
+  // header to compare, so a plain match would miss and the shell would come from the network every time.
+  const cached = await cache.match(SHELL_URL, { ignoreVary: true });
   if (cached) {
-    waitUntil(revalidate(env).catch(() => false));
+    waitUntil(revalidate(env, build).catch(() => false));
     return cached;
   }
   const res = await env.fetch(SHELL_URL, { cache: 'no-cache' });
@@ -115,10 +172,6 @@ export async function navigateResponse(
   return res;
 }
 
-/**
- * Fetches the shell past the HTTP cache and updates the shell cache if it changed, telling open pages so
- * they can offer the reload banner. Returns whether the shell changed.
- */
 // The headers that must survive a cache rewrite (the Go server's security and cache headers), compared
 // without the volatile ones like Date so an unchanged shell is never rewritten on every navigation.
 const SHELL_HEADERS = [
@@ -134,8 +187,13 @@ function headerKey(res: Response): string {
   return SHELL_HEADERS.map((name) => `${name}: ${res.headers.get(name) ?? ''}`).join('\n');
 }
 
-export async function revalidate(env: ShellEnv): Promise<boolean> {
-  const cache = await env.openCache();
+/**
+ * Fetches the shell past the HTTP cache and updates the shell cache if it changed, telling open pages so
+ * they can offer the reload banner. Returns whether the shell changed.
+ */
+export async function revalidate(env: ShellEnv, build: ShellBuild): Promise<boolean> {
+  const setup = shellSetup(optionsFor(build));
+  const cache = await env.caches.open(setup.current);
   let res: Response;
   try {
     res = await env.fetch(SHELL_URL, { cache: 'no-cache' });
@@ -145,7 +203,7 @@ export async function revalidate(env: ShellEnv): Promise<boolean> {
   }
   if (!res.ok) return false;
   const fresh = await res.text();
-  const cached = await cache.match(SHELL_URL);
+  const cached = await cache.match(SHELL_URL, { ignoreVary: true });
   if (cached) {
     const old = await cached.text();
     if (old === fresh && headerKey(cached) === headerKey(res)) return false;
@@ -158,16 +216,27 @@ export async function revalidate(env: ShellEnv): Promise<boolean> {
 }
 
 /** What the banner's Reload asks for: bring the cached shell up to date before the page reloads. */
-export async function refreshShell(env: ShellEnv): Promise<boolean> {
-  return revalidate(env);
+export async function refreshShell(env: ShellEnv, build: ShellBuild): Promise<boolean> {
+  return revalidate(env, build);
 }
 
-/** A shell asset: from the cache when it is there, otherwise the network, kept for next time. */
-export async function assetResponse(env: ShellEnv, pathname: string): Promise<Response> {
-  const cache = await env.openCache();
-  const cached = await cache.match(pathname);
+/**
+ * A shell file: this build's cache first, then the previous build's (a page still open on it asks for its own
+ * hashed chunks), then the network. Nothing from the network is written back: only install writes.
+ */
+export async function assetResponse(
+  env: ShellEnv,
+  build: ShellBuild,
+  pathname: string,
+): Promise<Response> {
+  const setup = shellSetup(optionsFor(build));
+  const cache = await env.caches.open(setup.current);
+  const cached = await cache.match(pathname, { ignoreVary: true });
   if (cached) return cached;
-  const res = await env.fetch(pathname);
-  if (res.ok) await cache.put(pathname, res.clone());
-  return res;
+  for (const name of fallbackCaches(await env.caches.keys(), setup.current, policy.cachePrefix)) {
+    const older = await env.caches.open(name);
+    const previous = await older.match(pathname, { ignoreVary: true });
+    if (previous) return previous;
+  }
+  return env.fetch(pathname);
 }
