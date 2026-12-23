@@ -7,7 +7,9 @@ import { InkSession } from './session.svelte';
 
 type SessionInternals = {
   replica: IdbReplica;
+  passSeq: number;
   reloadFromReplica(): Promise<void>;
+  handleSyncFailure(err: unknown, token: number): Promise<void>;
 };
 
 async function replicaWithNote(name: string, content: string): Promise<IdbReplica> {
@@ -88,5 +90,50 @@ describe('reloading the open note from the replica', () => {
 
     expect(session.content).toBe('old words\nplus new words\n');
     expect(session.savedContent).toBe('old words\n');
+  });
+});
+
+describe('a pass that records a refusal and then throws (issue #35)', () => {
+  it('settles on refused, not offline, because the outbox is read before deciding', async () => {
+    const replica = await replicaWithNote('refusal-then-throw', 'words\n');
+    await replica.transaction(async (tx) => {
+      await tx.putOutbox({
+        seq: 1,
+        op: { mutation_id: 1, kind: 'note.create', path: 'Inbox/stuck.md', content: 'too big' },
+        status: 'failed',
+        conflict: { base_hash: '', head_hash: '', head_deleted: false, reason: 'too_large' },
+        createdAt: 1,
+      });
+    });
+    const session = new InkSession();
+    const inner = session as unknown as SessionInternals;
+    inner.replica = replica;
+    session.syncDot = 'syncing';
+    // The pass failed with a network error after the refusal had already been stored.
+    await inner.handleSyncFailure(new TypeError('Failed to fetch'), inner.passSeq);
+    expect(session.syncDot).toBe('failed');
+    expect(session.syncRetryable).toBe(false);
+    expect(session.syncReason).toMatch(/refused by the server/);
+  });
+
+  it('does not let a stale settle overwrite a newer pass', async () => {
+    const replica = await replicaWithNote('stale-settle', 'words\n');
+    await replica.transaction(async (tx) => {
+      await tx.putOutbox({
+        seq: 1,
+        op: { mutation_id: 1, kind: 'note.create', path: 'Inbox/stuck.md', content: 'too big' },
+        status: 'failed',
+        conflict: { base_hash: '', head_hash: '', head_deleted: false, reason: 'too_large' },
+        createdAt: 1,
+      });
+    });
+    const session = new InkSession();
+    const inner = session as unknown as SessionInternals;
+    inner.replica = replica;
+    session.syncDot = 'syncing';
+    const staleToken = inner.passSeq;
+    inner.passSeq++; // a newer pass started
+    await inner.handleSyncFailure(new TypeError('Failed to fetch'), staleToken);
+    expect(session.syncDot).toBe('syncing');
   });
 });

@@ -129,6 +129,8 @@ export class InkSession {
   private client: SyncClient | null = null;
   private loop: SyncLoop | null = null;
   private afterSyncWork: Promise<void> = Promise.resolve();
+  private failureWork: Promise<void> = Promise.resolve();
+  private passSeq = 0;
   private saveTimer: ReturnType<typeof setTimeout> | null = null;
   private updateTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -529,13 +531,21 @@ export class InkSession {
       clearInterval: (id) => clearInterval(id as ReturnType<typeof setTimeout>),
       random: () => Math.random(),
       onStart: () => {
+        this.passSeq++;
         this.syncDot = 'syncing';
       },
       onReport: (report) => {
         this.afterSyncWork = this.afterSync(report);
       },
       onFailure: (err) => {
-        void this.handleSyncFailure(err);
+        const token = this.passSeq;
+        this.failureWork = this.handleSyncFailure(err, token).catch(() => {
+          // A failed outbox read must never leave the dot stuck on Syncing.
+          if (token !== this.passSeq) return;
+          this.syncReason = 'The sync did not finish. Try again.';
+          this.syncRetryable = true;
+          this.syncDot = 'failed';
+        });
       },
       onBusy: () => {
         // Another tab is flushing this origin's outbox; this tab's next trigger or poll catches up.
@@ -547,8 +557,10 @@ export class InkSession {
   /** Settles the state after a failed pass. The outbox is read first: a pass can record a refusal (or a
    *  conflict) and then throw later (e.g. the following pull fails), and automatic loop passes only come
    *  through here — deciding from stale in-memory counts would hide the refused entries. */
-  private async handleSyncFailure(err: unknown): Promise<void> {
+  private async handleSyncFailure(err: unknown, token: number): Promise<void> {
     await this.refreshOutbox();
+    // A newer pass started while the outbox was being read: its state wins, not this stale settle.
+    if (token !== this.passSeq) return;
     // An unresolved conflict outranks a failed pass; refused ops outrank a network failure because Try
     // again can never resend them, so the banner must keep saying so.
     if (this.conflicts.length > 0) {
@@ -708,6 +720,7 @@ export class InkSession {
     try {
       await this.loop.now();
       await this.afterSyncWork;
+      await this.failureWork;
     } finally {
       // Also after a failed or partial pass: a write that queued directly and called syncNow (no
       // pushSoon) or a push that landed before the pull failed must leave the count honest.
