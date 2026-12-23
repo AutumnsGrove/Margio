@@ -469,7 +469,15 @@ test.describe('conflicts (S8a, D77)', () => {
     const bar = page.locator('.update-bar');
     await expect(bar).toBeVisible();
     await bar.getByRole('button', { name: 'Update', exact: true }).click();
-    await expect(page.getByText(/Save or close your draft first/)).toBeVisible();
+    const toast = page.locator('.toast');
+    await expect(toast).toContainText(/Save or close your draft first/);
+    // It must actually sit above the capture sheet, not just exist in the DOM.
+    const onTop = await toast.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      return hit !== null && (hit === el || el.contains(hit));
+    });
+    expect(onTop).toBe(true);
     await expect(page.locator('meta[name="ink-shell-build"]')).toHaveAttribute('content', 'r0.old');
     await expect(box).toHaveValue('draft words that must survive');
   });
