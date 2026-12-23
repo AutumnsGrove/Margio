@@ -141,6 +141,9 @@ export class InkSession {
   deviceId = $state('');
   notes = $state<NoteSummary[]>([]);
   currentPath = $state<string | null>(null);
+  /** Changes only when a note is opened, not when the open note's path changes (rename/move), so a
+   *  property draft survives a rename and a note switch still clears it (issue #30 follow-up). */
+  noteIdentity = $state(0);
   content = $state('');
   savedContent = $state('');
   reading = $state(false);
@@ -771,6 +774,7 @@ export class InkSession {
       return;
     }
     this.currentPath = path;
+    this.noteIdentity++;
     this.applySizing();
     this.content = content;
     this.savedContent = this.content;
