@@ -210,6 +210,13 @@ empty directory, confirm the restored vault's file count and SHA-256 manifest ma
 device whose cursor is ahead of the restored head, and see the push accepted instead of the device being
 wiped. Record the date and the two numbers in `homelab/docs/ink.md`.
 
+**Last drilled: 2026-12-23**, on the potato, `r170.c50a4c3`, from `ink-2026-12-23.tar.gz` (8.0K): the
+`vault/` + `blobs/` SHA-256 manifest matched live (3 files, 3 `.md` notes); the restored server's
+`/api/sync/snapshot` matched live (head_seq 4, 3 files, same head hashes and epoch); the G12 check saw a
+device at cursor 5 preflight `head_seq` 4, take `next_mutation_id` 1 and re-push its two newer notes
+(`ok, ok`, both present). The scratch restore directory was discarded; the live vault kept its three trial
+notes.
+
 ## Meridian and the homelab
 
 Add the snippets in `deploy/meridian/` to `~/Meridian/config.yaml`, `/etc/meridian/targets.json` and
