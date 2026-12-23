@@ -469,7 +469,7 @@ test.describe('conflicts (S8a, D77)', () => {
     const bar = page.locator('.update-bar');
     await expect(bar).toBeVisible();
     await bar.getByRole('button', { name: 'Update', exact: true }).click();
-    await expect(page.getByText(/Save or close the capture draft first/)).toBeVisible();
+    await expect(page.getByText(/Save or close your draft first/)).toBeVisible();
     await expect(page.locator('meta[name="ink-shell-build"]')).toHaveAttribute('content', 'r0.old');
     await expect(box).toHaveValue('draft words that must survive');
   });

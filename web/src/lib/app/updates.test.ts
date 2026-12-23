@@ -16,36 +16,27 @@ function memoryStorage(): UpdateStorage {
   };
 }
 
-const clean = {
-  stale: true,
-  ready: true,
-  saving: false,
-  dirty: false,
-  typing: false,
-  captureDirty: false,
-};
+const clean = { stale: true, ready: true, saving: false, dirty: false, draft: false };
 
 describe('auto-updating the installed shell on a cold open', () => {
   it('happy: allows a cold, clean stale app', () => {
     expect(canAutoUpdate(clean)).toBe(true);
   });
 
-  it('bad: refuses when the shell is current, not ready, saving, dirty or a field is focused', () => {
+  it('bad: refuses when the shell is current, not ready, saving, dirty or a draft is typed', () => {
     expect(canAutoUpdate({ ...clean, stale: false })).toBe(false);
     expect(canAutoUpdate({ ...clean, ready: false })).toBe(false);
     expect(canAutoUpdate({ ...clean, saving: true })).toBe(false);
     expect(canAutoUpdate({ ...clean, dirty: true })).toBe(false);
-    expect(canAutoUpdate({ ...clean, typing: true })).toBe(false);
-    // A typed capture draft survives even when focus has left its textarea.
-    expect(canAutoUpdate({ ...clean, captureDirty: true })).toBe(false);
+    // A typed draft (capture, rename or property) survives even when focus has left its field.
+    expect(canAutoUpdate({ ...clean, draft: true })).toBe(false);
   });
 
-  it('bad: the pre-reload check refuses a capture draft, unsaved editor words or typed-in field', () => {
-    expect(stillSafeToReload(false, false, false)).toBe(true);
-    expect(stillSafeToReload(true, false, false)).toBe(false);
-    expect(stillSafeToReload(false, true, false)).toBe(false);
-    expect(stillSafeToReload(false, false, true)).toBe(false);
-    expect(stillSafeToReload(true, true, true)).toBe(false);
+  it('bad: the pre-reload check refuses a draft or unsaved editor words', () => {
+    expect(stillSafeToReload(false, false)).toBe(true);
+    expect(stillSafeToReload(true, false)).toBe(false);
+    expect(stillSafeToReload(false, true)).toBe(false);
+    expect(stillSafeToReload(true, true)).toBe(false);
   });
 
   it('happy: claims once per target build, and again for a newer one', () => {

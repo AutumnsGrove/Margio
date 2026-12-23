@@ -15,29 +15,22 @@ export interface UpdateStorage {
   setItem(key: string, value: string): void;
 }
 
-/** True when a silent auto-reload is safe: stale, ready, nothing unsaved and no field focused. */
+/** True when a silent auto-reload is safe: stale, ready, nothing unsaved and no typed draft in a
+ *  component-local field (capture sheet, note rename, property editor). */
 export function canAutoUpdate(state: {
   stale: boolean;
   ready: boolean;
   saving: boolean;
   dirty: boolean;
-  typing: boolean;
-  captureDirty: boolean;
+  draft: boolean;
 }): boolean {
-  return (
-    state.stale &&
-    state.ready &&
-    !state.saving &&
-    !state.dirty &&
-    !state.typing &&
-    !state.captureDirty
-  );
+  return state.stale && state.ready && !state.saving && !state.dirty && !state.draft;
 }
 
-/** The last check right before a reload: no capture draft, no unsaved editor words, no field being
- *  typed in (title rename, property inputs, capture; a focused but empty field does not count). */
-export function stillSafeToReload(captureDirty: boolean, dirty: boolean, typing: boolean): boolean {
-  return !captureDirty && !dirty && !typing;
+/** The last check right before a reload: no component draft holding typed words and no unsaved editor
+ *  words. A focused but saved editor does not block the update. */
+export function stillSafeToReload(draft: boolean, dirty: boolean): boolean {
+  return !draft && !dirty;
 }
 
 /**

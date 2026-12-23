@@ -224,6 +224,9 @@ export class InkSession {
   captureOpen = $state(false);
   /** True while the capture sheet holds typed words (its inputs are local to the sheet). */
   captureDraftDirty = $state(false);
+  /** True while the note's rename or a property edit/new row holds typed words. */
+  renameDraftDirty = $state(false);
+  propDraftDirty = $state(false);
   captureDest = $state<CaptureDest>('note');
   captureFolder = $state('Inbox');
   dailyDate = $state('');
@@ -492,18 +495,9 @@ export class InkSession {
     if (this.build !== '' && build !== this.build) this.stale = true;
   }
 
-  /** True while the person has typed something into the focused field, so a reload would lose a draft.
-   *  A focused but empty field (the phone's capture sheet focuses its textarea on open) is not typing. */
-  private isTyping(): boolean {
-    if (typeof document === 'undefined') return false;
-    const el = document.activeElement as HTMLElement | null;
-    if (!el) return false;
-    const tag = el.tagName;
-    if (tag === 'INPUT' || tag === 'TEXTAREA') {
-      return (el as HTMLInputElement | HTMLTextAreaElement).value.length > 0;
-    }
-    if (el.isContentEditable) return (el.textContent ?? '').length > 0;
-    return false;
+  /** Any component-local text draft (capture sheet, note rename, property editor) holds typed words. */
+  private textDraftDirty(): boolean {
+    return this.captureDraftDirty || this.renameDraftDirty || this.propDraftDirty;
   }
 
   /**
@@ -518,8 +512,7 @@ export class InkSession {
         ready: this.ready,
         saving: this.saveTimer !== null,
         dirty: this.content !== this.savedContent,
-        typing: this.isTyping(),
-        captureDirty: this.captureDraftDirty,
+        draft: this.textDraftDirty(),
       })
     ) {
       return;
@@ -531,22 +524,15 @@ export class InkSession {
   }
 
   /** The reload banner's button (and the update bar's): flush what is typed, refresh the cached shell,
-   *  then reload (G10). Never loses a word: a capture draft blocks the reload, and the editor must be
-   *  saved to the replica before the reload can proceed. */
+   *  then reload (G10). Never loses a word: a component draft blocks the reload, and the editor must be
+   *  saved to the replica before the reload can proceed. A focused but saved editor does not block. */
   async reloadApp(): Promise<void> {
-    if (this.captureDraftDirty) {
-      this.toast = { message: 'Save or close the capture draft first, then update.' };
+    if (this.textDraftDirty()) {
+      this.toast = { message: 'Save or close your draft first, then update.' };
       return;
     }
     const saved = await this.flushSave();
-    if (
-      !saved ||
-      !stillSafeToReload(
-        this.captureDraftDirty,
-        this.content !== this.savedContent,
-        this.isTyping(),
-      )
-    ) {
+    if (!saved || !stillSafeToReload(this.textDraftDirty(), this.content !== this.savedContent)) {
       this.toast = {
         message: 'That change is not saved on this device yet. Try again in a moment.',
       };
@@ -566,13 +552,7 @@ export class InkSession {
       });
     }
     // Typing can start while the worker refreshes (up to 2 s): check again right before reloading.
-    if (
-      !stillSafeToReload(
-        this.captureDraftDirty,
-        this.content !== this.savedContent,
-        this.isTyping(),
-      )
-    ) {
+    if (!stillSafeToReload(this.textDraftDirty(), this.content !== this.savedContent)) {
       this.toast = {
         message:
           'You started typing while the update was preparing. Finish or save it, then update.',

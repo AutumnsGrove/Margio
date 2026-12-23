@@ -1,6 +1,6 @@
 <script lang="ts">
   import { Ellipsis, History, Inbox, Link, Notebook, Pencil, Trash } from '@lucide/svelte';
-  import { tick } from 'svelte';
+  import { onDestroy, tick } from 'svelte';
 
   import { folderOf, titleOf } from '../app/paths';
   import { FLEETING_TAG } from '../app/tags';
@@ -33,6 +33,15 @@
   const chips = $derived(session.chipsVisible ? session.chips() : []);
   const currentSummary = $derived(session.notes.find((n) => n.path === session.currentPath));
   const inSlipBox = $derived(currentSummary?.tags.includes(FLEETING_TAG) ?? false);
+
+  // The rename draft is local to this component: tell the session so a reload never discards it.
+  $effect(() => {
+    session.renameDraftDirty = renaming && draft.trim() !== '';
+  });
+
+  onDestroy(() => {
+    session.renameDraftDirty = false;
+  });
 
   // Opening another note closes whatever the previous note had open.
   $effect(() => {
