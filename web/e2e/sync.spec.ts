@@ -3,6 +3,7 @@ import { expect, test } from '@playwright/test';
 import {
   captureNote,
   deleteNotes,
+  goToSettings,
   openApp,
   openSyncSettings,
   syntheticTitle,
@@ -51,6 +52,29 @@ test.describe('sync now and honest failure reasons (issue #35)', () => {
     await page.getByRole('button', { name: 'Try again', exact: true }).click();
     await expect(page.getByText(/Could not reach the server/)).toHaveCount(0);
     await expect(state).toHaveText('Saved');
+  });
+
+  test('a settings change written offline counts in Waiting to send after a failed Sync now', async ({
+    page,
+  }) => {
+    await openApp(page);
+    await page.context().setOffline(true);
+    try {
+      await goToSettings(page);
+      await page
+        .locator('main')
+        .getByRole('button', { name: /^Daily notes/ })
+        .click();
+      await expect(page.getByRole('heading', { name: 'Daily notes' })).toBeVisible();
+      // Save settings offline: this queues an outbox op and calls syncNow without pushSoon.
+      await page.getByRole('button', { name: '3 am', exact: true }).click();
+      await openSyncSettings(page);
+      await expect(page.getByRole('button', { name: 'Try again', exact: true })).toBeVisible();
+      const waiting = page.locator('section.prefs dl.kv dd').nth(1);
+      await expect(waiting).toHaveText('1');
+    } finally {
+      await page.context().setOffline(false);
+    }
   });
 
   test('a note written offline waits in the outbox, then Try again pushes it', async ({

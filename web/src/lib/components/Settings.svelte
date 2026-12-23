@@ -161,12 +161,18 @@
     {#if session.syncDot === 'offline' || session.syncDot === 'failed'}
       <div class="banner accent" role="status">
         <div class="grow">
-          <b>{session.syncReason ?? 'The server could not be reached.'}</b>
-          <span>Your changes are saved on this device and will send when the server answers.</span>
+          <b>{session.syncReason ?? 'The sync did not finish.'}</b>
+          <span>
+            {session.syncRetryable
+              ? 'Your changes are saved on this device and will send when the server answers.'
+              : 'Those changes stay on this device; Try again will not send them.'}
+          </span>
         </div>
-        <button class="btn sm" type="button" onclick={() => void session.syncNow()}>
-          Try again
-        </button>
+        {#if session.syncRetryable}
+          <button class="btn sm" type="button" onclick={() => void session.syncNow()}>
+            Try again
+          </button>
+        {/if}
       </div>
     {/if}
     {#if session.stale}

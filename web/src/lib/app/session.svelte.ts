@@ -151,6 +151,8 @@ export class InkSession {
   syncDot = $state<SyncDot>('saved');
   /** Why the last sync failed, in words safe for Settings > Sync (issue #35). */
   syncReason = $state<string | null>(null);
+  /** Whether Try again can help: false when the server refused ops, which are stored as failed. */
+  syncRetryable = $state(true);
   /** Changes waiting in the outbox to reach the server. */
   outboxWaiting = $state(0);
   /** Outbox entries the server refused and only the person can answer (S8a). */
@@ -529,6 +531,7 @@ export class InkSession {
       onFailure: (err) => {
         const failure = describeSyncFailure(err);
         this.syncReason = failure.reason;
+        this.syncRetryable = true;
         // An unresolved conflict outranks a failed pass: it still needs an answer. A server answer is a
         // failure (Could not send), not Offline; a network failure stays Offline.
         this.syncDot = this.conflicts.length > 0 ? 'conflict' : failure.dot;
@@ -543,15 +546,23 @@ export class InkSession {
   /** After one sync pass: refresh the list and the conflict queue, then settle the status dot. */
   private async afterSync(report: ClientSyncReport): Promise<void> {
     this.syncReason = null;
+    this.syncRetryable = true;
     if (report.pulled > 0 || report.pushed > 0 || report.resynced) {
       await this.hydrateWanted();
       await this.refreshTags();
     }
     await this.refreshOutbox();
     await this.refreshNotes();
-    if (this.conflicts.length > 0 || report.conflicts > 0) this.syncDot = 'conflict';
-    else if (report.failed > 0) this.syncDot = 'failed';
-    else this.syncDot = 'saved';
+    if (this.conflicts.length > 0 || report.conflicts > 0) {
+      this.syncDot = 'conflict';
+    } else if (report.failed > 0) {
+      // The server answered and refused these ops; they are stored as failed and Try again cannot resend.
+      this.syncDot = 'failed';
+      this.syncRetryable = false;
+      this.syncReason = `${report.failed} ${report.failed === 1 ? 'change was' : 'changes were'} refused by the server.`;
+    } else {
+      this.syncDot = 'saved';
+    }
     // A successful pass means the whole index is here, whatever the server's `_ink/`-inclusive count says.
     this.firstSync.indexSynced = true;
     if (this.firstSync.interrupted && this.firstSyncComplete()) this.firstSync.interrupted = false;
@@ -667,8 +678,14 @@ export class InkSession {
       this.saveTimer = null;
       await this.flushSave();
     }
-    await this.loop.now();
-    await this.afterSyncWork;
+    try {
+      await this.loop.now();
+      await this.afterSyncWork;
+    } finally {
+      // Also after a failed or partial pass: a write that queued directly and called syncNow (no
+      // pushSoon) or a push that landed before the pull failed must leave the count honest.
+      await this.refreshOutbox();
+    }
   }
 
   private async reloadFromReplica(): Promise<void> {
