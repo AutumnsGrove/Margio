@@ -40,11 +40,12 @@ describe('auto-updating the installed shell on a cold open', () => {
     expect(canAutoUpdate({ ...clean, captureDirty: true })).toBe(false);
   });
 
-  it('bad: the pre-reload check refuses a capture draft or unsaved editor words', () => {
-    expect(stillSafeToReload(false, false)).toBe(true);
-    expect(stillSafeToReload(true, false)).toBe(false);
-    expect(stillSafeToReload(false, true)).toBe(false);
-    expect(stillSafeToReload(true, true)).toBe(false);
+  it('bad: the pre-reload check refuses a capture draft, unsaved editor words or typed-in field', () => {
+    expect(stillSafeToReload(false, false, false)).toBe(true);
+    expect(stillSafeToReload(true, false, false)).toBe(false);
+    expect(stillSafeToReload(false, true, false)).toBe(false);
+    expect(stillSafeToReload(false, false, true)).toBe(false);
+    expect(stillSafeToReload(true, true, true)).toBe(false);
   });
 
   it('happy: claims once per target build, and again for a newer one', () => {

@@ -34,9 +34,10 @@ export function canAutoUpdate(state: {
   );
 }
 
-/** The last check right before a reload: no capture draft and no unsaved editor words. */
-export function stillSafeToReload(captureDirty: boolean, dirty: boolean): boolean {
-  return !captureDirty && !dirty;
+/** The last check right before a reload: no capture draft, no unsaved editor words, no field being
+ *  typed in (title rename, property inputs, capture; a focused but empty field does not count). */
+export function stillSafeToReload(captureDirty: boolean, dirty: boolean, typing: boolean): boolean {
+  return !captureDirty && !dirty && !typing;
 }
 
 /**

@@ -539,7 +539,14 @@ export class InkSession {
       return;
     }
     const saved = await this.flushSave();
-    if (!saved || !stillSafeToReload(this.captureDraftDirty, this.content !== this.savedContent)) {
+    if (
+      !saved ||
+      !stillSafeToReload(
+        this.captureDraftDirty,
+        this.content !== this.savedContent,
+        this.isTyping(),
+      )
+    ) {
       this.toast = {
         message: 'That change is not saved on this device yet. Try again in a moment.',
       };
@@ -559,7 +566,13 @@ export class InkSession {
       });
     }
     // Typing can start while the worker refreshes (up to 2 s): check again right before reloading.
-    if (!stillSafeToReload(this.captureDraftDirty, this.content !== this.savedContent)) {
+    if (
+      !stillSafeToReload(
+        this.captureDraftDirty,
+        this.content !== this.savedContent,
+        this.isTyping(),
+      )
+    ) {
       this.toast = {
         message:
           'You started typing while the update was preparing. Finish or save it, then update.',

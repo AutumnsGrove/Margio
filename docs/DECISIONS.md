@@ -1493,7 +1493,8 @@ button was in Settings > Sync.
   toast says to save or close the capture draft); then it awaits `flushSave`, which now returns whether the
   words are safe on this device (true when nothing was pending; false when hydration or the local write
   failed instead of swallowing it), and checks `content === savedContent`. Only when both hold does it ask
-  the worker to `refresh-shell`; **after that wait (up to 2 s) it checks `stillSafeToReload` again** in case
+  the worker to `refresh-shell`; **after that wait (up to 2 s) it checks `stillSafeToReload` again** — capture draft, editor clean, and
+  `isTyping()` (title rename, property inputs, capture; a focused-but-empty field does not count) — in case
   the person started typing or opened capture in the meantime, and aborts with a toast instead of reloading
   if so. Otherwise it reloads, and the update bar stays on any abort.
 - **Tests.** `web/src/lib/app/updates.test.ts` pins the clean-state rules (including a typed capture draft
