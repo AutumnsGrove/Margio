@@ -560,3 +560,16 @@ Her report after S10 went live, when asked what the next slice should be:
 chrome (top bar, tab bar, toast, note menu) instead of squeezing it, every screen pads its own top and
 bottom, the body no longer bounces, and inputs are 16 px so iOS does not zoom on focus (D84).
 
+## Round 19 — 2026-12-23 — the iOS bottom band on the installed app
+
+After the r177 deploy and the stale PWA was reloaded:
+
+> "look at this. these are the new ones. its better, but notice how much space is now empty at the bottom?
+> the top looks sright. but now the bottom looks bad."
+> "notice how much of the space is now empty at the bottom?"
+
+→ The dead band was the iOS 26 standalone viewport short by the top inset (the `black-translucent` status
+bar meta plus `100dvh` at launch). D85 switches the status bar style to `default` and sizes the installed
+app with `100vh` in standalone mode, so the bottom sits flush; existing Home Screen icons keep the old meta
+until re-added, so the CSS carries them.
+
