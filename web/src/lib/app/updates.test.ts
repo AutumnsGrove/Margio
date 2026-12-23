@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
-import { AUTO_UPDATE_KEY, canAutoUpdate, claimAutoUpdate, type UpdateStorage } from './updates';
+import {
+  AUTO_UPDATE_KEY,
+  canAutoUpdate,
+  claimAutoUpdate,
+  stillSafeToReload,
+  type UpdateStorage,
+} from './updates';
 
 function memoryStorage(): UpdateStorage {
   const values = new Map<string, string>();
@@ -32,6 +38,13 @@ describe('auto-updating the installed shell on a cold open', () => {
     expect(canAutoUpdate({ ...clean, typing: true })).toBe(false);
     // A typed capture draft survives even when focus has left its textarea.
     expect(canAutoUpdate({ ...clean, captureDirty: true })).toBe(false);
+  });
+
+  it('bad: the pre-reload check refuses a capture draft or unsaved editor words', () => {
+    expect(stillSafeToReload(false, false)).toBe(true);
+    expect(stillSafeToReload(true, false)).toBe(false);
+    expect(stillSafeToReload(false, true)).toBe(false);
+    expect(stillSafeToReload(true, true)).toBe(false);
   });
 
   it('happy: claims once per target build, and again for a newer one', () => {

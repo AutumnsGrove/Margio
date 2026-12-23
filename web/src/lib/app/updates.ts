@@ -34,6 +34,11 @@ export function canAutoUpdate(state: {
   );
 }
 
+/** The last check right before a reload: no capture draft and no unsaved editor words. */
+export function stillSafeToReload(captureDirty: boolean, dirty: boolean): boolean {
+  return !captureDirty && !dirty;
+}
+
 /**
  * Claims the one silent auto-update for `target` (the newer build). Returns false when this session
  * already tried for that build, or when storage is unavailable (then the update bar is the way).

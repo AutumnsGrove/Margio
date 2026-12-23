@@ -45,7 +45,7 @@ import { SyncClient, type ClientSyncReport, type ResolutionChoice } from '../syn
 import { SyncLoop, originLock } from '../sync/loop';
 import { recentPaths, textBytes, type SizingMode } from '../sync/sizing';
 import type { OutboxEntry, VersionRow } from '../sync/types';
-import { canAutoUpdate, claimAutoUpdate } from './updates';
+import { canAutoUpdate, claimAutoUpdate, stillSafeToReload } from './updates';
 import { buildZip, exportName } from './zip';
 import {
   deviceLabel,
@@ -539,7 +539,7 @@ export class InkSession {
       return;
     }
     const saved = await this.flushSave();
-    if (!saved || this.content !== this.savedContent) {
+    if (!saved || !stillSafeToReload(this.captureDraftDirty, this.content !== this.savedContent)) {
       this.toast = {
         message: 'That change is not saved on this device yet. Try again in a moment.',
       };
@@ -557,6 +557,14 @@ export class InkSession {
         };
         controller.postMessage({ type: 'refresh-shell' }, [channel.port2]);
       });
+    }
+    // Typing can start while the worker refreshes (up to 2 s): check again right before reloading.
+    if (!stillSafeToReload(this.captureDraftDirty, this.content !== this.savedContent)) {
+      this.toast = {
+        message:
+          'You started typing while the update was preparing. Finish or save it, then update.',
+      };
+      return;
     }
     if (typeof location !== 'undefined') location.reload();
   }
