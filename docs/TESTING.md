@@ -36,6 +36,9 @@ For Inky Letters the boundaries are: the HTTP API (host/origin/identity guards, 
   behaviour, Playwright against the real binary with the fake world, axe on every state. Offline behaviour
   is tested by cutting the route in Playwright (context.setOffline / route abort) — write a note offline,
   reload, reconnect, sync, no lost words.
+- **Host shell scripts** have offline tests next to them (`deploy/watcher/test.sh`, `deploy/backup/test.sh`),
+  run by `make test-watcher` and `make test-backup` in `make check`: fake `docker`, `curl`, `rclone` and
+  `timeout` first on `PATH`, real `tar` and SHA-256, no box, no bucket, no network.
 - **The service worker test** pins both halves: the shell is precached; `/api/*`, `/healthz` and note content
   are never cached.
 - Screenshot baselines are a local check, not CI.

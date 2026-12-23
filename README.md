@@ -22,7 +22,7 @@ The display name is **Inky Letters**; the repo, module, binary and service names
   [`docs/CI.md`](docs/CI.md)
 - **Dependencies:** [`STACK.md`](STACK.md)
 
-Status: planning complete through Q&A round 7, the build brief, the buildout phases and the house-sheet alignment pass (2026-12-20); stage-0 skeleton landed 2026-12-18, S1 (a way in) landed 2026-12-20, S9 (release cycle, Meridian, homelab) deployed the shell on the potato on 2026-12-20 on port **8902** (`homelab/docs/ink.md`), X1 (the sync spike) landed 2026-12-20, and S3 (the data layer: SQLite store, vault, fs watcher, real sync API, `snapshot`/`doctor`/`reindex`) landed 2026-12-21. The editor, capture, replica and PWA are next (Phase 3). pi-review is installed on the repo.
+Status: planning complete, the build brief and buildout phases settled (2026-12-19/20). Deployed on the potato on port **8902** (`homelab/docs/ink.md`) and updated from `main` by its own watcher. Landed: S1 (a way in), S9 (release cycle, Meridian, homelab), X1 (the sync spike), S3 (the data layer: SQLite store, vault, fs watcher, sync API, `snapshot`/`doctor`/`reindex`), S4/S4b (editor, shell, note menu), S6a (daily notes, capture, slip box), S8a (replica, offline shell, conflicts), S8b (on the phone: medium cache, history, trash, export, first sync) and **S10 (backups: nightly encrypted snapshot to R2, 30 days, restore runbook)**. Next: S3b (import and cutover, `v0.1.0`). pi-review is installed on the repo.
 
 ## How to run it
 
