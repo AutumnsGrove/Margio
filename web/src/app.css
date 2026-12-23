@@ -27,6 +27,13 @@
   --col: 680px;
   --fs: 17px;
   --lh: 1.7;
+
+  /* Safe-area insets as variables so the phone chrome can grow by them instead of squeezing its row
+     (issue #30); tests simulate a notch and home indicator by overriding these on :root. */
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
 }
 
 * {
@@ -37,6 +44,8 @@ html,
 body {
   margin: 0;
   height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
 }
 
 body {
@@ -45,6 +54,9 @@ body {
   font: 14px / 1.45 var(--font-ui);
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
+  /* Keep iOS from inflating type and scrolling the frame behind the fixed bars. */
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
 }
 
 button {
@@ -83,6 +95,8 @@ select {
 .app {
   position: relative;
   width: 100%;
+  /* 100vh is the fallback for iOS versions without dvh; the dynamic viewport is the real frame. */
+  height: 100vh;
   height: 100dvh;
   background: var(--bg);
   color: var(--ink);
@@ -178,8 +192,11 @@ select {
     left: 0;
     right: 0;
     bottom: 0;
-    height: 60px;
-    padding-bottom: env(safe-area-inset-bottom);
+    /* The 60 px row grows by the home-indicator inset; padding inside a fixed height squeezed it. */
+    height: calc(60px + var(--safe-bottom));
+    padding-bottom: var(--safe-bottom);
+    padding-left: var(--safe-left);
+    padding-right: var(--safe-right);
     align-items: center;
     justify-content: space-around;
     background: var(--sunk);
@@ -226,7 +243,7 @@ select {
 }
 @media (max-width: 760px) {
   .main {
-    padding-bottom: 64px;
+    padding-bottom: calc(64px + var(--safe-bottom));
   }
 }
 
@@ -242,14 +259,11 @@ select {
 /* On a phone the notch, the rounded corners and the Home indicator are padded for, not letterboxed (S8b). */
 @media (max-width: 760px) {
   .top {
-    padding-top: env(safe-area-inset-top);
-    padding-left: calc(16px + env(safe-area-inset-left));
-    padding-right: calc(16px + env(safe-area-inset-right));
-  }
-  .page {
-    padding-left: calc(16px + env(safe-area-inset-left));
-    padding-right: calc(16px + env(safe-area-inset-right));
-    padding-bottom: env(safe-area-inset-bottom);
+    /* The 52 px row sits below the status-bar inset; the bar's total height grows by it. */
+    padding-top: var(--safe-top);
+    min-height: calc(52px + var(--safe-top));
+    padding-left: calc(16px + var(--safe-left));
+    padding-right: calc(16px + var(--safe-right));
   }
 }
 .top .grow {
@@ -299,6 +313,8 @@ select {
   background: var(--sunk);
   border: 1px solid var(--rule-strong);
   border-radius: 8px;
+  /* 16 px is the iOS threshold: anything smaller makes Safari zoom the page on focus. */
+  font-size: 16px;
 }
 .title-error {
   margin: 4px 0 0;
@@ -426,6 +442,7 @@ select {
   border-radius: 6px;
   padding: 4px 8px;
   min-height: 32px;
+  font-size: 16px;
 }
 .props .props-head {
   display: flex;
@@ -777,6 +794,12 @@ pre.mermaid {
   border-radius: 12px;
   box-shadow: 0 20px 50px rgba(0, 0, 0, 0.6);
 }
+@media (max-width: 760px) {
+  .note-menu {
+    top: calc(52px + var(--safe-top));
+    right: calc(12px + var(--safe-right));
+  }
+}
 .note-menu .mi {
   display: flex;
   align-items: center;
@@ -852,6 +875,9 @@ pre.mermaid {
   .panel {
     left: 0;
     width: 92vw;
+    padding-top: var(--safe-top);
+    padding-bottom: var(--safe-bottom);
+    padding-left: var(--safe-left);
   }
 }
 .panel-head {
@@ -986,6 +1012,13 @@ pre.mermaid {
   margin: 0 auto;
   padding: 16px 20px 64px;
 }
+@media (max-width: 760px) {
+  .prefs {
+    /* These screens have no .top header of their own, so they pad for the notch and home indicator. */
+    padding: calc(16px + var(--safe-top)) calc(20px + var(--safe-right))
+      calc(64px + var(--safe-bottom)) calc(20px + var(--safe-left));
+  }
+}
 .prefs h1 {
   font: 600 22px var(--font-serif);
   margin: 4px 0 14px;
@@ -1109,9 +1142,9 @@ pre.mermaid {
   padding: 2px 8px;
 }
 @media (max-width: 760px) {
-  /* Sit above the phone's tab bar so Undo and Close never cover the plus button. */
+  /* Sit above the phone's tab bar (and its home-indicator inset) so Undo never covers the plus button. */
   .toast {
-    bottom: 76px;
+    bottom: calc(76px + var(--safe-bottom));
   }
 }
 
@@ -1158,9 +1191,9 @@ pre.mermaid {
     max-height: 88dvh;
     border-radius: 20px 20px 0 0;
     border-bottom: 0;
-    padding-bottom: env(safe-area-inset-bottom);
-    padding-left: env(safe-area-inset-left);
-    padding-right: env(safe-area-inset-right);
+    padding-bottom: var(--safe-bottom);
+    padding-left: var(--safe-left);
+    padding-right: var(--safe-right);
   }
 }
 .capture-head {
@@ -1441,6 +1474,12 @@ pre.mermaid {
   max-width: 980px;
   margin: 0 auto;
   padding: 16px 20px 64px;
+}
+@media (max-width: 760px) {
+  .daily {
+    padding: calc(16px + var(--safe-top)) calc(16px + var(--safe-right))
+      calc(64px + var(--safe-bottom)) calc(16px + var(--safe-left));
+  }
 }
 .daily-head {
   display: flex;
@@ -1746,7 +1785,8 @@ pre.mermaid {
 
 @media (max-width: 759px) {
   .conflict {
-    padding: 14px 14px 90px;
+    padding: calc(14px + var(--safe-top)) calc(14px + var(--safe-right))
+      calc(90px + var(--safe-bottom)) calc(14px + var(--safe-left));
   }
   .cfseg {
     display: inline-flex;
