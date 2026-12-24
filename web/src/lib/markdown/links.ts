@@ -67,7 +67,8 @@ export function parseWikiInner(
   let display: string;
   if (embed) display = target;
   else if (pipe !== undefined && pipe !== '') display = pipe;
-  else display = heading ? `${target} > ${heading}` : target;
+  // `[[Note#Heading]]` keeps the heading as an anchor, not display text; only `|display` changes it (D89).
+  else display = target;
   return { inner, target, heading, block, pipe, width, embed, image, display };
 }
 

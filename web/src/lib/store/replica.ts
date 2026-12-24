@@ -9,6 +9,7 @@
  */
 import type {
   AttachmentRecord,
+  LinkIndexRecord,
   Meta,
   NoteRecord,
   OutboxEntry,
@@ -17,9 +18,9 @@ import type {
 } from '../sync/types';
 
 export const DB_NAME = 'ink';
-export const DB_VERSION = 3;
+export const DB_VERSION = 4;
 
-const STORES = ['notes', 'outbox', 'meta', 'blobs', 'attachments'] as const;
+const STORES = ['notes', 'outbox', 'meta', 'blobs', 'attachments', 'links'] as const;
 
 function request<T>(req: IDBRequest<T>): Promise<T> {
   return new Promise((resolve, reject) => {
@@ -53,6 +54,10 @@ export class IdbReplica implements Replica {
         if (!db.objectStoreNames.contains('blobs')) db.createObjectStore('blobs');
         if (!db.objectStoreNames.contains('attachments')) {
           db.createObjectStore('attachments', { keyPath: 'path' });
+        }
+        // Version 4 (S5, D89): the device link index by source path, synced from GET /api/index/links.
+        if (!db.objectStoreNames.contains('links')) {
+          db.createObjectStore('links', { keyPath: 'path' });
         }
       };
       req.onsuccess = () => resolve(new IdbReplica(req.result));
@@ -158,6 +163,15 @@ export class IdbReplica implements Replica {
       },
       allAttachments: async () =>
         (await request(store('attachments').getAll())) as AttachmentRecord[],
+      getLinkIndex: async (path) =>
+        (await request(store('links').get(path))) as LinkIndexRecord | undefined,
+      putLinkIndex: async (rec) => {
+        await request(store('links').put(rec));
+      },
+      deleteLinkIndex: async (path) => {
+        await request(store('links').delete(path));
+      },
+      allLinkIndex: async () => (await request(store('links').getAll())) as LinkIndexRecord[],
     };
     let result: T;
     try {

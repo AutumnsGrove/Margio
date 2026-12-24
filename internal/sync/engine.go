@@ -64,6 +64,7 @@ func (e *Engine) Push(ctx context.Context, req PushRequest) (PushResponse, error
 		}
 		expected := last + 1
 		blockedPaths := make(map[string]bool, len(req.Ops))
+		batch := &pushBatch{moves: make(map[string]*moveFix)}
 
 		for _, op := range req.Ops {
 			op = normaliseOp(op)
@@ -87,7 +88,7 @@ func (e *Engine) Push(ctx context.Context, req PushRequest) (PushResponse, error
 				// A blocked id sent again: nothing was applied the first time, so it is evaluated
 				// afresh. The device counter does not move: the id is already below it.
 				var res Result
-				res, err = e.evaluateOpen(ctx, tx, req.Device, ts, op, blockedPaths)
+				res, err = e.evaluateOpen(ctx, tx, req.Device, ts, op, blockedPaths, batch)
 				if err != nil {
 					return err
 				}
@@ -100,7 +101,7 @@ func (e *Engine) Push(ctx context.Context, req PushRequest) (PushResponse, error
 				return fmt.Errorf("%w: got mutation %d, want %d", ErrGap, op.MutationID, expected)
 			}
 
-			res, err := e.evaluateOpen(ctx, tx, req.Device, ts, op, blockedPaths)
+			res, err := e.evaluateOpen(ctx, tx, req.Device, ts, op, blockedPaths, batch)
 			if err != nil {
 				return err
 			}
@@ -118,14 +119,45 @@ func (e *Engine) Push(ctx context.Context, req PushRequest) (PushResponse, error
 	return resp, nil
 }
 
+// pushBatch carries one Push call's state across its ops: a move that rewrote the destination note's
+// self-links can be followed by this device's own queued edits on that destination, based on the
+// pre-rewrite content chain (D92). The edits are rebased over every mechanical rewrite instead of being
+// refused stale, and consecutive moves carry the original local hash chain forward.
+type pushBatch struct {
+	moves map[string]*moveFix
+}
+
+type moveStep struct {
+	oldPath string
+	newPath string
+	pre     *vault.LinkResolver
+	post    *vault.LinkResolver
+}
+
+type moveFix struct {
+	// chain maps hashes of this device's locally authored (unrewritten) content chain to the server
+	// head hash after the mechanical rewrites in steps.
+	chain map[string]string
+	steps []moveStep
+}
+
+func applyMoveSteps(steps []moveStep, content string) string {
+	for _, st := range steps {
+		content = vault.RewriteMovedLinksFrom(
+			content, st.oldPath, st.newPath, st.oldPath, st.newPath, st.pre, st.post,
+		)
+	}
+	return content
+}
+
 // evaluateOpen applies one op unless its path is already blocked in this batch (D57): then the op is
 // reported blocked, nothing is recorded against it and nothing changes. Any non-ok outcome blocks the path
 // for the rest of the batch.
-func (e *Engine) evaluateOpen(ctx context.Context, tx Tx, device Device, ts int64, op Op, blockedPaths map[string]bool) (Result, error) {
+func (e *Engine) evaluateOpen(ctx context.Context, tx Tx, device Device, ts int64, op Op, blockedPaths map[string]bool, batch *pushBatch) (Result, error) {
 	if blockedPaths[op.Path] {
 		return blocked(op), nil
 	}
-	res, err := e.apply(ctx, tx, device.ID, ts, op)
+	res, err := e.apply(ctx, tx, device.ID, ts, op, batch)
 	if err != nil {
 		return Result{}, err
 	}
@@ -137,23 +169,63 @@ func (e *Engine) evaluateOpen(ctx context.Context, tx Tx, device Device, ts int6
 
 // apply evaluates one op against the current state and, when it is acceptable, mints its version, its log
 // row and the stores it needs, all inside the caller's transaction. It never returns ResultBlocked.
-func (e *Engine) apply(ctx context.Context, tx Tx, device string, ts int64, op Op) (Result, error) {
+func (e *Engine) apply(ctx context.Context, tx Tx, device string, ts int64, op Op, batch *pushBatch) (Result, error) {
+	localBase := op.BaseHash
+	var fix *moveFix
+	if batch != nil && op.Kind != KindBlobPut {
+		fix = batch.moves[op.Path]
+	}
+	var clientHash string
+	if fix != nil && (op.Kind == KindUpdate || op.Kind == KindDelete || op.Kind == KindMove) {
+		if mapped, ok := fix.chain[localBase]; ok {
+			op.BaseHash = mapped
+			if op.Kind == KindUpdate {
+				clientHash = Hash(op.Content)
+				op.Content = applyMoveSteps(fix.steps, op.Content)
+				if len(op.Content) > MaxNoteBytes {
+					return refuse(op, ResultTooLarge, "note"), nil
+				}
+			}
+		}
+	}
+	var res Result
+	var err error
 	switch op.Kind {
 	case KindCreate:
-		return e.applyCreate(ctx, tx, device, ts, op)
+		res, err = e.applyCreate(ctx, tx, device, ts, op)
 	case KindUpdate:
-		return e.applyUpdate(ctx, tx, device, ts, op)
+		res, err = e.applyUpdate(ctx, tx, device, ts, op)
 	case KindAppend:
-		return e.applyAppend(ctx, tx, device, ts, op)
+		res, err = e.applyAppend(ctx, tx, device, ts, op)
 	case KindDelete:
-		return e.applyDelete(ctx, tx, device, ts, op)
+		res, err = e.applyDelete(ctx, tx, device, ts, op)
 	case KindMove:
-		return e.applyMove(ctx, tx, device, ts, op)
+		res, err = e.applyMove(ctx, tx, device, ts, op, batch, localBase)
 	case KindBlobPut:
-		return e.applyBlobPut(ctx, tx, device, ts, op)
+		res, err = e.applyBlobPut(ctx, tx, device, ts, op)
 	default:
-		return refuse(op, ResultInvalid, "kind"), nil
+		res, err = refuse(op, ResultInvalid, "kind"), nil
 	}
+	if batch != nil && fix != nil {
+		if res.Result == ResultOK {
+			switch op.Kind {
+			case KindUpdate:
+				if clientHash != "" {
+					fix.chain[clientHash] = res.HeadHash
+				}
+			case KindDelete:
+				delete(batch.moves, op.Path)
+			case KindMove:
+				if batch.moves[op.Path] == fix {
+					delete(batch.moves, op.Path)
+				}
+			}
+		} else if op.Kind != KindMove && batch.moves[op.Path] == fix {
+			// A refused op blocks this path for the rest of the batch; the chain is no longer consulted.
+			delete(batch.moves, op.Path)
+		}
+	}
+	return res, err
 }
 
 // normaliseOp brings an op's paths to NFC before anything looks at them (D62): a device that sent NFD
@@ -307,7 +379,7 @@ func (e *Engine) applyDelete(ctx context.Context, tx Tx, device string, ts int64
 // wikilinks in the other live notes, in the same transaction and the same log, one version per touched
 // note attributed to DeviceRename. A case-only rename updates the note's own row in place; a tombstoned
 // destination is revived on its existing row (D62: a tombstone does not collide).
-func (e *Engine) applyMove(ctx context.Context, tx Tx, device string, ts int64, op Op) (Result, error) {
+func (e *Engine) applyMove(ctx context.Context, tx Tx, device string, ts int64, op Op, batch *pushBatch, localBase string) (Result, error) {
 	if p := PathProblem(op.Path, true); p != "" {
 		return refuse(op, ResultInvalid, p), nil
 	}
@@ -330,6 +402,10 @@ func (e *Engine) applyMove(ctx context.Context, tx Tx, device string, ts int64, 
 			return res, nil
 		}
 	}
+	var priorFix *moveFix
+	if batch != nil {
+		priorFix = batch.moves[op.Path]
+	}
 	cur, err := tx.File(ctx, op.Path)
 	if err != nil {
 		return Result{}, err
@@ -350,7 +426,7 @@ func (e *Engine) applyMove(ctx context.Context, tx Tx, device string, ts int64, 
 
 	// Plan the link rewrite before the move changes what links resolve to (incoming links resolved to
 	// the old path under the pre-move ranking).
-	plans, err := e.planLinkRewrites(ctx, tx, op.Path, op.ToPath)
+	linkPlan, err := e.planLinkRewrites(ctx, tx, op.Path, op.ToPath)
 	if err != nil {
 		return Result{}, err
 	}
@@ -411,18 +487,71 @@ func (e *Engine) applyMove(ctx context.Context, tx Tx, device string, ts int64, 
 	if err != nil {
 		return Result{}, err
 	}
-	for _, plan := range plans {
+	for _, plan := range linkPlan.rewrites {
 		if err = applyLinkRewrite(ctx, tx, plan, ts); err != nil {
 			return Result{}, err
 		}
 	}
+	// The moved note's own self-links are rewritten too, as a rename-attributed update on the
+	// destination row after the move (D91). Other notes' plans stay ahead of it in the log.
+	headHash := cur.HeadHash
+	var newStep *moveStep
+	if linkPlan.selfContent != "" {
+		selfPlan := linkRewrite{
+			file: movedRow, oldHash: cur.HeadHash, hash: Hash(linkPlan.selfContent), content: linkPlan.selfContent,
+		}
+		if err = applyLinkRewrite(ctx, tx, selfPlan, ts); err != nil {
+			return Result{}, err
+		}
+		headHash = selfPlan.hash
+		newStep = &moveStep{
+			oldPath: op.Path, newPath: op.ToPath, pre: linkPlan.pre, post: linkPlan.post,
+		}
+	}
+	if batch != nil {
+		var chain map[string]string
+		var steps []moveStep
+		if priorFix != nil {
+			chain = make(map[string]string, len(priorFix.chain)+1)
+			for k, v := range priorFix.chain {
+				chain[k] = v
+			}
+			steps = append(steps, priorFix.steps...)
+		}
+		if newStep != nil {
+			steps = append(steps, *newStep)
+		}
+		if len(steps) > 0 {
+			if chain == nil {
+				chain = make(map[string]string)
+			}
+			for k, v := range chain {
+				if v == cur.HeadHash {
+					chain[k] = headHash
+				}
+			}
+			if localBase != "" {
+				chain[localBase] = headHash
+			}
+			batch.moves[op.ToPath] = &moveFix{chain: chain, steps: steps}
+		}
+	}
 	return Result{
-		MutationID: op.MutationID, Result: ResultOK, Seq: seq, HeadHash: cur.HeadHash,
+		MutationID: op.MutationID, Result: ResultOK, Seq: seq, HeadHash: headHash,
 		Path: op.Path, ToPath: op.ToPath,
 	}, nil
 }
 
-// linkRewrite is one note whose incoming basename-only wikilink rewriting is planned for a move.
+// moveLinkPlan is one move's planned link rewrites: other notes' incoming links, the moved note's own
+// self-links, and the pre/post resolvers used to rebase a queued edit in the same push batch.
+type moveLinkPlan struct {
+	rewrites    []linkRewrite
+	selfContent string
+	pre         *vault.LinkResolver
+	post        *vault.LinkResolver
+}
+
+// linkRewrite is one note whose incoming link rewriting is planned for a move.
 type linkRewrite struct {
 	file    File
 	oldHash string
@@ -430,57 +559,65 @@ type linkRewrite struct {
 	content string
 }
 
-// planLinkRewrites finds the other live notes whose basename-only wikilink or embed resolved to oldPath,
-// and computes their rewritten content. A move that keeps the title (a folder move) changes nothing. The
-// scan is sorted by path so the versions and log rows a move writes are deterministic. A note whose
-// rewrite would exceed the size limit is left as written rather than refusing the move (D72).
-func (e *Engine) planLinkRewrites(ctx context.Context, tx Tx, oldPath, newPath string) ([]linkRewrite, error) {
-	oldTitle, newTitle := vault.Title(oldPath), vault.Title(newPath)
-	if oldTitle == newTitle {
-		return nil, nil
-	}
+// planLinkRewrites finds the other live notes with wikilinks, embeds or internal markdown links that
+// resolved to oldPath, and computes their rewritten content for the new path (D89). The scan is sorted by
+// path so the versions and log rows a move writes are deterministic. A rewrite is only applied when the
+// replacement resolves to the moved note after the move, never to another note; a note whose rewrite
+// would exceed the size limit is left as written rather than refusing the move (D72).
+func (e *Engine) planLinkRewrites(ctx context.Context, tx Tx, oldPath, newPath string) (*moveLinkPlan, error) {
 	files, err := tx.LiveFiles(ctx)
 	if err != nil {
 		return nil, err
 	}
 	notes := make([]File, 0, len(files))
-	live := make([]string, 0, len(files))
+	contents := make(map[string]string, len(files))
+	preTargets := make([]vault.FileTarget, 0, len(files))
 	for _, f := range files {
+		target := vault.FileTarget{Path: f.Path, Kind: f.Kind}
 		if f.Kind == FileNote {
+			content, readErr := tx.NoteContent(ctx, f.HeadHash)
+			if readErr != nil {
+				return nil, readErr
+			}
+			contents[f.Path] = content
+			target.Aliases = vault.Parse(content).Aliases
 			notes = append(notes, f)
-			live = append(live, f.Path)
 		}
+		preTargets = append(preTargets, target)
 	}
-	sort.Strings(live)
 	sort.Slice(notes, func(i, j int) bool { return notes[i].Path < notes[j].Path })
-	// What the live paths will be once the move lands, so a rewritten link can be checked to resolve to
-	// the moved note rather than to another note that already has the new basename (D72).
-	post := make([]string, 0, len(live))
-	for _, p := range live {
-		if p == oldPath {
-			post = append(post, newPath)
-		} else if p != newPath {
-			post = append(post, p)
+	postTargets := make([]vault.FileTarget, 0, len(preTargets))
+	for _, t := range preTargets {
+		if t.Path == oldPath {
+			t.Path = newPath
+		} else if t.Path == newPath {
+			continue
 		}
+		postTargets = append(postTargets, t)
 	}
+	pre := vault.NewLinkResolver(preTargets)
+	post := vault.NewLinkResolver(postTargets)
+
 	var plans []linkRewrite
 	for _, f := range notes {
 		if f.Path == oldPath || f.Path == newPath {
 			continue
 		}
-		content, err := tx.NoteContent(ctx, f.HeadHash)
-		if err != nil {
-			return nil, err
+		content := contents[f.Path]
+		touches := false
+		for _, l := range vault.Parse(content).Links {
+			if l.Kind != vault.KindWikilink && l.Kind != vault.KindEmbed && l.Kind != vault.KindMDLink {
+				continue
+			}
+			if pre.Resolve(f.Path, l.DstRaw) == oldPath {
+				touches = true
+				break
+			}
 		}
-		if !linksTo(content, f.Path, oldPath, live) {
+		if !touches {
 			continue
 		}
-		if vault.ResolveBasename(f.Path, newTitle, post) != newPath {
-			// Rewriting would retarget the link to a different note (same-folder ranking); leave the
-			// old link as written rather than silently pointing it somewhere else.
-			continue
-		}
-		next := vault.RewriteWikilinks(content, oldTitle, newTitle)
+		next := vault.RewriteMovedLinks(content, f.Path, oldPath, newPath, pre, post)
 		if next == content || len(next) > MaxNoteBytes {
 			continue
 		}
@@ -488,20 +625,26 @@ func (e *Engine) planLinkRewrites(ctx context.Context, tx Tx, oldPath, newPath s
 			file: f, oldHash: f.HeadHash, hash: Hash(next), content: next,
 		})
 	}
-	return plans, nil
-}
-
-// linksTo reports whether content has a basename-only wikilink or embed that resolves to target (D10).
-func linksTo(content, srcPath, target string, live []string) bool {
-	for _, l := range vault.Parse(content).Links {
-		if l.Kind != vault.KindWikilink && l.Kind != vault.KindEmbed {
-			continue
+	selfContent := ""
+	if content, ok := contents[oldPath]; ok {
+		selfTouches := false
+		for _, l := range vault.Parse(content).Links {
+			if l.Kind != vault.KindWikilink && l.Kind != vault.KindEmbed && l.Kind != vault.KindMDLink {
+				continue
+			}
+			if pre.Resolve(oldPath, l.DstRaw) == oldPath {
+				selfTouches = true
+				break
+			}
 		}
-		if vault.ResolveBasename(srcPath, l.DstRaw, live) == target {
-			return true
+		if selfTouches {
+			next := vault.RewriteMovedLinksFrom(content, oldPath, newPath, oldPath, newPath, pre, post)
+			if next != content && len(next) <= MaxNoteBytes {
+				selfContent = next
+			}
 		}
 	}
-	return false
+	return &moveLinkPlan{rewrites: plans, selfContent: selfContent, pre: pre, post: post}, nil
 }
 
 // applyLinkRewrite writes one planned rewrite as a new version of the note, attributed to DeviceRename

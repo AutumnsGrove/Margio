@@ -6,11 +6,18 @@
   let host: HTMLDivElement;
   let html = $state('');
 
-  // Render (async: lazily loaded code grammars) and draw Mermaid after the HTML lands.
+  // Render (async: lazily loaded code grammars and `![[Note]]` transclusions) and draw Mermaid after the
+  // HTML lands. Creating a missing note refreshes session.notes and rerenders a dangling transclusion.
   $effect(() => {
     const content = session.content;
+    const sourcePath = session.currentPath;
+    void session.notes.length;
     let cancelled = false;
-    void renderReading(content).then((out) => {
+    void renderReading(content, {
+      sourcePath: sourcePath ?? undefined,
+      resolveEmbed: (target, parentPath) =>
+        session.embedNote(target, parentPath ?? sourcePath ?? undefined),
+    }).then((out) => {
       if (cancelled) return;
       html = out;
     });
@@ -21,6 +28,17 @@
 
   $effect(() => {
     if (!host || !html) return;
+    void session.notes;
+    // Dangling wikilinks are visibly marked and create their note on tap (D89).
+    const links = Array.from(host.querySelectorAll<HTMLAnchorElement>('a.wikilink[data-note]'));
+    for (const link of links) {
+      const target = link.dataset.note ?? '';
+      const source = link.dataset.source ?? session.currentPath ?? '';
+      const dangling = session.isDanglingTarget(target, source);
+      link.classList.toggle('dangling', dangling);
+      if (dangling) link.setAttribute('title', `Create "${target}"`);
+      else link.removeAttribute('title');
+    }
     // One Remove control per margin note; the shell renumbers the rest (D65).
     for (const item of host.querySelectorAll<HTMLLIElement>('li.footnote-item')) {
       if (item.querySelector('.fn-remove')) continue;
@@ -57,12 +75,26 @@
     }
   });
 
+  $effect(() => {
+    const jump = session.headingJump;
+    if (!jump || !host || !html) return;
+    const wanted = jump.heading.toLowerCase();
+    const found = Array.from(host.querySelectorAll<HTMLElement>('h1,h2,h3,h4,h5,h6')).find(
+      (h) => (h.textContent ?? '').trim().toLowerCase() === wanted,
+    );
+    if (found) found.scrollIntoView({ block: 'start' });
+  });
+
   function onClick(event: MouseEvent): void {
     const el = event.target as HTMLElement;
     const note = el.closest<HTMLElement>('[data-note]');
     if (note) {
       event.preventDefault();
-      void session.openTarget(note.dataset.note ?? '');
+      void session.openTarget(
+        note.dataset.note ?? '',
+        note.dataset.heading ?? undefined,
+        note.dataset.source ?? undefined,
+      );
       return;
     }
     const remove = el.closest<HTMLElement>('[data-remove-footnote]');

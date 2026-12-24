@@ -23,9 +23,10 @@ type Link struct {
 // Parsed is what the index needs from one note: the body without frontmatter (for FTS), the links and the
 // tags. It is a pure function of the content, so a rebuild reproduces it exactly.
 type Parsed struct {
-	Body  string
-	Links []Link
-	Tags  []string
+	Body    string
+	Links   []Link
+	Tags    []string
+	Aliases []string
 }
 
 // Parse reads a note's markdown: frontmatter (tags only), wikilinks, embeds, markdown links and tags, with
@@ -33,8 +34,8 @@ type Parsed struct {
 // syntax (aliases, block refs, same-folder resolution) is S5 — but the rules here are the ones the index
 // and the reindex test rely on.
 func Parse(content string) Parsed {
-	body, fmTags := splitFrontmatter(content)
-	out := Parsed{Body: body, Tags: fmTags}
+	body, fmTags, fmAliases := splitFrontmatter(content)
+	out := Parsed{Body: body, Tags: fmTags, Aliases: fmAliases}
 
 	seenLinks := make(map[Link]struct{})
 	seenTags := make(map[string]struct{}, len(out.Tags))
@@ -112,7 +113,7 @@ func scanLine(line string, addLink func(Link), addTag func(string)) {
 	for i := 0; i < len(line); {
 		switch {
 		case line[i] == '`':
-			run := runLen(line, i, '`')
+			run := runLen(line, i)
 			if end, ok := findCodeSpanEnd(line, i+run, run); ok {
 				i = end
 				continue
@@ -133,9 +134,17 @@ func scanLine(line string, addLink func(Link), addTag func(string)) {
 			}
 			i += 2
 		case line[i] == '[':
-			if target, end, ok := mdlinkTarget(line, i+1); ok {
+			if target, end, ok := mdlinkTarget(line, i+1); end > 0 && ok {
 				addLink(Link{DstRaw: target, Kind: KindMDLink})
 				i = end
+				continue
+			}
+			// External/anchor links are not vault links; scan their visible text, letting the `](` case
+			// below skip the destination so a `#fragment` in the URL never becomes a tag.
+			i++
+		case line[i] == ']' && i+1 < len(line) && line[i+1] == '(':
+			if end := strings.IndexByte(line[i+2:], ')'); end >= 0 {
+				i += 2 + end + 1
 				continue
 			}
 			i++
@@ -153,9 +162,9 @@ func scanLine(line string, addLink func(Link), addTag func(string)) {
 	}
 }
 
-func runLen(s string, i int, c byte) int {
+func runLen(s string, i int) int {
 	n := 0
-	for i+n < len(s) && s[i+n] == c {
+	for i+n < len(s) && s[i+n] == '`' {
 		n++
 	}
 	return n
@@ -169,7 +178,7 @@ func findCodeSpanEnd(line string, from, n int) (int, bool) {
 			i++
 			continue
 		}
-		run := runLen(line, i, '`')
+		run := runLen(line, i)
 		if run == n {
 			return i + run, true
 		}
@@ -273,9 +282,9 @@ func tagAt(line string, i int) (string, int, bool) {
 
 // splitFrontmatter separates a leading YAML block from the body and reads its tags. A block that never
 // closes is not frontmatter: the whole text stays the body (docs/BUILD.md §3).
-func splitFrontmatter(content string) (body string, tags []string) {
+func splitFrontmatter(content string) (body string, tags, aliases []string) {
 	if !strings.HasPrefix(content, "---\n") && !strings.HasPrefix(content, "---\r\n") {
-		return content, nil
+		return content, nil, nil
 	}
 	rest := content[strings.IndexByte(content, '\n')+1:]
 	lines := strings.Split(rest, "\n")
@@ -284,10 +293,65 @@ func splitFrontmatter(content string) (body string, tags []string) {
 		if trimmed == "---" || trimmed == "..." {
 			body = strings.Join(lines[i+1:], "\n")
 			tags = frontmatterTags(lines[:i])
-			return body, tags
+			aliases = frontmatterAliases(lines[:i])
+			return body, tags, aliases
 		}
 	}
-	return content, nil
+	return content, nil, nil
+}
+
+// frontmatterAliases reads `aliases:` from a YAML block: an inline list ([a, b]), a block list of `- item`
+// lines, or a scalar. Values keep their spaces (aliases are titles, unlike tags) and surrounding quotes are
+// dropped, matching the TS frontmatter reader (S5, D89).
+func frontmatterAliases(lines []string) []string {
+	var out []string
+	seen := make(map[string]struct{})
+	add := func(raw string) {
+		a := strings.TrimSpace(unquoteYAML(strings.TrimSpace(raw)))
+		if a == "" {
+			return
+		}
+		key := Fold(Normalize(a))
+		if _, ok := seen[key]; ok {
+			return
+		}
+		seen[key] = struct{}{}
+		out = append(out, a)
+	}
+	inAliases := false
+	for _, raw := range lines {
+		line := strings.TrimRight(raw, "\r")
+		trimmed := strings.TrimSpace(line)
+		if inAliases {
+			if strings.HasPrefix(trimmed, "- ") {
+				add(strings.TrimPrefix(trimmed, "- "))
+				continue
+			}
+			if trimmed == "" {
+				continue
+			}
+			inAliases = false
+		}
+		if key, value, ok := strings.Cut(trimmed, ":"); ok && strings.EqualFold(strings.TrimSpace(key), "aliases") {
+			value = strings.TrimSpace(value)
+			if value == "" {
+				inAliases = true
+				continue
+			}
+			if strings.HasPrefix(value, "[") && strings.HasSuffix(value, "]") {
+				inner := strings.TrimSpace(value[1 : len(value)-1])
+				if inner == "" {
+					continue
+				}
+				for _, item := range strings.Split(inner, ",") {
+					add(item)
+				}
+			} else {
+				add(value)
+			}
+		}
+	}
+	return out
 }
 
 // frontmatterTags reads `tags:` from a YAML block: an inline list ([a, b] or a, b or a b) or a block list

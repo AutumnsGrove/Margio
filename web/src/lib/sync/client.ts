@@ -11,6 +11,7 @@
 
 import { sha256Bytes } from '../store/hash';
 import { holdsBody, selectBodies, wantsBody, type SizingPolicy } from './sizing';
+import { parseNote } from '../markdown/parse';
 import { SyncError } from './types';
 import type {
   AttachmentRecord,
@@ -83,6 +84,7 @@ export class SyncClient {
   // --- local writes: one replica transaction each (note + outbox entry + id, all or nothing) -----------
 
   async create(path: string, content: string): Promise<void> {
+    const parsed = parseNote(content);
     await this.replica.transaction(async (tx) => {
       const meta = this.requireMeta(await tx.getMeta());
       const existing = await tx.getNote(path);
@@ -96,11 +98,13 @@ export class SyncClient {
         deleted: false,
         hasBody: true,
       });
+      await tx.putLinkIndex({ path, aliases: parsed.aliases, links: parsed.links });
       await this.appendOutbox(tx, op);
     });
   }
 
   async update(path: string, content: string): Promise<void> {
+    const parsed = parseNote(content);
     await this.replica.transaction(async (tx) => {
       const meta = this.requireMeta(await tx.getMeta());
       const existing = await tx.getNote(path);
@@ -118,6 +122,7 @@ export class SyncClient {
         updatedAt: this.clock.now(),
         hasBody: true,
       });
+      await tx.putLinkIndex({ path, aliases: parsed.aliases, links: parsed.links });
       await this.appendOutbox(tx, op);
     });
   }
@@ -153,6 +158,10 @@ export class SyncClient {
         hasBody: held,
         ...(live?.openedAt !== undefined ? { openedAt: live.openedAt } : {}),
       });
+      if (held) {
+        const parsed = parseNote(content);
+        await tx.putLinkIndex({ path, aliases: parsed.aliases, links: parsed.links });
+      }
       await this.appendOutbox(tx, op);
     });
   }
@@ -178,6 +187,7 @@ export class SyncClient {
         deletedAt: this.clock.now(),
         deletedBy: meta.deviceId,
       });
+      await tx.deleteLinkIndex(path);
       await this.appendOutbox(tx, op);
     });
   }
@@ -211,6 +221,14 @@ export class SyncClient {
         hasBody: holdsBody(existing),
         ...(existing.openedAt !== undefined ? { openedAt: existing.openedAt } : {}),
       });
+      const oldIndex = await tx.getLinkIndex(path);
+      if (!holdsBody(existing) && oldIndex) {
+        await tx.putLinkIndex({ ...oldIndex, path: toPath });
+      } else {
+        const parsed = parseNote(existing.content);
+        await tx.putLinkIndex({ path: toPath, aliases: parsed.aliases, links: parsed.links });
+      }
+      await tx.deleteLinkIndex(path);
       await this.appendOutbox(tx, op);
     });
   }
@@ -1096,7 +1114,7 @@ function needsBody(entry: LogEntry): boolean {
 }
 
 /** Every path with an unresolved outbox entry — both ends of a move. */
-function touchedPaths(entries: OutboxEntry[]): Set<string> {
+export function touchedPaths(entries: OutboxEntry[]): Set<string> {
   const out = new Set<string>();
   for (const entry of entries) {
     out.add(entry.op.path);

@@ -121,3 +121,63 @@ func FuzzRewriteWikilinks(f *testing.F) {
 		}
 	})
 }
+
+func TestRewriteMovedLinksPathQualifiedAndMarkdown(t *testing.T) {
+	pre := NewLinkResolver([]FileTarget{
+		{Path: "Projects/Old note.md", Kind: "note", Aliases: []string{"Calm"}},
+		{Path: "Notes/A.md", Kind: "note"},
+		{Path: "Notes/Other.md", Kind: "note"},
+	})
+	post := NewLinkResolver([]FileTarget{
+		{Path: "Archive/New note.md", Kind: "note", Aliases: []string{"Calm"}},
+		{Path: "Notes/A.md", Kind: "note"},
+		{Path: "Notes/Other.md", Kind: "note"},
+	})
+	in := strings.Join([]string{
+		"[[Projects/Old note]] and [[Projects/Old note|shown]] and [[Projects/Old note#H|h]].\n",
+		"Embed ![[Projects/Old note|300]] and alias [[Calm]] stays.\n",
+		"Markdown [text](Projects/Old%20note.md \"title\") and [spaced](<Projects/Old note.md>).\n",
+		"Code `[[Projects/Old note]]` and [web](https://example.com/Projects/Old%20note.md).\n",
+		"```\n[[Projects/Old note]]\n```\n",
+	}, "")
+	want := strings.Join([]string{
+		"[[Archive/New note]] and [[Archive/New note|shown]] and [[Archive/New note#H|h]].\n",
+		"Embed ![[Archive/New note|300]] and alias [[Calm]] stays.\n",
+		"Markdown [text](Archive/New%20note.md \"title\") and [spaced](<Archive/New note.md>).\n",
+		"Code `[[Projects/Old note]]` and [web](https://example.com/Projects/Old%20note.md).\n",
+		"```\n[[Projects/Old note]]\n```\n",
+	}, "")
+	if got := RewriteMovedLinks(in, "Notes/A.md", "Projects/Old note.md", "Archive/New note.md", pre, post); got != want {
+		t.Fatalf("RewriteMovedLinks =\n%s\nwant\n%s", got, want)
+	}
+}
+
+func TestRewriteMovedLinksNeverRetargets(t *testing.T) {
+	pre := NewLinkResolver([]FileTarget{
+		{Path: "a/Old.md", Kind: "note"},
+		{Path: "b/New.md", Kind: "note"},
+		{Path: "b/Note.md", Kind: "note"},
+	})
+	post := NewLinkResolver([]FileTarget{
+		{Path: "a/New.md", Kind: "note"},
+		{Path: "b/New.md", Kind: "note"},
+		{Path: "b/Note.md", Kind: "note"},
+	})
+	// From b/, [[New]] prefers b/New.md, so the link is left as written (dangling) rather than retargeted.
+	in := "See [[Old]].\n"
+	if got := RewriteMovedLinks(in, "b/Note.md", "a/Old.md", "a/New.md", pre, post); got != in {
+		t.Fatalf("retargeting rewrite = %q, want unchanged", got)
+	}
+	// From a/, [[New]] resolves to the moved note and is rewritten.
+	pre2 := NewLinkResolver([]FileTarget{
+		{Path: "a/Old.md", Kind: "note"},
+		{Path: "a/Other.md", Kind: "note"},
+	})
+	post2 := NewLinkResolver([]FileTarget{
+		{Path: "a/New.md", Kind: "note"},
+		{Path: "a/Other.md", Kind: "note"},
+	})
+	if got := RewriteMovedLinks(in, "a/Other.md", "a/Old.md", "a/New.md", pre2, post2); got != "See [[New]].\n" {
+		t.Fatalf("safe rewrite = %q", got)
+	}
+}

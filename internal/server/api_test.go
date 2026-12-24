@@ -117,7 +117,7 @@ func TestAPIHappyPath(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &status); err != nil {
 		t.Fatalf("status body: %v", err)
 	}
-	if status.Version != "r99.abc1234" || status.Notes != 2 || status.HeadSeq != 2 || status.SchemaVersion != 1 {
+	if status.Version != "r99.abc1234" || status.Notes != 2 || status.HeadSeq != 2 || status.SchemaVersion != 2 {
 		t.Errorf("status = %+v", status)
 	}
 
@@ -437,5 +437,41 @@ func TestAPISadPathStoreClosed(t *testing.T) {
 	// The internal message is generic: it never carries a path, a query or a file name.
 	if strings.Contains(rec.Body.String(), "ink.db") || strings.Contains(rec.Body.String(), "sql") {
 		t.Errorf("internal error leaked detail: %s", rec.Body.String())
+	}
+}
+
+func TestLinkIndexEndpointReturnsAliasesAndLinks(t *testing.T) {
+	h, _, _ := newDataServer(t)
+	pushNote(t, h, "dev1", 1, "Projects/Slow.md", "---\naliases: [Calm software]\n---\nBody\n")
+	pushNote(t, h, "dev1", 2, "Notes/Link.md", "See [[Calm software]] and [[Missing]].\n")
+
+	rec := request(t, h, http.MethodGet, "/api/index/links", "example.test", authed())
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /api/index/links = %d: %s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), `"aliases":["Calm software"]`) ||
+		!strings.Contains(rec.Body.String(), `"dst_raw":"Missing"`) {
+		t.Fatalf("link index body = %s", rec.Body.String())
+	}
+	var body struct {
+		Notes []struct {
+			Path    string   `json:"path"`
+			Aliases []string `json:"aliases"`
+			Links   []struct {
+				DstRaw string `json:"dst_raw"`
+				Kind   string `json:"kind"`
+			} `json:"links"`
+		} `json:"notes"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode link index: %v", err)
+	}
+	if len(body.Notes) != 2 {
+		t.Fatalf("link index notes = %+v", body.Notes)
+	}
+	for _, n := range body.Notes {
+		if n.Aliases == nil || n.Links == nil {
+			t.Errorf("%s has null arrays: %+v", n.Path, n)
+		}
 	}
 }

@@ -85,6 +85,22 @@ note(
 );
 
 note(
+  'Notes/Link playground.md',
+  [
+    '# Link playground',
+    '',
+    'A dangling [[Unwritten place]] sits here, and a path link [[Ideas/Path playground|x]].',
+    '',
+    'A note link [[Garden of small tools|the garden]] and a heading link [[Garden of small tools#Garden of small tools|garden heading]].',
+    '',
+    'A note transclusion follows.',
+    '',
+    '![[Garden of small tools]]',
+    '',
+  ].join('\n'),
+);
+
+note(
   'Projects/Weekend workshop.md',
   '# Weekend workshop\n\nSaturday session in the studio, with [[Maya Chen]].\n',
 );

@@ -9,8 +9,8 @@ import (
 	"github.com/AutumnsGrove/ink/internal/vault"
 )
 
-// clearIndex removes a path's derived rows: its FTS row (keyed by files.id), its outgoing links and its
-// tags. A tombstoned or deleted note keeps its history but nothing in the index.
+// clearIndex removes a path's derived rows: its FTS row (keyed by files.id), its outgoing links, its
+// tags and its aliases. A tombstoned or deleted note keeps its history but nothing in the index.
 func (t *txn) clearIndex(ctx context.Context, fileID int64, path string) error {
 	if _, err := t.tx.ExecContext(ctx, `DELETE FROM notes_fts WHERE rowid = ?`, fileID); err != nil {
 		return err
@@ -21,12 +21,13 @@ func (t *txn) clearIndex(ctx context.Context, fileID int64, path string) error {
 	if _, err := t.tx.ExecContext(ctx, `DELETE FROM tags WHERE path = ?`, path); err != nil {
 		return err
 	}
-	return nil
+	_, err := t.tx.ExecContext(ctx, `DELETE FROM note_aliases WHERE path = ?`, path)
+	return err
 }
 
 // reindexNote rebuilds one note's derived rows from its content: FTS (title and body without
-// frontmatter), outgoing links with their resolved targets, and tags. It is deterministic, so a reindex
-// reproduces the same rows.
+// frontmatter), outgoing links with their resolved targets, tags and aliases. It is deterministic, so a
+// reindex reproduces the same rows.
 func (t *txn) reindexNote(ctx context.Context, fileID int64, path, content string) error {
 	if err := t.clearIndex(ctx, fileID, path); err != nil {
 		return err
@@ -37,101 +38,89 @@ func (t *txn) reindexNote(ctx context.Context, fileID int64, path, content strin
 		fileID, path, vault.Title(path), parsed.Body); err != nil {
 		return err
 	}
-	for _, l := range parsed.Links {
-		dst, err := t.resolveLink(ctx, path, l)
-		if err != nil {
-			return err
-		}
-		if _, err := t.tx.ExecContext(ctx,
-			`INSERT INTO links(src_path, dst_raw, dst_path, kind) VALUES (?, ?, ?, ?)`,
-			path, l.DstRaw, nullablePtr(dst), l.Kind); err != nil {
-			return err
-		}
-	}
 	for _, tag := range parsed.Tags {
 		if _, err := t.tx.ExecContext(ctx,
 			`INSERT INTO tags(path, tag) VALUES (?, ?) ON CONFLICT(path, tag) DO NOTHING`, path, tag); err != nil {
 			return err
 		}
 	}
+	for _, alias := range parsed.Aliases {
+		fold := vault.Fold(vault.Normalize(alias))
+		if fold == "" {
+			continue
+		}
+		if _, err := t.tx.ExecContext(ctx,
+			`INSERT INTO note_aliases(path, alias, alias_fold) VALUES (?, ?, ?) ON CONFLICT(path, alias_fold) DO NOTHING`,
+			path, alias, fold); err != nil {
+			return err
+		}
+	}
+	resolver, err := t.linkResolver(ctx)
+	if err != nil {
+		return err
+	}
+	for _, l := range parsed.Links {
+		dst := resolver.Resolve(path, l.DstRaw)
+		if _, err := t.tx.ExecContext(ctx,
+			`INSERT INTO links(src_path, dst_raw, dst_path, kind) VALUES (?, ?, ?, ?)`,
+			path, l.DstRaw, nullIfEmpty(dst), l.Kind); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
-// resolveLink resolves one link from srcPath against the live files, following D10's rule in its S3 form:
-// a path (with or without .md) resolves exactly; a bare name resolves by basename, case-insensitively,
-// preferring the same folder, then the shortest path, then lexicographic order. Nil means dangling.
-func (t *txn) resolveLink(ctx context.Context, srcPath string, l vault.Link) (*string, error) {
-	target1 := vault.Fold(vault.Normalize(l.DstRaw))
-	if target1 == "" {
-		return nil, nil
-	}
-	target2 := target1 + ".md"
-	rows, err := t.tx.QueryContext(ctx, `
-		SELECT path FROM files
-		WHERE deleted = 0 AND (
-			path_fold = ?1 OR path_fold = ?2 OR
-			path_fold LIKE ?3 ESCAPE '\' OR path_fold LIKE ?4 ESCAPE '\'
-		)`,
-		target1, target2,
-		"%/"+likeEscape(target1), "%/"+likeEscape(target2))
+// linkResolver loads the live files and their indexed aliases once and indexes them for link resolution
+// (D89). Batches resolve in memory instead of running a LIKE scan per link (the D80 slowness).
+func (t *txn) linkResolver(ctx context.Context) (*vault.LinkResolver, error) {
+	rows, err := t.tx.QueryContext(ctx, `SELECT path, kind FROM files WHERE deleted = 0 ORDER BY path`)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = rows.Close() }()
-	var candidates []string
+	targets := []vault.FileTarget{}
+	index := make(map[string]int)
 	for rows.Next() {
-		var p string
-		if err := rows.Scan(&p); err != nil {
-			return nil, err
+		var f vault.FileTarget
+		if scanErr := rows.Scan(&f.Path, &f.Kind); scanErr != nil {
+			return nil, scanErr
 		}
-		fold := vault.Fold(p)
-		base := fold
-		if i := strings.LastIndex(fold, "/"); i >= 0 {
-			base = fold[i+1:]
-		}
-		if fold == target1 || fold == target2 || base == target1 || base == target2 {
-			candidates = append(candidates, p)
-		}
+		index[f.Path] = len(targets)
+		targets = append(targets, f)
 	}
-	if err := rows.Err(); err != nil {
+	if err = rows.Err(); err != nil {
 		return nil, err
 	}
-	if len(candidates) == 0 {
-		return nil, nil
+	aliasRows, err := t.tx.QueryContext(ctx, `SELECT path, alias_fold FROM note_aliases`)
+	if err != nil {
+		return nil, err
 	}
-	best := candidates[0]
-	for _, c := range candidates[1:] {
-		if betterLink(srcPath, target1, target2, c, best) {
-			best = c
+	defer func() { _ = aliasRows.Close() }()
+	for aliasRows.Next() {
+		var path, alias string
+		if scanErr := aliasRows.Scan(&path, &alias); scanErr != nil {
+			return nil, scanErr
+		}
+		if i, ok := index[path]; ok {
+			targets[i].Aliases = append(targets[i].Aliases, alias)
 		}
 	}
-	return &best, nil
+	if err = aliasRows.Err(); err != nil {
+		return nil, err
+	}
+	return vault.NewLinkResolver(targets), nil
 }
 
-// betterLink ranks two link candidates: exact path first, then the same folder as the source, then the
-// shortest path, then lexicographic order (deterministic, D10).
-func betterLink(srcPath, target1, target2, a, b string) bool {
-	exact := func(p string) bool {
-		fold := vault.Fold(p)
-		return fold == target1 || fold == target2
-	}
-	switch {
-	case exact(a) != exact(b):
-		return exact(a)
-	case vault.Folder(a) != vault.Folder(b):
-		return vault.Folder(a) == vault.Folder(srcPath)
-	case len(a) != len(b):
-		return len(a) < len(b)
-	default:
-		return a < b
-	}
-}
-
-// resolveAllLinks re-resolves every stored link against the current live files. It runs after a note is
-// created, deleted or re-created and at the end of reindex, because those are the moments a link target
-// can appear or vanish. (S5 owns incremental resolution and the full link syntax.)
+// resolveAllLinks re-resolves every stored link against the current live files and aliases. It runs
+// after a note is created, deleted, re-created, moved or changes its aliases. It loads the live snapshot
+// once and updates only rows whose resolved target changed.
 func (t *txn) resolveAllLinks(ctx context.Context) error {
-	rows, err := t.tx.QueryContext(ctx, `SELECT rowid, src_path, dst_raw, kind FROM links`)
+	resolver, err := t.linkResolver(ctx)
+	if err != nil {
+		return err
+	}
+	rows, err := t.tx.QueryContext(ctx,
+		`SELECT rowid, src_path, dst_raw, COALESCE(dst_path, '') FROM links`)
 	if err != nil {
 		return err
 	}
@@ -139,14 +128,14 @@ func (t *txn) resolveAllLinks(ctx context.Context) error {
 		id     int64
 		src    string
 		dstRaw string
-		kind   string
+		dst    string
 	}
 	var all []row
 	for rows.Next() {
 		var r row
-		if err := rows.Scan(&r.id, &r.src, &r.dstRaw, &r.kind); err != nil {
+		if scanErr := rows.Scan(&r.id, &r.src, &r.dstRaw, &r.dst); scanErr != nil {
 			_ = rows.Close()
-			return err
+			return scanErr
 		}
 		all = append(all, r)
 	}
@@ -155,13 +144,13 @@ func (t *txn) resolveAllLinks(ctx context.Context) error {
 		return err
 	}
 	_ = rows.Close()
-	for i := range all {
-		dst, err := t.resolveLink(ctx, all[i].src, vault.Link{DstRaw: all[i].dstRaw, Kind: all[i].kind})
-		if err != nil {
-			return err
+	for _, r := range all {
+		resolved := resolver.Resolve(r.src, r.dstRaw)
+		if resolved == r.dst {
+			continue
 		}
 		if _, err := t.tx.ExecContext(ctx, `UPDATE links SET dst_path = ? WHERE rowid = ?`,
-			nullablePtr(dst), all[i].id); err != nil {
+			nullIfEmpty(resolved), r.id); err != nil {
 			return err
 		}
 	}
@@ -179,11 +168,11 @@ func (s *Store) ResolveAllLinks(ctx context.Context) error {
 	})
 }
 
-func nullablePtr(s *string) any {
-	if s == nil {
+func nullIfEmpty(s string) any {
+	if s == "" {
 		return nil
 	}
-	return *s
+	return s
 }
 
 func likeEscape(s string) string {

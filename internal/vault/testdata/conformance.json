@@ -1,0 +1,324 @@
+{
+  "parse": [
+    {
+      "name": "basic links, tags and aliases",
+      "content": "---\ntitle: Ideas\ntags: [writing, ideas]\naliases: [Calm software, \"Slow tools\"]\n---\n\n# Ideas\n\nSee [[Sync Engine]], [[projects/ink/sync|the sync doc]], and [[Note#Heading]].\nAn embed ![[image.png|300]] and a block ref [[Note^abc123]].\nA markdown link [text](projects/ink/sync.md) and [web](https://example.com) and [anchor](#here).\nA [titled](notes/a.md \"A title\") and [spaces](<a b.md>) and [escaped](My%20Note.md).\nLink text [#fleeting](https://example.com/x) and [#other](notes/a.md).\n#realtag #nested/tag #UPPER\n",
+      "links": [
+        {
+          "dst_raw": "Sync Engine",
+          "kind": "wikilink"
+        },
+        {
+          "dst_raw": "projects/ink/sync",
+          "kind": "wikilink"
+        },
+        {
+          "dst_raw": "Note",
+          "kind": "wikilink"
+        },
+        {
+          "dst_raw": "image.png",
+          "kind": "embed"
+        },
+        {
+          "dst_raw": "projects/ink/sync.md",
+          "kind": "mdlink"
+        },
+        {
+          "dst_raw": "notes/a.md",
+          "kind": "mdlink"
+        },
+        {
+          "dst_raw": "a b.md",
+          "kind": "mdlink"
+        },
+        {
+          "dst_raw": "My Note.md",
+          "kind": "mdlink"
+        }
+      ],
+      "tags": [
+        "writing",
+        "ideas",
+        "fleeting",
+        "realtag",
+        "nested/tag",
+        "upper"
+      ],
+      "aliases": [
+        "Calm software",
+        "Slow tools"
+      ]
+    },
+    {
+      "name": "block aliases and tags",
+      "content": "---\ntags:\n  - one\n  - two/three\naliases:\n  - First Alias\n  - Second\nother: value\n---\nBody [[X]] #body-tag\n",
+      "links": [
+        {
+          "dst_raw": "X",
+          "kind": "wikilink"
+        }
+      ],
+      "tags": [
+        "one",
+        "two/three",
+        "body-tag"
+      ],
+      "aliases": [
+        "First Alias",
+        "Second"
+      ]
+    },
+    {
+      "name": "code fences and inline code are excluded",
+      "content": "```\n[[not a link]] #notatag\n```\nInline `[[also not]] #nope` code.\n~~~md\n[[fence two]]\n~~~\nReal [[link]] and #realtag and [md](other.md).\n",
+      "links": [
+        {
+          "dst_raw": "link",
+          "kind": "wikilink"
+        },
+        {
+          "dst_raw": "other.md",
+          "kind": "mdlink"
+        }
+      ],
+      "tags": [
+        "realtag"
+      ],
+      "aliases": []
+    },
+    {
+      "name": "malformed frontmatter stays body text",
+      "content": "---\ntitle: broken\nno closing fence\n[[inside]] #intag\n",
+      "links": [
+        {
+          "dst_raw": "inside",
+          "kind": "wikilink"
+        }
+      ],
+      "tags": [
+        "intag"
+      ],
+      "aliases": []
+    },
+    {
+      "name": "duplicates collapse, tags normalise",
+      "content": "[[a]] [[a]] ![[a]] #t #t #T #with-dash #/bad #123 [x](https://example.com) [y](mailto:a@b)\n",
+      "links": [
+        {
+          "dst_raw": "a",
+          "kind": "wikilink"
+        },
+        {
+          "dst_raw": "a",
+          "kind": "embed"
+        }
+      ],
+      "tags": [
+        "t",
+        "with-dash"
+      ],
+      "aliases": []
+    },
+    {
+      "name": "unclosed fence reads to end of file",
+      "content": "before [[A]] #one\n```md\n[[B]] #two\nstill code\n",
+      "links": [
+        {
+          "dst_raw": "A",
+          "kind": "wikilink"
+        }
+      ],
+      "tags": [
+        "one"
+      ],
+      "aliases": []
+    },
+    {
+      "name": "crlf frontmatter and body",
+      "content": "---\r\ntags: [alpha]\r\naliases: [Beta]\r\n---\r\nSee [[Gamma]].\r\n",
+      "links": [
+        {
+          "dst_raw": "Gamma",
+          "kind": "wikilink"
+        }
+      ],
+      "tags": [
+        "alpha"
+      ],
+      "aliases": [
+        "Beta"
+      ]
+    }
+  ],
+  "resolve": [
+    {
+      "name": "root basename beats a folder match",
+      "src": "Notes/A.md",
+      "raw": "Idea",
+      "files": [
+        {
+          "path": "Notes/Idea.md",
+          "kind": "note"
+        },
+        {
+          "path": "Idea.md",
+          "kind": "note"
+        }
+      ],
+      "want": "Idea.md"
+    },
+    {
+      "name": "same folder wins when no root match",
+      "src": "other/A.md",
+      "raw": "Idea",
+      "files": [
+        {
+          "path": "notes/Idea.md",
+          "kind": "note"
+        },
+        {
+          "path": "other/Idea.md",
+          "kind": "note"
+        },
+        {
+          "path": "other/Idea2.md",
+          "kind": "note"
+        }
+      ],
+      "want": "other/Idea.md"
+    },
+    {
+      "name": "shortest then lexicographic",
+      "src": "elsewhere/A.md",
+      "raw": "Idea",
+      "files": [
+        {
+          "path": "longer/Idea.md",
+          "kind": "note"
+        },
+        {
+          "path": "b/x/Idea.md",
+          "kind": "note"
+        },
+        {
+          "path": "b/a/Idea.md",
+          "kind": "note"
+        }
+      ],
+      "want": "longer/Idea.md"
+    },
+    {
+      "name": "path-qualified resolves case-insensitively and accepts .md",
+      "src": "A.md",
+      "raw": "Projects/Ink/Sync.md",
+      "files": [
+        {
+          "path": "projects/ink/sync.md",
+          "kind": "note"
+        },
+        {
+          "path": "other/sync.md",
+          "kind": "note"
+        }
+      ],
+      "want": "projects/ink/sync.md"
+    },
+    {
+      "name": "path-qualified missing is dangling",
+      "src": "A.md",
+      "raw": "Projects/Nope",
+      "files": [
+        {
+          "path": "projects/ink/sync.md",
+          "kind": "note"
+        }
+      ],
+      "want": ""
+    },
+    {
+      "name": "alias resolves when no basename matches",
+      "src": "Notes/A.md",
+      "raw": "Calm Software",
+      "files": [
+        {
+          "path": "Projects/Slow.md",
+          "kind": "note",
+          "aliases": [
+            "Calm software"
+          ]
+        },
+        {
+          "path": "Other/Calm Software.md",
+          "kind": "note"
+        }
+      ],
+      "want": "Other/Calm Software.md"
+    },
+    {
+      "name": "alias resolves when the target is only an alias",
+      "src": "Notes/A.md",
+      "raw": "Calm software",
+      "files": [
+        {
+          "path": "Projects/Slow.md",
+          "kind": "note",
+          "aliases": [
+            "Calm software"
+          ]
+        },
+        {
+          "path": "Notes/Other.md",
+          "kind": "note"
+        }
+      ],
+      "want": "Projects/Slow.md"
+    },
+    {
+      "name": "alias tie prefers same folder anyway",
+      "src": "Notes/A.md",
+      "raw": "Calm",
+      "files": [
+        {
+          "path": "Projects/One.md",
+          "kind": "note",
+          "aliases": [
+            "Calm"
+          ]
+        },
+        {
+          "path": "Notes/Two.md",
+          "kind": "note",
+          "aliases": [
+            "Calm"
+          ]
+        }
+      ],
+      "want": "Notes/Two.md"
+    },
+    {
+      "name": "attachments resolve by basename and path",
+      "src": "Notes/A.md",
+      "raw": "trail.png",
+      "files": [
+        {
+          "path": "attachments/trail.png",
+          "kind": "attachment"
+        }
+      ],
+      "want": "attachments/trail.png"
+    },
+    {
+      "name": "dangling",
+      "src": "Notes/A.md",
+      "raw": "Nope",
+      "files": [
+        {
+          "path": "Notes/A.md",
+          "kind": "note"
+        }
+      ],
+      "want": ""
+    }
+  ]
+}

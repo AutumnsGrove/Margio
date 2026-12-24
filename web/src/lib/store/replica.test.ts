@@ -336,3 +336,61 @@ describe('replica version 3 (S8b, D79)', () => {
     replica.close();
   });
 });
+
+describe('replica version 4 (S5, D89)', () => {
+  it('upgrades a version-3 database keeping its notes, attachments and links store', async () => {
+    const factory = new IDBFactory();
+    const name = 'ink-v3-' + Math.random().toString(36).slice(2);
+    await new Promise<void>((resolve, reject) => {
+      const req = factory.open(name, 3);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        db.createObjectStore('notes', { keyPath: 'path' });
+        db.createObjectStore('outbox', { keyPath: 'seq' });
+        db.createObjectStore('meta', { keyPath: 'key' });
+        db.createObjectStore('blobs');
+        db.createObjectStore('attachments', { keyPath: 'path' });
+      };
+      req.onsuccess = () => {
+        const db = req.result;
+        const tx = db.transaction(['notes', 'attachments'], 'readwrite');
+        tx.objectStore('notes').put({
+          path: 'kept.md',
+          hash: 'h1',
+          content: 'kept',
+          updatedAt: 5,
+          deleted: false,
+          hasBody: true,
+        });
+        tx.objectStore('attachments').put({
+          path: 'attachments/pic.png',
+          hash: 'bh',
+          size: 3,
+          updatedAt: 7,
+          deleted: false,
+        });
+        tx.oncomplete = () => {
+          db.close();
+          resolve();
+        };
+        tx.onerror = () => reject(tx.error);
+      };
+      req.onerror = () => reject(req.error);
+    });
+
+    const replica = await IdbReplica.open(name, factory);
+    expect((await replica.read((tx) => tx.getNote('kept.md')))?.content).toBe('kept');
+    expect((await replica.allAttachments())[0]?.path).toBe('attachments/pic.png');
+    await replica.transaction(async (tx) => {
+      await tx.putLinkIndex({
+        path: 'kept.md',
+        aliases: ['Calm'],
+        links: [{ dst_raw: 'Other', kind: 'wikilink' }],
+      });
+    });
+    const row = await replica.read((tx) => tx.getLinkIndex('kept.md'));
+    expect(row?.aliases).toEqual(['Calm']);
+    expect((await replica.read((tx) => tx.allLinkIndex())).map((r) => r.path)).toEqual(['kept.md']);
+    replica.close();
+  });
+});

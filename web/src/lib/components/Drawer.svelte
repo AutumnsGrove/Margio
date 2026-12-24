@@ -29,6 +29,11 @@
   });
 
   const kind = $derived(session.drawer === false ? 'notes' : session.drawer.kind);
+  const shownNotes = $derived(
+    session.tagFilter
+      ? session.notes.filter((n) => n.tags.some((t) => t.toLowerCase() === session.tagFilter))
+      : session.notes,
+  );
   // The Links drawer also carries the note's version history as a second tab (S8b, G3).
   let linkTab = $state<'links' | 'history'>('links');
 
@@ -75,10 +80,18 @@
       {/each}
     </div>
     <div class="scroll" role="tabpanel" aria-label={session.noteTab}>
+      {#if session.noteTab === 'notes' && session.tagFilter}
+        <div class="tag-filter">
+          <span>Showing #{session.tagFilter}</span>
+          <button type="button" class="btn sm" onclick={() => session.clearTagFilter()}>
+            Clear
+          </button>
+        </div>
+      {/if}
       {#if session.notes.length === 0}
         <p class="empty">Your vault is empty. Press New note to write the first one.</p>
       {:else if session.noteTab === 'notes'}
-        {#each session.notes as note (note.path)}
+        {#each shownNotes as note (note.path)}
           <button
             class="note-item"
             type="button"
@@ -88,6 +101,8 @@
             <span class="t">{note.title}</span>
             {#if folderOf(note.path)}<span class="p">{folderOf(note.path)}</span>{/if}
           </button>
+        {:else}
+          <p class="empty">No notes carry #{session.tagFilter} yet.</p>
         {/each}
       {:else if session.noteTab === 'folders'}
         {#each folders as [name, count] (name)}
@@ -100,10 +115,15 @@
         {/each}
       {:else}
         {#each tags as [tag, count] (tag)}
-          <div class="note-item">
+          <button
+            class="note-item"
+            type="button"
+            aria-pressed={session.tagFilter === tag}
+            onclick={() => session.selectTag(tag)}
+          >
             <span class="t">#{tag}</span>
             <span class="p">{count} {count === 1 ? 'note' : 'notes'}</span>
-          </div>
+          </button>
         {:else}
           <p class="empty">No tags yet.</p>
         {/each}
@@ -139,7 +159,7 @@
           {#if (session.links?.backlinks ?? []).length === 0}
             <p class="faint">Nothing links here yet.</p>
           {:else}
-            {#each session.links?.backlinks ?? [] as b (b.path)}
+            {#each session.links?.backlinks ?? [] as b (b.path + b.kind)}
               <button class="note-item" type="button" onclick={() => session.openNote(b.path)}>
                 <span class="t">{titleOf(b.path)}</span>
                 <span class="p">{b.kind}</span>

@@ -610,3 +610,15 @@ Her note while planning what comes next:
 → D88: tapping a dangling `[[Note]]` creates and opens it; typing `[[` (or `![[`) opens a mini
 command-palette overlay under the cursor searching notes/files via FTS5 (and the replica offline), with a
 create-new row when nothing matches. Planned into S5/S6b in PLAN.md and docs/BUILD.md.
+
+## Round 23 — 2026-12-24 — the S5 plan review
+
+Asked after PR #38 merged, before S5 code:
+
+- **Scope:** "Full S5 slice" — everything in the reviewed plan, ahead of S3b import.
+- **Offline backlinks on a medium phone:** "Sync full link index" — complete backlinks offline, accepting
+  the replica/sync work; not the partial-held-bodies option.
+- **`![[Note]]` transclusion:** "Inline in Reading, card in editor" — Reading renders the body inline;
+  live preview shows a compact embed card.
+
+→ D89.

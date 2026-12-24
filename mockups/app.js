@@ -1116,6 +1116,7 @@ function viewFor(p, dev) {
   return { search: searchView, graph: graphView, daily: dailyView, more: moreView, inbox: inboxView, literature: literatureView, prefs: prefsView, firstsync: firstSyncView, trash: trashView, conflict: conflictView }[sc](p, dev);
 }
 function overlayFor(p) {
+  if (S.sheet === 'linkpick') return ovLinkPick(p);
   if (S.sheet === 'capture') return ovCapture(p);
   if (S.sheet === 'switcher') return ovSwitcher(p);
   if (S.screen === 'notes') return ovNotes(p);
@@ -1463,6 +1464,7 @@ function showState(id) {
   if (d[0] === 'first-sync-interrupted') S.firstPct = 57;
   if (d[0] === 'update-failed') S.upd = 'failed';
   if (d[0] === 'storage-not-kept') { S.screen = 'prefs'; S.setSec = 'device'; go2(); return; }
+  if (d[0] === 'link-picker') { S.screen = 'editor'; S.sheet = 'linkpick'; go2(); return; }
   go(d[2]);
 }
 

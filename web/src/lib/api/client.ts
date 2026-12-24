@@ -45,6 +45,26 @@ export interface LinkInfo {
   backlinks: { path: string; kind: string }[];
 }
 
+export interface SearchResult {
+  path: string;
+  title: string;
+  snippet: string;
+  score: number;
+}
+
+export interface SearchQuery {
+  q: string;
+  folder?: string;
+  tag?: string;
+  limit?: number;
+}
+
+export interface LinkIndexNote {
+  path: string;
+  aliases: string[];
+  links: { dst_raw: string; kind: string }[];
+}
+
 export interface UpdateAvailable {
   current?: string;
   latest?: string;
@@ -109,6 +129,8 @@ export interface InkApi {
   listNotes(q?: ListNotesQuery): Promise<{ notes: NoteSummary[]; next_cursor?: string }>;
   getNote(path: string): Promise<NoteHead>;
   links(path: string): Promise<LinkInfo>;
+  search(q: SearchQuery): Promise<{ results: SearchResult[] }>;
+  linkIndex(): Promise<{ notes: LinkIndexNote[] }>;
   versions(path: string): Promise<{ versions: VersionRow[] }>;
   contentsBatch(hashes: string[]): Promise<BatchContentsResponse>;
   getBlob(hash: string): Promise<Blob>;
@@ -231,6 +253,14 @@ export function createApi(fetchFn: FetchFn = fetch, onBuild?: (build: string) =>
     },
     getNote: (path: string) => call<NoteHead>('GET', `/api/notes/${noteHref(path)}`),
     links: (path: string) => call<LinkInfo>('GET', `/api/links/${noteHref(path)}`),
+    search: (q: SearchQuery) => {
+      const params = new URLSearchParams({ q: q.q });
+      if (q.folder) params.set('folder', q.folder);
+      if (q.tag) params.set('tag', q.tag);
+      if (q.limit) params.set('limit', String(q.limit));
+      return call<{ results: SearchResult[] }>('GET', `/api/search?${params.toString()}`);
+    },
+    linkIndex: () => call<{ notes: LinkIndexNote[] }>('GET', '/api/index/links'),
     versions: (path: string) =>
       call<{ versions: VersionRow[] }>('GET', `/api/versions/${noteHref(path)}`),
     contentsBatch,

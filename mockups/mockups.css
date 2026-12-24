@@ -737,3 +737,9 @@ button.fpick:hover { background: var(--hover); }
 .caption .stl { margin-top: 10px; color: var(--accent); font-size: 13px; }
 .caption h2.done { margin-top: 16px; color: var(--ink-faint); }
 .caption ul.done { color: var(--ink-faint); }
+
+/* S5 wikilink picker: a small palette anchored under the line, not a full-screen sheet. */
+.modal.linkpick { top: 46%; left: calc(50% + 70px); width: 430px; max-height: 340px; z-index: 14; }
+.modal.linkpick .palin input { font-family: var(--font-mono); }
+.modal.linkpick .palrow { min-height: 44px; }
+.phn .modal.linkpick { top: auto; bottom: 0; left: 0; right: 0; width: auto; max-height: 60%; border-radius: 22px 22px 0 0; }

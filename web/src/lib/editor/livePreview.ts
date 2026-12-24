@@ -23,6 +23,8 @@ export interface LivePreviewConfig {
   lineSeparator?: string;
   /** Injected by tests so Mermaid never loads in a unit test. */
   renderMermaid?: MermaidRender;
+  /** True when a wikilink target has no live note (D89). */
+  isDangling?: (target: string) => boolean;
 }
 
 export function livePreviewExtensions(config: LivePreviewConfig = {}): Extension[] {
@@ -34,7 +36,10 @@ export function livePreviewExtensions(config: LivePreviewConfig = {}): Extension
     markdown({ base: markdownLanguage, codeLanguages: languages }),
     syntaxHighlighting(defaultHighlightStyle, { fallback: true }),
     keymap.of([...markdownKeymap, ...defaultKeymap, ...historyKeymap, indentWithTab]),
-    livePreviewField({ renderMermaid: config.renderMermaid ?? renderMermaidLazy }),
+    livePreviewField({
+      renderMermaid: config.renderMermaid ?? renderMermaidLazy,
+      isDangling: config.isDangling,
+    }),
     EditorView.updateListener.of((update) => {
       if (update.docChanged && config.onChange) config.onChange(update.state.sliceDoc());
     }),

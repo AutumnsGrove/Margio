@@ -46,18 +46,62 @@ export class WikiLinkWidget extends WidgetType {
   constructor(
     readonly target: string,
     readonly display: string,
+    readonly heading?: string,
+    readonly dangling = false,
   ) {
     super();
   }
   eq(other: WikiLinkWidget): boolean {
-    return other.target === this.target && other.display === this.display;
+    return (
+      other.target === this.target &&
+      other.display === this.display &&
+      other.heading === this.heading &&
+      other.dangling === this.dangling
+    );
   }
   toDOM(): HTMLElement {
     const a = document.createElement('a');
-    a.className = 'cm-wikilink wikilink';
+    a.className = `cm-wikilink wikilink${this.dangling ? ' dangling' : ''}`;
     a.href = `#/note/${encodeURIComponent(this.target)}`;
     a.dataset.note = this.target;
+    if (this.heading) a.dataset.heading = this.heading;
+    if (this.dangling) a.title = `Create "${this.target}"`;
     a.textContent = this.display;
+    return a;
+  }
+  ignoreEvent(): boolean {
+    return true;
+  }
+}
+
+/** A `![[Note]]` transclusion in the live editor: a compact card that opens the note (D89). */
+export class NoteEmbedWidget extends WidgetType {
+  constructor(
+    readonly target: string,
+    readonly display: string,
+    readonly dangling = false,
+  ) {
+    super();
+  }
+  eq(other: NoteEmbedWidget): boolean {
+    return (
+      other.target === this.target &&
+      other.display === this.display &&
+      other.dangling === this.dangling
+    );
+  }
+  toDOM(): HTMLElement {
+    const a = document.createElement('a');
+    a.className = `cm-embed embed-card${this.dangling ? ' dangling' : ''}`;
+    a.href = `#/note/${encodeURIComponent(this.target)}`;
+    a.dataset.note = this.target;
+    const title = document.createElement('span');
+    title.className = 'embed-card-title';
+    title.textContent = this.display;
+    const hint = document.createElement('span');
+    hint.className = 'embed-card-hint';
+    hint.textContent = this.dangling ? 'create' : 'embedded note';
+    a.append(title, hint);
     return a;
   }
   ignoreEvent(): boolean {

@@ -40,20 +40,31 @@ function noteHref(target: string): string {
   return `#/note/${encodeURIComponent(target)}`;
 }
 
-function wikilinkHtml(link: Omit<WikiLink, 'start' | 'end'>): string {
+function wikilinkHtml(
+  link: Omit<WikiLink, 'start' | 'end'>,
+  embedToken?: string,
+  sourcePath?: string,
+): string {
   const title = escapeHtml(link.display);
+  const heading = link.heading ? ` data-heading="${escapeHtml(link.heading)}"` : '';
+  const source = sourcePath ? ` data-source="${escapeHtml(sourcePath)}"` : '';
+  const target = escapeHtml(link.target);
   if (link.embed) {
     if (link.image) {
       const width = link.width ? ` data-width="${link.width}"` : '';
-      return `<figure class="embed" data-embed="${escapeHtml(link.target)}"${width}><figcaption>${escapeHtml(link.target)}</figcaption></figure>`;
+      return `<figure class="embed" data-embed="${target}"${width}><figcaption>${target}</figcaption></figure>`;
     }
-    // Note transclusion is S5: link to it for now.
-    return `<a class="wikilink" href="${noteHref(link.target)}" data-note="${escapeHtml(link.target)}">${title}</a>`;
+    if (embedToken) return embedToken;
   }
-  return `<a class="wikilink" href="${noteHref(link.target)}" data-note="${escapeHtml(link.target)}">${title}</a>`;
+  return `<a class="wikilink" href="${noteHref(link.target)}" data-note="${target}"${heading}${source}>${title}</a>`;
 }
 
-function buildRenderer(highlights: Map<string, string>, lineOffset = 0): MarkdownItInstance {
+function buildRenderer(
+  highlights: Map<string, string>,
+  lineOffset = 0,
+  embeds?: string[],
+  sourcePath?: string,
+): MarkdownItInstance {
   const md = new MarkdownIt({ html: false, linkify: false, typographer: false, breaks: false });
   md.use(footnote);
 
@@ -118,8 +129,15 @@ function buildRenderer(highlights: Map<string, string>, lineOffset = 0): Markdow
     state.pos += m[0].length;
     return true;
   });
-  md.renderer.rules.wikilink = (tokens, idx) =>
-    wikilinkHtml(tokens[idx].meta as Omit<WikiLink, 'start' | 'end'>);
+  md.renderer.rules.wikilink = (tokens, idx) => {
+    const link = tokens[idx].meta as Omit<WikiLink, 'start' | 'end'>;
+    if (link.embed && !link.image && embeds) {
+      const id = embeds.length;
+      embeds.push(link.target);
+      return `\u0000INKEMBED${id}\u0000`;
+    }
+    return wikilinkHtml(link, undefined, sourcePath);
+  };
 
   // ==highlights==
   md.inline.ruler.before('emphasis', 'mark', (state, silent) => {
@@ -293,9 +311,27 @@ function frontmatterHtml(text: string): { html: string; body: string; lineOffset
   };
 }
 
+export interface EmbedResolution {
+  /** The resolved vault path of the embedded note (used for cycle detection). */
+  path: string;
+  title: string;
+  /** The note body, or null when this device does not hold it (offline / medium cache). */
+  content: string | null;
+}
+
 export interface RenderOptions {
   /** Override the sanitiser (tests); defaults to DOMPurify with the window it finds. */
   sanitize?: (html: string) => string;
+  /**
+   * Resolves a `![[Note]]` transclusion (D89). Return undefined for a dangling target; content null
+   * when the note exists but this device does not hold its body.
+   */
+  resolveEmbed?: (
+    target: string,
+    sourcePath?: string,
+  ) => Promise<EmbedResolution | undefined> | EmbedResolution | undefined;
+  /** The path of the note being rendered: seeds the transclusion cycle guard and tags links (D89). */
+  sourcePath?: string;
 }
 
 function defaultSanitize(html: string): string {
@@ -307,11 +343,50 @@ export async function renderReading(
   markdown: string,
   options: RenderOptions = {},
 ): Promise<string> {
+  return renderWithEmbeds(markdown, options, options.sourcePath ? [options.sourcePath] : []);
+}
+
+async function renderWithEmbeds(
+  markdown: string,
+  options: RenderOptions,
+  stack: string[],
+): Promise<string> {
   const { html: propsHtml, body, lineOffset } = frontmatterHtml(markdown);
   const highlights = await preHighlight(body);
-  const md = buildRenderer(highlights, lineOffset);
-  const rendered = md.render(body);
+  const embeds: string[] = [];
+  const effectiveSource = stack.length > 0 ? stack[stack.length - 1] : options.sourcePath;
+  const md = buildRenderer(
+    highlights,
+    lineOffset,
+    options.resolveEmbed ? embeds : undefined,
+    effectiveSource,
+  );
+  let rendered = md.render(body);
   const sanitize = options.sanitize ?? defaultSanitize;
+  if (embeds.length > 0 && options.resolveEmbed) {
+    const sourcePath = effectiveSource;
+    const parts = rendered.split(/(\u0000INKEMBED\d+\u0000)/);
+    rendered = await Promise.all(
+      parts.map(async (part) => {
+        const m = /^\u0000INKEMBED(\d+)\u0000$/.exec(part);
+        if (!m) return part;
+        const target = embeds[Number(m[1])] ?? '';
+        const resolved = await options.resolveEmbed!(target, sourcePath);
+        const sourceAttr = sourcePath ? ` data-source="${escapeHtml(sourcePath)}"` : '';
+        const link = (cls: string, title: string) =>
+          `<a class="${cls}" href="${noteHref(target)}" data-note="${escapeHtml(target)}" data-embed-note="1"${sourceAttr}>${escapeHtml(title)}</a>`;
+        if (!resolved) return link('wikilink dangling', target);
+        if (resolved.content === null || resolved.content === undefined) {
+          return `<section class="transclude unavailable" data-transclude="${escapeHtml(resolved.path)}"><div class="transclude-head">${link('wikilink', resolved.title)}</div><p class="faint">Not on this device yet.</p></section>`;
+        }
+        if (stack.includes(resolved.path) || stack.length >= 3) {
+          return link('wikilink', resolved.title);
+        }
+        const inner = await renderWithEmbeds(resolved.content, options, [...stack, resolved.path]);
+        return `<section class="transclude" data-transclude="${escapeHtml(resolved.path)}"><div class="transclude-head">${link('wikilink', resolved.title)}</div>${inner}</section>`;
+      }),
+    ).then((p) => p.join(''));
+  }
   return sanitize(`${propsHtml}${rendered}`);
 }
 
