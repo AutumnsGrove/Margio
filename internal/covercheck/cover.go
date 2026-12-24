@@ -32,6 +32,7 @@ var generated = []string{"internal/store/db"}
 // docs/CI.md records the reason and the date beside it.
 var floors = []floor{
 	{pkg: "internal/config", percent: 90},
+	{pkg: "internal/importer", percent: 90},
 	{pkg: "internal/cli", percent: 80},
 	{pkg: "internal/server", percent: 80},
 	{pkg: "internal/vault", percent: 80},
