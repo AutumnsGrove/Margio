@@ -126,6 +126,7 @@ func New(version string, log *slog.Logger, static fs.FS, cfg config.Config, opts
 		s.mux.HandleFunc("GET /api/tags", s.handleTags)
 		s.mux.HandleFunc("GET /api/links/{path...}", s.handleLinks)
 		s.mux.HandleFunc("GET /api/graph", s.handleGraph)
+		s.mux.HandleFunc("GET /api/index/links", s.handleLinkIndex)
 		s.mux.HandleFunc("GET /api/contents/{hash}", s.handleContent)
 		s.mux.HandleFunc("POST /api/contents/batch", s.handleContentsBatch)
 		s.mux.HandleFunc("GET /api/blobs/{hash}", s.handleGetBlob)

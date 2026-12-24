@@ -301,3 +301,23 @@ func TestMoveCaseOnlyOntoTombstonedPath(t *testing.T) {
 		t.Errorf("destination versions = %+v", versions)
 	}
 }
+
+func TestMoveRewritesPathQualifiedAndMarkdownLinks(t *testing.T) {
+	f := newFixture(t, "epoch-1")
+	a := f.device("dev-a", "Mac")
+	h := a.create("Projects/Old.md", "body\n")
+	a.create("Notes/A.md", "Path [[Projects/Old|shown]] and [md](Projects/Old.md \"t\") plus [[Projects/Old#H]].\n")
+	headBefore := f.headSeq()
+
+	res := a.push(a.op(Op{Kind: KindMove, Path: "Projects/Old.md", ToPath: "Archive/New.md", BaseHash: h}))[0]
+	if res.Result != ResultOK {
+		t.Fatalf("move = %+v", res)
+	}
+	want := "Path [[Archive/New|shown]] and [md](Archive/New.md \"t\") plus [[Archive/New#H]].\n"
+	if got := f.liveContent("Notes/A.md"); got != want {
+		t.Errorf("rewritten = %q, want %q", got, want)
+	}
+	if got := len(f.sinceAll()[headBefore:]); got != 2 {
+		t.Errorf("log rows after move + one rewrite = %d, want 2", got)
+	}
+}

@@ -26,6 +26,7 @@ import (
 	_ "modernc.org/sqlite" // the pure-Go SQLite driver (STACK.md)
 
 	"github.com/AutumnsGrove/ink/internal/sync"
+	"github.com/AutumnsGrove/ink/internal/vault"
 )
 
 // The data directory layout: <data>/ink.db, <data>/vault/, <data>/blobs/, <data>/backups/.
@@ -260,6 +261,72 @@ func (s *Store) migrate(ctx context.Context) error {
 		if commitErr := tx.Commit(); commitErr != nil {
 			return fmt.Errorf("store: commit migration %s: %w", m.name, commitErr)
 		}
+		if m.number == 2 && current > 0 {
+			if backfillErr := s.backfillAliases(ctx); backfillErr != nil {
+				return backfillErr
+			}
+		}
+	}
+	return nil
+}
+
+// backfillAliases fills note_aliases for an existing vault after migration 0002 (D89) and re-resolves
+// stored links so links that target an alias stop being dangling.
+func (s *Store) backfillAliases(ctx context.Context) error {
+	tx, err := s.writer.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("store: backfill aliases begin: %w", err)
+	}
+	t := &txn{tx: tx, s: s}
+	rows, err := tx.QueryContext(ctx, `
+		SELECT f.path, c.bytes FROM files f
+		JOIN note_contents c ON c.hash = f.head_hash
+		WHERE f.deleted = 0 AND f.kind = 'note'`)
+	if err != nil {
+		_ = tx.Rollback()
+		return fmt.Errorf("store: backfill aliases read: %w", err)
+	}
+	type note struct {
+		path    string
+		content string
+	}
+	var notes []note
+	for rows.Next() {
+		var p string
+		var b []byte
+		if scanErr := rows.Scan(&p, &b); scanErr != nil {
+			_ = rows.Close()
+			_ = tx.Rollback()
+			return fmt.Errorf("store: backfill aliases scan: %w", scanErr)
+		}
+		notes = append(notes, note{path: p, content: string(b)})
+	}
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		_ = tx.Rollback()
+		return fmt.Errorf("store: backfill aliases rows: %w", err)
+	}
+	_ = rows.Close()
+	for _, n := range notes {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM note_aliases WHERE path = ?`, n.path); err != nil {
+			_ = tx.Rollback()
+			return fmt.Errorf("store: backfill aliases clear: %w", err)
+		}
+		for _, alias := range vault.Parse(n.content).Aliases {
+			if _, err := tx.ExecContext(ctx,
+				`INSERT INTO note_aliases(path, alias, alias_fold) VALUES (?, ?, ?) ON CONFLICT(path, alias_fold) DO NOTHING`,
+				n.path, alias, vault.Fold(vault.Normalize(alias))); err != nil {
+				_ = tx.Rollback()
+				return fmt.Errorf("store: backfill aliases write: %w", err)
+			}
+		}
+	}
+	if err := t.resolveAllLinks(ctx); err != nil {
+		_ = tx.Rollback()
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("store: backfill aliases commit: %w", err)
 	}
 	return nil
 }

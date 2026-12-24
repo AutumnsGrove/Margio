@@ -422,7 +422,7 @@ func (e *Engine) applyMove(ctx context.Context, tx Tx, device string, ts int64, 
 	}, nil
 }
 
-// linkRewrite is one note whose incoming basename-only wikilink rewriting is planned for a move.
+// linkRewrite is one note whose incoming link rewriting is planned for a move.
 type linkRewrite struct {
 	file    File
 	oldHash string
@@ -430,57 +430,65 @@ type linkRewrite struct {
 	content string
 }
 
-// planLinkRewrites finds the other live notes whose basename-only wikilink or embed resolved to oldPath,
-// and computes their rewritten content. A move that keeps the title (a folder move) changes nothing. The
-// scan is sorted by path so the versions and log rows a move writes are deterministic. A note whose
-// rewrite would exceed the size limit is left as written rather than refusing the move (D72).
+// planLinkRewrites finds the other live notes with wikilinks, embeds or internal markdown links that
+// resolved to oldPath, and computes their rewritten content for the new path (D89). The scan is sorted by
+// path so the versions and log rows a move writes are deterministic. A rewrite is only applied when the
+// replacement resolves to the moved note after the move, never to another note; a note whose rewrite
+// would exceed the size limit is left as written rather than refusing the move (D72).
 func (e *Engine) planLinkRewrites(ctx context.Context, tx Tx, oldPath, newPath string) ([]linkRewrite, error) {
-	oldTitle, newTitle := vault.Title(oldPath), vault.Title(newPath)
-	if oldTitle == newTitle {
-		return nil, nil
-	}
 	files, err := tx.LiveFiles(ctx)
 	if err != nil {
 		return nil, err
 	}
 	notes := make([]File, 0, len(files))
-	live := make([]string, 0, len(files))
+	contents := make(map[string]string, len(files))
+	preTargets := make([]vault.FileTarget, 0, len(files))
 	for _, f := range files {
+		target := vault.FileTarget{Path: f.Path, Kind: f.Kind}
 		if f.Kind == FileNote {
+			content, readErr := tx.NoteContent(ctx, f.HeadHash)
+			if readErr != nil {
+				return nil, readErr
+			}
+			contents[f.Path] = content
+			target.Aliases = vault.Parse(content).Aliases
 			notes = append(notes, f)
-			live = append(live, f.Path)
 		}
+		preTargets = append(preTargets, target)
 	}
-	sort.Strings(live)
 	sort.Slice(notes, func(i, j int) bool { return notes[i].Path < notes[j].Path })
-	// What the live paths will be once the move lands, so a rewritten link can be checked to resolve to
-	// the moved note rather than to another note that already has the new basename (D72).
-	post := make([]string, 0, len(live))
-	for _, p := range live {
-		if p == oldPath {
-			post = append(post, newPath)
-		} else if p != newPath {
-			post = append(post, p)
+	postTargets := make([]vault.FileTarget, 0, len(preTargets))
+	for _, t := range preTargets {
+		if t.Path == oldPath {
+			t.Path = newPath
+		} else if t.Path == newPath {
+			continue
 		}
+		postTargets = append(postTargets, t)
 	}
+	pre := vault.NewLinkResolver(preTargets)
+	post := vault.NewLinkResolver(postTargets)
+
 	var plans []linkRewrite
 	for _, f := range notes {
 		if f.Path == oldPath || f.Path == newPath {
 			continue
 		}
-		content, err := tx.NoteContent(ctx, f.HeadHash)
-		if err != nil {
-			return nil, err
+		content := contents[f.Path]
+		touches := false
+		for _, l := range vault.Parse(content).Links {
+			if l.Kind != vault.KindWikilink && l.Kind != vault.KindEmbed && l.Kind != vault.KindMDLink {
+				continue
+			}
+			if pre.Resolve(f.Path, l.DstRaw) == oldPath {
+				touches = true
+				break
+			}
 		}
-		if !linksTo(content, f.Path, oldPath, live) {
+		if !touches {
 			continue
 		}
-		if vault.ResolveBasename(f.Path, newTitle, post) != newPath {
-			// Rewriting would retarget the link to a different note (same-folder ranking); leave the
-			// old link as written rather than silently pointing it somewhere else.
-			continue
-		}
-		next := vault.RewriteWikilinks(content, oldTitle, newTitle)
+		next := vault.RewriteMovedLinks(content, f.Path, oldPath, newPath, pre, post)
 		if next == content || len(next) > MaxNoteBytes {
 			continue
 		}
@@ -489,19 +497,6 @@ func (e *Engine) planLinkRewrites(ctx context.Context, tx Tx, oldPath, newPath s
 		})
 	}
 	return plans, nil
-}
-
-// linksTo reports whether content has a basename-only wikilink or embed that resolves to target (D10).
-func linksTo(content, srcPath, target string, live []string) bool {
-	for _, l := range vault.Parse(content).Links {
-		if l.Kind != vault.KindWikilink && l.Kind != vault.KindEmbed {
-			continue
-		}
-		if vault.ResolveBasename(srcPath, l.DstRaw, live) == target {
-			return true
-		}
-	}
-	return false
 }
 
 // applyLinkRewrite writes one planned rewrite as a new version of the note, attributed to DeviceRename

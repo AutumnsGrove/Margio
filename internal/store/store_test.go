@@ -64,8 +64,8 @@ func TestOpenMintsEpochAndReopens(t *testing.T) {
 		t.Fatalf("epoch = %q, want 32 hex chars", epoch)
 	}
 	version, err := s.SchemaVersion(context.Background())
-	if err != nil || version != 1 {
-		t.Fatalf("schema version = %d, %v; want 1", version, err)
+	if err != nil || version != 2 {
+		t.Fatalf("schema version = %d, %v; want 2", version, err)
 	}
 	info, err := os.Stat(DBPath(dir))
 	if err != nil {
@@ -86,8 +86,8 @@ func TestOpenMintsEpochAndReopens(t *testing.T) {
 		t.Errorf("epoch changed on reopen: %q -> %q", epoch, s2.Epoch())
 	}
 	version, err = s2.SchemaVersion(context.Background())
-	if err != nil || version != 1 {
-		t.Errorf("schema version after reopen = %d, %v; want 1", version, err)
+	if err != nil || version != 2 {
+		t.Errorf("schema version after reopen = %d, %v; want 2", version, err)
 	}
 }
 
@@ -803,7 +803,7 @@ func TestQueriesListNotesSearchTagsLinksGraphStatus(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Status: %v", err)
 	}
-	if st.Notes != 3 || st.Attachments != 0 || st.HeadSeq != 3 || st.SchemaVersion != 1 {
+	if st.Notes != 3 || st.Attachments != 0 || st.HeadSeq != 3 || st.SchemaVersion != 2 {
 		t.Fatalf("Status = %+v", st)
 	}
 }
@@ -1093,5 +1093,46 @@ func TestListNotesHidesTheAppFolder(t *testing.T) {
 	// A direct read still works: sync, versions and the settings page need it.
 	if note, err := s.NoteByPath(ctx, "_ink/settings.md"); err != nil || !strings.Contains(note.Content, "timezone:") {
 		t.Fatalf("NoteByPath(_ink/settings.md) = %+v, %v", note, err)
+	}
+}
+
+func TestAliasTargetsIndexAndBacklinks(t *testing.T) {
+	s := newTestStore(t)
+	eng, _ := newTestEngine(s)
+	res := pushOne(t, eng, "dev1", 1, sync.Op{
+		Kind: sync.KindCreate, Path: "Projects/Slow.md",
+		Content: "---\naliases: [Calm software]\n---\nBody\n",
+	})
+	if res.Result != sync.ResultOK {
+		t.Fatalf("create target: %+v", res)
+	}
+	targetHash := res.HeadHash
+	res = pushOne(t, eng, "dev1", 2, sync.Op{
+		Kind: sync.KindCreate, Path: "Notes/Link.md",
+		Content: "See [[Calm software]].\n",
+	})
+	if res.Result != sync.ResultOK {
+		t.Fatalf("create link: %+v", res)
+	}
+	out, back, err := s.Links(context.Background(), "Projects/Slow.md")
+	if err != nil {
+		t.Fatalf("Links: %v", err)
+	}
+	if len(back) != 1 || back[0].Path != "Notes/Link.md" {
+		t.Fatalf("alias backlinks = %+v, want Notes/Link.md", back)
+	}
+	if len(out) != 0 {
+		t.Errorf("target outgoing = %+v", out)
+	}
+	// Changing the alias drops the dangling link back out of backlinks, and adding it again resolves it.
+	res = pushOne(t, eng, "dev1", 3, sync.Op{
+		Kind: sync.KindUpdate, Path: "Projects/Slow.md", BaseHash: targetHash,
+		Content: "---\naliases: [Other]\n---\nBody\n",
+	})
+	if res.Result != sync.ResultOK {
+		t.Fatalf("update target: %+v", res)
+	}
+	if _, back, _ = s.Links(context.Background(), "Projects/Slow.md"); len(back) != 0 {
+		t.Errorf("backlinks after alias removal = %+v", back)
 	}
 }
