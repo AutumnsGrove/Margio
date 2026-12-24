@@ -149,6 +149,20 @@ check "the summary counts notes" contains "$SB/out.log" "2 note(s)"
 check "the bundle names today (UTC)" test -e "$(remote_file "ink-$STAMP.tar.gz")"
 teardown
 
+echo "a large vault passes the integrity check"
+setup
+# More tar entries than a pipe buffer holds: a producer piped into grep -q would die of SIGPIPE under
+# pipefail and the script would wrongly say the bundle is missing vault/ (2026-12-24, after the import).
+mkdir -p "$DATA/vault/Journal/2026"
+for i in $(seq 1 3000); do
+	printf '# entry %s\n' "$i" >"$DATA/vault/Journal/2026/2026-01-01-entry-$i.md"
+done
+run_backup
+check "exits 0 with a listing larger than a pipe buffer" test "$RC" -eq 0
+check "summary counts every note" contains "$SB/out.log" "3002 note(s)"
+check "the bundle landed in the remote" test -s "$(remote_file "ink-$STAMP.tar.gz")"
+teardown
+
 echo "the remote can come from .env"
 setup
 unset INK_BACKUP_REMOTE

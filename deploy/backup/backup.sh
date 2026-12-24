@@ -99,9 +99,11 @@ fi
 if ! listing="$(tar -tzf "$bundle" 2>&1)"; then
 	fail "the bundle failed its integrity check: $(printf '%s' "$listing" | tr '\n' ' ')"
 fi
-printf '%s\n' "$listing" | grep -qx 'ink.db' || fail "the bundle is missing ink.db"
-printf '%s\n' "$listing" | grep -q '^vault/' || fail "the bundle is missing vault/"
-printf '%s\n' "$listing" | grep -q '^blobs/' || fail "the bundle is missing blobs/"
+# grep reads the listing from a here-string rather than a pipe: grep -q exits on the first match, and a
+# producer still writing to a pipe would die of SIGPIPE, failing the pipefail pipeline on a large vault.
+grep -qx 'ink.db' <<<"$listing" || fail "the bundle is missing ink.db"
+grep -q '^vault/' <<<"$listing" || fail "the bundle is missing vault/"
+grep -q '^blobs/' <<<"$listing" || fail "the bundle is missing blobs/"
 local_sum="$(sha256 "$bundle")"
 notes="$(find "$DATA/vault" -type f -name '*.md' 2>/dev/null | wc -l | tr -d ' ')"
 
@@ -134,7 +136,7 @@ if [ -n "$ours" ]; then
 fi
 excess=$((total - KEEP))
 if [ "$excess" -gt 0 ]; then
-	oldest="$(printf '%s\n' "$ours" | head -n "$excess")"
+	oldest="$(sed -n "1,${excess}p" <<<"$ours")"
 	while IFS= read -r old; do
 		[ -n "$old" ] || continue
 		timeout 60 rclone deletefile "$(remote_path "$old")" || fail "could not delete old backup $(remote_path "$old")"
