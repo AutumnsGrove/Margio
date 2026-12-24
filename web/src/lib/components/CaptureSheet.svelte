@@ -37,7 +37,9 @@
   // the box is never hidden or thrown away by it: the mode is entered only from nothing and left as soon
   // as the slash goes. The slash text is a query, never part of the kept draft.
   let commandMode = $state(false);
-  let lastText = '';
+  // Start from the text the sheet mounted with: a kept draft that happens to begin with `/` (a path, with
+  // its title since cleared) is a draft, not a slash typed into an empty box, and must never be dropped.
+  let lastText = untrack(() => text);
 
   $effect(() => {
     const now = text;
