@@ -295,6 +295,38 @@ test.describe('quick switcher and command palette (S6b)', () => {
     await expect(again.getByRole('listbox', { name: 'Commands' })).toHaveCount(0);
   });
 
+  test('a kept draft that starts with a slash reopens as a draft, not command mode, and is never dropped', async ({
+    page,
+  }) => {
+    await openApp(page);
+    const sheet = await openCapture(page);
+    await sheet.getByRole('textbox', { name: 'Title' }).fill('Slash draft');
+    await sheet.locator('textarea').fill('/etc/hosts is a path');
+    // A typed title means a capture, slash and all.
+    await expect(sheet.getByRole('listbox', { name: 'Commands' })).toHaveCount(0);
+    // Clear the title: still a draft (the slash was not typed into an empty box).
+    await sheet.getByRole('textbox', { name: 'Title' }).fill('');
+    await expect(sheet.getByRole('listbox', { name: 'Commands' })).toHaveCount(0);
+    await sheet.getByRole('button', { name: 'Close' }).click();
+    await expect(sheet).toBeHidden();
+
+    // Reopening shows the kept draft, not a command list.
+    const again = await openCapture(page);
+    await expect(again.locator('textarea')).toHaveValue('/etc/hosts is a path');
+    await expect(again.getByRole('listbox', { name: 'Commands' })).toHaveCount(0);
+    await expect(
+      again.getByRole('textbox', { name: 'What do you want to capture?' }),
+    ).toBeVisible();
+    // Closing again still keeps it: the draft was not overwritten by the mount.
+    await again.getByRole('button', { name: 'Close' }).click();
+    const third = await openCapture(page);
+    await expect(third.locator('textarea')).toHaveValue('/etc/hosts is a path');
+    // Leave the sheet without words for the tests after this one.
+    await third.locator('textarea').fill('');
+    await third.getByRole('button', { name: 'Close' }).click();
+    await expect(third).toBeHidden();
+  });
+
   test('a long press pins without running the command, and pinning keeps the keyboard in the box', async ({
     page,
   }) => {

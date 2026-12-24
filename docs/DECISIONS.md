@@ -1862,3 +1862,8 @@ Settled 2026-12-24 from pi-review's six findings on #45; each fix carries a regr
 - **Holding a palette row to pin does not also run it**: once the 550 ms hold has fired, the click that
   follows the release is swallowed, and only the primary button starts a hold (right click still opens
   the context-menu pin).
+- **Second round**: the sheet's `lastText` starts from the text it mounted with, so a kept draft that
+  happens to begin with `/` (a path, its title since cleared) reopens as a draft and is never mistaken for
+  a slash typed into an empty box (nothing overwrites it); and the index refreshes after every body
+  hydration a device performs, not only openNote's: `loadNoteIntoReplica` (Today and the slip box),
+  `embedNote` and the hydration in `flushSave`.
