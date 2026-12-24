@@ -4,9 +4,11 @@
 
   import type { InkSession } from '../app/session.svelte';
   import { CAPTURE_DESTS, type CaptureDest } from '../app/capture';
+  import type { Command } from '../app/commands';
   import type { Draft } from '../app/draft';
   import { folderCrumb } from '../app/folders';
   import { dismissal, swipeable } from '../gesture/touch';
+  import CommandList from './CommandList.svelte';
 
   let { session }: { session: InkSession } = $props();
 
@@ -22,6 +24,7 @@
   let error = $state<string | null>(null);
   let saving = $state(false);
   let sheetEl = $state<HTMLElement | undefined>(undefined);
+  let commandActive = $state(0);
   let textareaEl = $state<HTMLTextAreaElement | undefined>(undefined);
   let opener: HTMLElement | null = null;
 
@@ -29,6 +32,53 @@
   const folder = $derived(session.captureFolder);
 
   const dirty = $derived(title.trim() !== '' || text.trim() !== '');
+
+  // A leading `/` in an empty sheet turns it into the command list (D98); deleting the slash goes back
+  // to writing, with the draft untouched.
+  const slash = $derived(text.startsWith('/') && !text.includes('\n'));
+  const commandQuery = $derived(slash ? text.slice(1).trim() : '');
+  const commandSections = $derived(slash ? session.paletteSections(commandQuery) : []);
+  const commandFlat = $derived(commandSections.flatMap((s) => s.commands));
+
+  $effect(() => {
+    if (commandActive >= commandFlat.length) {
+      commandActive = Math.max(0, commandFlat.length - 1);
+    }
+  });
+
+  /** Runs a command picked in the `/` list: the slash text was a query, so the draft starts clean. */
+  async function runSlashCommand(cmd: Command | undefined): Promise<void> {
+    if (!cmd) return;
+    text = '';
+    title = '';
+    error = null;
+    // The slash text was a query, not a draft; drop the kept copy at once so a sheet reopened in the
+    // same tick (a Capture command) starts empty.
+    session.drafts.keep(null);
+    session.closeCapture();
+    await session.runCommand(cmd.id);
+  }
+
+  /** In `/` mode the arrows move and Enter runs; the textarea still edits the filter. */
+  function onTextKeydown(event: KeyboardEvent): void {
+    if (!slash || event.metaKey || event.ctrlKey || event.altKey) return;
+    if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      const n = commandFlat.length;
+      commandActive = n === 0 ? 0 : (commandActive + 1) % n;
+    } else if (event.key === 'ArrowUp') {
+      event.preventDefault();
+      const n = commandFlat.length;
+      commandActive = n === 0 ? 0 : (commandActive + n - 1) % n;
+    } else if (event.key === 'Enter' && !event.shiftKey) {
+      event.preventDefault();
+      void runSlashCommand(commandFlat[commandActive]);
+    } else if (event.key === 'Escape') {
+      event.preventDefault();
+      text = '';
+      textareaEl?.focus();
+    }
+  }
 
   // Every change is kept at once (D95), and an open draft still holds off an update's reload.
   $effect(() => {
@@ -142,7 +192,7 @@
     );
 
   function onKeydown(event: KeyboardEvent): void {
-    if (event.key === 'Escape') {
+    if (event.key === 'Escape' && !slash) {
       event.preventDefault();
       event.stopPropagation();
       session.closeCapture();
@@ -211,8 +261,8 @@
     </button>
   </header>
 
-  <div class="capture-body">
-    {#if dest === 'note'}
+  <div class="capture-body" class:cap-commands={slash}>
+    {#if dest === 'note' && !slash}
       <input
         class="capture-title"
         type="text"
@@ -223,98 +273,125 @@
       />
     {/if}
     <textarea
-      aria-label="What do you want to capture?"
-      placeholder={`Type a thought. It becomes ${destPhrase[dest]}.`}
+      aria-label={slash ? 'Command' : 'What do you want to capture?'}
+      placeholder={slash ? 'Type a command' : `Type a thought. It becomes ${destPhrase[dest]}.`}
       bind:value={text}
-      bind:this={textareaEl}></textarea>
+      bind:this={textareaEl}
+      onkeydown={onTextKeydown}></textarea>
 
-    <div class="capture-meta">
-      {#if dest === 'note'}
-        <div class="fpick-wrap">
-          <button
-            class="fpick"
-            type="button"
-            aria-haspopup="listbox"
-            aria-expanded={folderOpen}
-            aria-label={`Folder: ${folderCrumb(folder)}`}
-            onclick={() => (folderOpen = !folderOpen)}
-          >
+    {#if slash}
+      <div class="pal-res cap-pal" role="listbox" aria-label="Commands">
+        {#if commandSections.length === 0}
+          <p class="note">No command matches. Delete the slash to go back to writing.</p>
+        {:else}
+          <CommandList
+            sections={commandSections}
+            active={commandActive}
+            pinned={session.palettePins}
+            pinable
+            idPrefix="cap"
+            onrun={(cmd) => void runSlashCommand(cmd)}
+            onpin={(cmd) => session.pinCommand(cmd.id)}
+            onhover={(i) => (commandActive = i)}
+          />
+        {/if}
+      </div>
+      <div class="capture-actions">
+        <span class="faint capture-hint">
+          Arrows move, Enter runs. Delete the slash to go back to writing.
+        </span>
+      </div>
+    {:else}
+      <div class="capture-meta">
+        {#if dest === 'note'}
+          <div class="fpick-wrap">
+            <button
+              class="fpick"
+              type="button"
+              aria-haspopup="listbox"
+              aria-expanded={folderOpen}
+              aria-label={`Folder: ${folderCrumb(folder)}`}
+              onclick={() => (folderOpen = !folderOpen)}
+            >
+              <Folder size={15} aria-hidden="true" />
+              <span>{folderCrumb(folder)}</span>
+              <ChevronDown size={14} aria-hidden="true" />
+            </button>
+            {#if folderOpen}
+              <div class="fmenu" role="listbox" aria-label="Folder">
+                {#each folders as f (f)}
+                  <button
+                    type="button"
+                    role="option"
+                    aria-selected={f === folder}
+                    onclick={() => pickFolder(f)}
+                  >
+                    {#if f === folder}
+                      <Check size={15} aria-hidden="true" />
+                    {:else}
+                      <Folder size={15} aria-hidden="true" />
+                    {/if}
+                    <span>{folderCrumb(f)}</span>
+                  </button>
+                {/each}
+                <p class="faint">
+                  New folders: type a path in the title, such as Ideas/Drafts/Name.
+                </p>
+              </div>
+            {/if}
+          </div>
+        {:else if dest === 'fleeting'}
+          <span class="fpick static">
             <Folder size={15} aria-hidden="true" />
-            <span>{folderCrumb(folder)}</span>
-            <ChevronDown size={14} aria-hidden="true" />
-          </button>
-          {#if folderOpen}
-            <div class="fmenu" role="listbox" aria-label="Folder">
-              {#each folders as f (f)}
-                <button
-                  type="button"
-                  role="option"
-                  aria-selected={f === folder}
-                  onclick={() => pickFolder(f)}
-                >
-                  {#if f === folder}
-                    <Check size={15} aria-hidden="true" />
-                  {:else}
-                    <Folder size={15} aria-hidden="true" />
-                  {/if}
-                  <span>{folderCrumb(f)}</span>
-                </button>
-              {/each}
-              <p class="faint">New folders: type a path in the title, such as Ideas/Drafts/Name.</p>
-            </div>
-          {/if}
-        </div>
-      {:else if dest === 'fleeting'}
-        <span class="fpick static">
-          <Folder size={15} aria-hidden="true" />
-          <span>Inbox, waits in the slip box</span>
-        </span>
-      {:else}
-        <span class="fpick static">
-          <CalendarDays size={15} aria-hidden="true" />
-          <span>{todayPath}</span>
-        </span>
-      {/if}
-      <span class="grow"></span>
-      {#if offline}<span class="tag">Offline, will queue</span>{/if}
-    </div>
+            <span>Inbox, waits in the slip box</span>
+          </span>
+        {:else}
+          <span class="fpick static">
+            <CalendarDays size={15} aria-hidden="true" />
+            <span>{todayPath}</span>
+          </span>
+        {/if}
+        <span class="grow"></span>
+        {#if offline}<span class="tag">Offline, will queue</span>{/if}
+      </div>
 
-    {#if dest !== 'today'}
-      <div class="capture-log">
+      {#if dest !== 'today'}
+        <div class="capture-log">
+          <button
+            class="switch"
+            type="button"
+            role="switch"
+            aria-checked={alsoLog}
+            aria-label="Also log it in today's journal"
+            onclick={() => (alsoLog = !alsoLog)}
+          >
+            <span></span>
+          </button>
+          <span>Also log it in today's journal under the date</span>
+        </div>
+      {/if}
+
+      {#if error}<p class="capture-error" role="alert">{error}</p>{/if}
+
+      <div class="capture-actions">
+        <span class="faint capture-hint">
+          Cmd/Ctrl+Enter sends. The day comes from your home time zone.
+        </span>
+        {#if dirty}
+          <button class="btn sm" class:danger={discardArmed} type="button" onclick={discard}>
+            {discardArmed ? 'Tap again to discard' : 'Discard'}
+          </button>
+        {/if}
         <button
-          class="switch"
+          class="btn accent"
           type="button"
-          role="switch"
-          aria-checked={alsoLog}
-          aria-label="Also log it in today's journal"
-          onclick={() => (alsoLog = !alsoLog)}
+          disabled={text.trim() === '' || saving}
+          onclick={() => void save()}
         >
-          <span></span>
+          <Send size={15} aria-hidden="true" />
+          Save
         </button>
-        <span>Also log it in today's journal under the date</span>
       </div>
     {/if}
-
-    {#if error}<p class="capture-error" role="alert">{error}</p>{/if}
-
-    <div class="capture-actions">
-      <span class="faint capture-hint">
-        Cmd/Ctrl+Enter sends. The day comes from your home time zone.
-      </span>
-      {#if dirty}
-        <button class="btn sm" class:danger={discardArmed} type="button" onclick={discard}>
-          {discardArmed ? 'Tap again to discard' : 'Discard'}
-        </button>
-      {/if}
-      <button
-        class="btn accent"
-        type="button"
-        disabled={text.trim() === '' || saving}
-        onclick={() => void save()}
-      >
-        <Send size={15} aria-hidden="true" />
-        Save
-      </button>
-    </div>
   </div>
 </div>
