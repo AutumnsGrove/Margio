@@ -622,3 +622,18 @@ Asked after PR #38 merged, before S5 code:
   live preview shows a compact embed card.
 
 → D89.
+
+## Round 24 — 2026-12-24 — swipes on the phone
+
+Her note while going around the app:
+
+> "there's no way to swipe to go to the previous panel. I feel like that's a super standard feature in Obsidian. ... Being able to swipe to bring in menus, that sort of thing. Swipe down to close things. And yet, I can't do any of that on the app. Let's see if we can add as much of this as we can."
+
+→ D94: swipe right goes back, swipes open and close the note list and links panels, and swipe down closes the
+capture sheet without ever dropping typed words.
+
+Later the same day, told that Close dropped typed words:
+
+> "yes, fix the capture sheet so Close doesn't discard typed words"
+
+→ D95.

@@ -890,6 +890,32 @@ pre.mermaid {
     bottom: calc(60px + var(--safe-bottom));
     padding-top: var(--safe-top);
     padding-left: var(--safe-left);
+    animation: from-left 180ms ease-out;
+  }
+  /* The note's links come in from the right, the way the swipe that opens them travels (D94). */
+  .panel.right {
+    left: auto;
+    right: 0;
+    padding-left: 0;
+    padding-right: var(--safe-right);
+    border-right: 0;
+    border-left: 1px solid var(--rule-strong);
+    animation-name: from-right;
+  }
+}
+@keyframes from-left {
+  from {
+    translate: -100% 0;
+  }
+}
+@keyframes from-right {
+  from {
+    translate: 100% 0;
+  }
+}
+@keyframes from-below {
+  from {
+    translate: 0 100%;
   }
 }
 .panel-head {
@@ -1229,6 +1255,21 @@ pre.mermaid {
     padding-bottom: var(--safe-bottom);
     padding-left: var(--safe-left);
     padding-right: var(--safe-right);
+    animation: from-below 200ms ease-out;
+  }
+}
+.grab {
+  display: none;
+}
+@media (max-width: 760px) {
+  .grab {
+    display: block;
+    flex: none;
+    width: 36px;
+    height: 4px;
+    margin: 8px auto 0;
+    border-radius: 2px;
+    background: var(--rule-strong);
   }
 }
 .capture-head {

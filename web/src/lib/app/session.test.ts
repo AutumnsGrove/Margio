@@ -138,6 +138,37 @@ describe('a pass that records a refusal and then throws (issue #35)', () => {
   });
 });
 
+describe('going back (D94)', () => {
+  it('happy: returns through screens and settings pages', async () => {
+    const session = new InkSession();
+    session.visit(session.place());
+    session.go('prefs');
+    session.visit(session.place());
+    session.prefsPage = 'sync';
+    session.visit(session.place());
+    expect(session.goBack()).toBe(true);
+    expect([session.screen, session.prefsPage]).toEqual(['prefs', 'root']);
+    await new Promise<void>((done) => queueMicrotask(done)); // the first swipe has arrived
+    // The home screen with no note is not a place; the shell falls back to it by itself.
+    expect(session.goBack()).toBe(false);
+  });
+
+  it('bad: will not return to a note that is gone', () => {
+    const session = new InkSession();
+    session.currentPath = 'Notes/gone.md';
+    session.visit(session.place());
+    session.go('search');
+    session.visit(session.place());
+    expect(session.goBack()).toBe(false);
+  });
+
+  it('sad: has nowhere to go on a cold start', () => {
+    const session = new InkSession();
+    session.visit(session.place());
+    expect(session.goBack()).toBe(false);
+  });
+});
+
 describe('dangling wikilinks and the picker (D88, D89)', () => {
   type WikiSession = {
     replica: IdbReplica;
@@ -259,5 +290,35 @@ describe('dangling wikilinks and the picker (D88, D89)', () => {
     expect(embed.create).toBeUndefined();
     const tags = await session.pickerTags('wr', 'New #writing');
     expect(tags.map((t) => t.insert)).toContain('writing');
+  });
+});
+
+describe('swipe back at the edges (D94)', () => {
+  const step = (session: InkSession, screen: Parameters<InkSession['go']>[0]): void => {
+    session.go(screen);
+    session.visit(session.place());
+  };
+
+  it('bad: falling back to the empty home does not make the screen left a step', () => {
+    const session = new InkSession();
+    session.visit(session.place());
+    step(session, 'more');
+    expect(session.goBack()).toBe(false);
+    step(session, 'note'); // the shell's fallback
+    expect(session.goBack()).toBe(false);
+  });
+
+  it('bad: a second swipe while the first is still arriving is ignored', async () => {
+    const session = new InkSession();
+    step(session, 'search');
+    step(session, 'graph');
+    step(session, 'literature');
+    expect(session.goBack()).toBe(true);
+    expect(session.goBack()).toBe(true);
+    expect(session.screen).toBe('graph');
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(session.goBack()).toBe(true);
+    expect(session.screen).toBe('search');
   });
 });

@@ -1,15 +1,22 @@
 <script lang="ts">
   import { CalendarDays, Check, FilePlus, Folder, Send, X, Zap, ChevronDown } from '@lucide/svelte';
-  import { onDestroy, onMount } from 'svelte';
+  import { onDestroy, onMount, untrack } from 'svelte';
 
   import type { InkSession } from '../app/session.svelte';
   import { CAPTURE_DESTS, type CaptureDest } from '../app/capture';
+  import type { Draft } from '../app/draft';
+  import { dismissal, swipeable } from '../gesture/touch';
 
   let { session }: { session: InkSession } = $props();
 
-  let title = $state('');
-  let text = $state('');
-  let alsoLog = $state(false);
+  const kept = untrack(() => session.drafts.read());
+  // A kept draft goes back to the folder it was headed for.
+  if (kept) untrack(() => (session.captureFolder = kept.folder));
+
+  let title = $state(kept?.title ?? '');
+  let text = $state(kept?.text ?? '');
+  let alsoLog = $state(kept?.alsoLog ?? false);
+  let discardArmed = $state(false);
   let folderOpen = $state(false);
   let error = $state<string | null>(null);
   let saving = $state(false);
@@ -20,10 +27,32 @@
   const dest = $derived(session.captureDest);
   const folder = $derived(session.captureFolder);
 
-  // The draft lives only in this sheet: tell the session so a reload never discards typed words.
+  const dirty = $derived(title.trim() !== '' || text.trim() !== '');
+
+  // Every change is kept at once (D95), and an open draft still holds off an update's reload.
   $effect(() => {
-    session.captureDraftDirty = title.trim() !== '' || text.trim() !== '';
+    session.captureDraftDirty = dirty;
+    session.drafts.keep(snapshot());
   });
+
+  // Typing again withdraws a half-confirmed Discard.
+  $effect(() => {
+    void title;
+    void text;
+    discardArmed = false;
+  });
+
+  function discard(): void {
+    if (!discardArmed) {
+      discardArmed = true;
+      return;
+    }
+    title = '';
+    text = '';
+    alsoLog = false;
+    error = null;
+    textareaEl?.focus();
+  }
   const todayPath = $derived(session.todayInfo?.path ?? 'today');
   const offline = $derived(session.syncDot === 'offline');
 
@@ -73,9 +102,14 @@
     void textareaEl?.focus();
   }
 
+  function snapshot(): Draft {
+    return { title, text, folder: session.captureFolder, alsoLog };
+  }
+
   async function save(): Promise<void> {
     if (saving || text.trim() === '') return;
     saving = true;
+    const sent = snapshot();
     error = await session.capture({
       dest,
       title,
@@ -84,8 +118,23 @@
       alsoLog: dest === 'today' ? false : alsoLog,
     });
     saving = false;
-    if (error === null) session.closeCapture();
+    if (error !== null) return;
+    // Only what was sent is forgotten. Anything changed meanwhile, here or in a reopened sheet, stays.
+    if (JSON.stringify(session.drafts.read() ?? sent) !== JSON.stringify(sent)) {
+      error = 'Saved. What you changed since then is still here.';
+      return;
+    }
+    session.drafts.keep(null);
+    session.closeCapture();
   }
+
+  /** Swipe down to close (D94); the words are kept like any other close (D95). */
+  const swipeDown = () =>
+    dismissal(
+      () => sheetEl,
+      ['down'],
+      () => session.closeCapture(),
+    );
 
   function onKeydown(event: KeyboardEvent): void {
     if (event.key === 'Escape') {
@@ -121,14 +170,21 @@
 
 <svelte:window onkeydown={onKeydown} />
 
-<div class="scrim capture-scrim" role="presentation" onclick={() => session.closeCapture()}></div>
+<div
+  class="scrim capture-scrim"
+  role="presentation"
+  use:swipeable={swipeDown}
+  onclick={() => session.closeCapture()}
+></div>
 <div
   class="capture-sheet"
   role="dialog"
   aria-modal="true"
   aria-label="Quick capture"
   bind:this={sheetEl}
+  use:swipeable={swipeDown}
 >
+  <div class="grab" aria-hidden="true"></div>
   <header class="capture-head">
     <h2>Capture</h2>
     <div class="seg capseg" role="group" aria-label="Where it goes">
@@ -240,6 +296,11 @@
       <span class="faint capture-hint">
         Cmd/Ctrl+Enter sends. The day comes from your home time zone.
       </span>
+      {#if dirty}
+        <button class="btn sm" class:danger={discardArmed} type="button" onclick={discard}>
+          {discardArmed ? 'Tap again to discard' : 'Discard'}
+        </button>
+      {/if}
       <button
         class="btn accent"
         type="button"

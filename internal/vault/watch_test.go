@@ -50,10 +50,18 @@ func TestWatcherReportsMarkdownChanges(t *testing.T) {
 	if err := AtomicWrite(dir, "Journal/.ink-tmp-x", []byte("tmp")); err != nil {
 		t.Fatalf("write tmp: %v", err)
 	}
-	select {
-	case path := <-got:
-		t.Fatalf("watcher reported a file it should ignore: %q", path)
-	case <-time.After(300 * time.Millisecond):
+	// The retried writes above can each report the note more than once, and late duplicates are not the
+	// files under test.
+	quiet := time.After(300 * time.Millisecond)
+	for ignoring := true; ignoring; {
+		select {
+		case path := <-got:
+			if path != "Journal/note.md" {
+				t.Fatalf("watcher reported a file it should ignore: %q", path)
+			}
+		case <-quiet:
+			ignoring = false
+		}
 	}
 
 	// A deletion is reported so the store can tombstone the note.
