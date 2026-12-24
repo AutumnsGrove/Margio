@@ -62,7 +62,26 @@ import {
 } from '../sync/client';
 import { SyncLoop, originLock } from '../sync/loop';
 import { recentPaths, textBytes, type SizingMode } from '../sync/sizing';
-import type { AttachmentRecord, LinkIndexRecord, OutboxEntry, VersionRow } from '../sync/types';
+import type {
+  AttachmentRecord,
+  LinkIndexRecord,
+  NoteRecord,
+  OutboxEntry,
+  VersionRow,
+} from '../sync/types';
+import {
+  filterCommands,
+  paletteSections as sectionsFor,
+  pushRecent,
+  readList,
+  togglePin,
+  writeList,
+  type Command,
+  type ListStorage,
+  type PaletteSection,
+} from './commands';
+import { DeviceSearchIndex, parseQuery, type SearchHit } from './search';
+import { switcherNotes as rankSwitcherNotes, type SwitcherNote } from './switcher';
 import { describeSyncFailure } from './syncstatus';
 import { canAutoUpdate, claimAutoUpdate, stillSafeToReload } from './updates';
 import { buildZip, exportName } from './zip';
@@ -102,6 +121,19 @@ const SAVE_DEBOUNCE_MS = 500;
 const DAILY_SETTINGS_KEY = 'ink-daily-settings';
 const CAPTURE_DEST_KEY = 'ink-capture-dest';
 const SIZING_KEY = 'ink-device-sizing';
+const PINS_KEY = 'ink-palette-pins';
+const RECENTS_KEY = 'ink-palette-recent';
+/** The commands the switcher offers under a note query when the box is empty (as the mockup draws it). */
+export const SWITCHER_COMMAND_IDS = [
+  'new',
+  'today',
+  'search',
+  'reading',
+  'graph',
+  'capture-today',
+  'inbox',
+  'sync',
+] as const;
 const SETTINGS_PATH = '_ink/settings.md';
 
 /** A pending outbox entry older than this shows the slow-software warning (D79, mockup: two days). */
@@ -270,6 +302,22 @@ export class InkSession {
   chipsVisible = $state(false);
   private chipTimer: ReturnType<typeof setTimeout> | null = null;
 
+  // --- search, the quick switcher and the command palette (S6b, D98) -----------------------------------
+  /** The device search index: plain TS over the replica, titles always and bodies this device holds. */
+  private searchIndex = new DeviceSearchIndex();
+  /** What the index was last built from, per path, so only changed notes re-index. */
+  private searchIndexed = new SvelteMap<string, string>();
+  /** Bumped whenever the index changes, so anything reading results reactively re-reads them. */
+  searchEpoch = $state(0);
+  /** The Search screen's box text and the Folder and Tag chips. */
+  searchBox = $state('');
+  searchFolder = $state<string | null>(null);
+  searchTag = $state<string | null>(null);
+  /** The switcher/palette overlay ('switcher' notes mode, 'palette' commands first), or null. */
+  overlay = $state<'switcher' | 'palette' | null>(null);
+  palettePins = $state<string[]>([]);
+  paletteRecents = $state<string[]>([]);
+
   // --- capture, daily notes and the slip box (D42, D74, D75) -------------------------------------------
   captureOpen = $state(false);
   /** True while the capture sheet holds typed words (its inputs are local to the sheet). */
@@ -296,6 +344,7 @@ export class InkSession {
   async boot(): Promise<void> {
     this.readDailyCache();
     this.readCaptureDest();
+    this.readPalette();
     this.readShellBuild();
     this.readSizing();
     if (this.dailyToday === '') {
@@ -818,6 +867,7 @@ export class InkSession {
     this.aliasesByPath = new SvelteMap(linkIndex.map((r) => [r.path, r.aliases ?? []]));
     this.resolverEpoch++;
     const live = local.filter((n) => !n.deleted && !n.path.startsWith('_ink/'));
+    this.syncSearchIndex(local);
     this.notes = live
       .map((n) => ({
         path: n.path,
@@ -1297,6 +1347,292 @@ export class InkSession {
   private pushSoon(): void {
     this.loop?.wrote();
     void this.refreshOutbox();
+    // A local write is searchable at once, before it syncs (S6b done-when).
+    void this.refreshSearchIndex();
+  }
+
+  // --- search, the quick switcher and the command palette (S6b, D98) -----------------------------------
+
+  /** localStorage for the palette's pins and recents, or null when the browser refuses it. */
+  private listStorage(): ListStorage {
+    try {
+      return typeof localStorage === 'undefined' ? null : localStorage;
+    } catch {
+      return null;
+    }
+  }
+
+  private readPalette(): void {
+    const storage = this.listStorage();
+    this.palettePins = readList(storage, PINS_KEY);
+    this.paletteRecents = readList(storage, RECENTS_KEY);
+  }
+
+  /** Re-reads the replica's notes into the search index; cheap enough to run after a local write. */
+  async refreshSearchIndex(): Promise<void> {
+    if (!this.replica) return;
+    const rows = await this.replica.read((tx) => tx.allNotes());
+    this.syncSearchIndex(rows);
+  }
+
+  /**
+   * Makes the search index match the replica: a note whose hash or held body changed is re-indexed,
+   * a note that is gone or tombstoned is dropped. Everything else is left alone, so a sync pass that
+   * brings one new note does not re-index the vault.
+   */
+  private syncSearchIndex(rows: readonly NoteRecord[]): void {
+    const seen = new SvelteSet<string>();
+    let changed = false;
+    for (const n of rows) {
+      if (n.deleted || n.path.startsWith('_ink/')) continue;
+      seen.add(n.path);
+      const held = n.hasBody !== false;
+      const stamp = `${n.hash}:${held ? 'body' : 'index'}`;
+      if (this.searchIndexed.get(n.path) === stamp) continue;
+      this.searchIndex.set({
+        path: n.path,
+        title: titleOf(n.path),
+        tags: held ? noteTags(n.content) : (n.tags ?? []),
+        updatedAt: n.updatedAt,
+        body: held ? n.content : null,
+      });
+      this.searchIndexed.set(n.path, stamp);
+      changed = true;
+    }
+    for (const path of [...this.searchIndexed.keys()]) {
+      if (seen.has(path)) continue;
+      this.searchIndex.delete(path);
+      this.searchIndexed.delete(path);
+      changed = true;
+    }
+    if (changed) this.searchEpoch++;
+  }
+
+  /** The Search screen's hits for the box text and chips, searched on this device (G1). */
+  searchHits(limit = 30): SearchHit[] {
+    void this.searchEpoch;
+    return this.searchIndex.search(this.searchBox, {
+      folder: this.searchFolder,
+      tag: this.searchTag,
+      limit,
+    });
+  }
+
+  /** Whether the Search screen has anything to search on yet (a word, an operator or a chip). */
+  searchActive(): boolean {
+    void this.searchEpoch;
+    const q = parseQuery(this.searchBox);
+    return (
+      q.terms.length > 0 ||
+      q.tags.length > 0 ||
+      q.paths.length > 0 ||
+      this.searchFolder !== null ||
+      this.searchTag !== null
+    );
+  }
+
+  /** Folder chips for the Search screen, built from the vault, busiest first (D98). */
+  searchFolders(): { folder: string; count: number }[] {
+    const counts = new SvelteMap<string, number>();
+    for (const n of this.notes) {
+      const folder = folderOf(n.path);
+      if (folder === '') continue;
+      counts.set(folder, (counts.get(folder) ?? 0) + 1);
+    }
+    return [...counts.entries()]
+      .map(([folder, count]) => ({ folder, count }))
+      .sort((a, b) => b.count - a.count || a.folder.localeCompare(b.folder))
+      .slice(0, 8);
+  }
+
+  /** Tag chips for the Search screen, built from the vault, most used first (D98). */
+  searchTags(): { tag: string; count: number }[] {
+    const counts = new SvelteMap<string, number>();
+    for (const n of this.notes) {
+      for (const t of n.tags) counts.set(t.toLowerCase(), (counts.get(t.toLowerCase()) ?? 0) + 1);
+    }
+    return [...counts.entries()]
+      .map(([tag, count]) => ({ tag, count }))
+      .sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag))
+      .slice(0, 8);
+  }
+
+  /** A Folder chip: selecting the same folder again clears it. */
+  selectSearchFolder(folder: string): void {
+    this.searchFolder = this.searchFolder === folder ? null : folder;
+  }
+
+  /** A Tag chip: selecting the same tag again clears it. */
+  selectSearchTag(tag: string): void {
+    const next = tag.toLowerCase();
+    this.searchTag = this.searchTag === next ? null : next;
+  }
+
+  /** The no-match state's Clear: empties the box and both chips. */
+  clearSearch(): void {
+    this.searchBox = '';
+    this.searchFolder = null;
+    this.searchTag = null;
+  }
+
+  /** Every command Inky Letters can do right now, grouped for the palette (D28: new function, new command). */
+  commands(): Command[] {
+    const hasNote = this.currentPath !== null;
+    const inSlipBox =
+      this.notes.find((n) => n.path === this.currentPath)?.tags.includes(FLEETING_TAG) ?? false;
+    return [
+      { id: 'new', group: 'Capture', title: 'New note', shortcut: 'N', enabled: true },
+      { id: 'fleeting', group: 'Capture', title: 'New fleeting note', enabled: true },
+      { id: 'capture-today', group: 'Capture', title: "Add to today's note", enabled: true },
+      { id: 'inbox', group: 'Capture', title: 'Process the slip box', enabled: true },
+      {
+        id: 'send-slip',
+        group: 'This note',
+        title: 'Send to slip box',
+        enabled: hasNote && !inSlipBox,
+      },
+      { id: 'history', group: 'This note', title: 'Show history', enabled: hasNote },
+      { id: 'export', group: 'This note', title: 'Export this note', enabled: hasNote },
+      { id: 'notes', group: 'Go to', title: 'Notes', enabled: true },
+      { id: 'today', group: 'Go to', title: "Today's note", shortcut: 'D', enabled: true },
+      { id: 'search', group: 'Go to', title: 'Search', shortcut: 'Ctrl+Shift+F', enabled: true },
+      { id: 'literature', group: 'Go to', title: 'Literature', enabled: true },
+      { id: 'graph', group: 'Go to', title: 'Graph', shortcut: 'G', enabled: true },
+      { id: 'trash', group: 'Go to', title: 'Trash', enabled: true },
+      {
+        id: 'reading',
+        group: 'View',
+        title: 'Toggle Reading mode',
+        shortcut: 'E',
+        enabled: hasNote,
+      },
+      { id: 'sync', group: 'Sync', title: 'Sync now', enabled: true },
+      {
+        id: 'conflict',
+        group: 'Sync',
+        title: 'Review a conflict',
+        enabled: this.conflicts.length > 0,
+      },
+      { id: 'prefs', group: 'Settings', title: 'Open settings', enabled: true },
+    ];
+  }
+
+  /** The palette's sections for a query: Pinned, Recent, then the grouped list (D28). */
+  paletteSections(query: string): PaletteSection[] {
+    return sectionsFor(this.commands(), this.palettePins, this.paletteRecents, query);
+  }
+
+  /** The switcher's commands for the typed text (D98: notes first, then a short command list). */
+  switcherCommands(query: string): Command[] {
+    const commands = this.commands();
+    const q = query.trim();
+    if (q === '') {
+      return commands.filter(
+        (c) => c.enabled && (SWITCHER_COMMAND_IDS as readonly string[]).includes(c.id),
+      );
+    }
+    return filterCommands(commands, q).slice(0, 6);
+  }
+
+  /** The switcher's notes for the typed text: fuzzy titles, most recent first when empty (G2). */
+  switcherNotes(query: string, limit?: number): SwitcherNote[] {
+    void this.searchEpoch;
+    const notes: SwitcherNote[] = this.notes.map((n) => ({
+      path: n.path,
+      title: n.title,
+      updatedAt: n.updated_at,
+    }));
+    return rankSwitcherNotes(query, notes, limit ?? (query.trim() === '' ? 5 : 7));
+  }
+
+  /** Opens the switcher (Cmd/Ctrl+K) or the palette (Cmd/Ctrl+Shift+P), or closes it when already open. */
+  openSwitcher(which: 'switcher' | 'palette'): void {
+    // The capture sheet owns the keyboard while it is open (its own Escape and Cmd/Ctrl+Enter rules).
+    if (this.captureOpen) return;
+    this.overlay = this.overlay === which ? null : which;
+  }
+
+  closeOverlay(): void {
+    this.overlay = null;
+  }
+
+  /** Pins or unpins a command, per device, in storage (D28). */
+  pinCommand(id: string): void {
+    this.palettePins = togglePin(this.palettePins, id);
+    writeList(this.listStorage(), PINS_KEY, this.palettePins);
+  }
+
+  /** Records a command as recently used, per device, in storage (D28). */
+  private rememberCommand(id: string): void {
+    this.paletteRecents = pushRecent(this.paletteRecents, id);
+    writeList(this.listStorage(), RECENTS_KEY, this.paletteRecents);
+  }
+
+  /** Runs one command by id from the palette or the capture sheet's command mode. */
+  async runCommand(id: string): Promise<void> {
+    this.closeOverlay();
+    const command = this.commands().find((c) => c.id === id);
+    if (!command || !command.enabled) return;
+    this.rememberCommand(id);
+    switch (id) {
+      case 'new':
+        this.openCapture('note');
+        break;
+      case 'fleeting':
+        this.openCapture('fleeting');
+        break;
+      case 'capture-today':
+        this.openCapture('today');
+        break;
+      case 'inbox':
+        this.go('inbox');
+        break;
+      case 'send-slip': {
+        const path = this.currentPath;
+        if (!path) break;
+        const error = await this.sendToSlipBox(path);
+        this.toast = { message: error ?? 'Sent to the slip box' };
+        break;
+      }
+      case 'history':
+        await this.openHistoryScreen();
+        break;
+      case 'export':
+        this.exportCurrent();
+        break;
+      case 'notes':
+        this.drawer = { kind: 'notes' };
+        break;
+      case 'today':
+        this.go('daily');
+        break;
+      case 'search':
+        this.go('search');
+        break;
+      case 'literature':
+        this.go('literature');
+        break;
+      case 'graph':
+        this.go('graph');
+        break;
+      case 'trash':
+        this.go('trash');
+        break;
+      case 'reading':
+        if (this.currentPath) this.reading = !this.reading;
+        break;
+      case 'sync':
+        await this.syncNow();
+        break;
+      case 'conflict':
+        await this.openConflict();
+        break;
+      case 'prefs':
+        this.go('prefs');
+        break;
+      default:
+        break;
+    }
   }
 
   // --- capture, daily notes and the slip box (D42, D74, D75) -------------------------------------------
