@@ -186,3 +186,34 @@ test.describe('quick capture', () => {
     await expect(box).toHaveValue('');
   });
 });
+
+test.describe('a slow save', () => {
+  // The worker would answer for the network, and this test needs to hold one request back.
+  test.use({ serviceWorkers: 'block' });
+
+  test('keeps what was changed while the save was still on its way', async ({ page, request }) => {
+    const text = syntheticTitle('Slow save');
+    const later = syntheticTitle('Typed during');
+    await openApp(page);
+    const sheet = await openCapture(page);
+    await sheet.getByRole('button', { name: 'New note', exact: true }).click();
+    await sheet.getByRole('textbox', { name: 'What do you want to capture?' }).fill(text);
+
+    let release = (): void => {};
+    const held = new Promise<void>((done) => (release = done));
+    await page.route('**/api/today', async (route) => {
+      await held;
+      await route.continue();
+    });
+    try {
+      await sheet.getByRole('button', { name: 'Save' }).click();
+      await sheet.getByRole('textbox', { name: 'Title' }).fill(later);
+      await afterPush(page, async () => release());
+      await expect(sheet.getByRole('alert')).toContainText('still here');
+      await expect(sheet.getByRole('textbox', { name: 'Title' })).toHaveValue(later);
+    } finally {
+      release();
+      await deleteNotes(page, request, [`Inbox/${text}.md`]);
+    }
+  });
+});

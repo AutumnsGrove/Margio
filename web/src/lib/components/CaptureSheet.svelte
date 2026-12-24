@@ -4,6 +4,7 @@
 
   import type { InkSession } from '../app/session.svelte';
   import { CAPTURE_DESTS, type CaptureDest } from '../app/capture';
+  import type { Draft } from '../app/draft';
   import { dismissal, swipeable } from '../gesture/touch';
 
   let { session }: { session: InkSession } = $props();
@@ -31,7 +32,7 @@
   // Every change is kept at once (D95), and an open draft still holds off an update's reload.
   $effect(() => {
     session.captureDraftDirty = dirty;
-    session.drafts.keep({ title, text, folder: session.captureFolder, alsoLog });
+    session.drafts.keep(snapshot());
   });
 
   // Typing again withdraws a half-confirmed Discard.
@@ -101,10 +102,14 @@
     void textareaEl?.focus();
   }
 
+  function snapshot(): Draft {
+    return { title, text, folder: session.captureFolder, alsoLog };
+  }
+
   async function save(): Promise<void> {
     if (saving || text.trim() === '') return;
     saving = true;
-    const sent = text;
+    const sent = snapshot();
     error = await session.capture({
       dest,
       title,
@@ -114,8 +119,12 @@
     });
     saving = false;
     if (error !== null) return;
-    // Forget what was sent, unless the sheet was reopened and written in while it was saving.
-    if (session.drafts.read()?.text === sent) session.drafts.keep(null);
+    // Only what was sent is forgotten. Anything changed meanwhile, here or in a reopened sheet, stays.
+    if (JSON.stringify(session.drafts.read() ?? sent) !== JSON.stringify(sent)) {
+      error = 'Saved. What you changed since then is still here.';
+      return;
+    }
+    session.drafts.keep(null);
     session.closeCapture();
   }
 
