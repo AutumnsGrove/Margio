@@ -1838,3 +1838,27 @@ Settled 2026-12-24 from the S6b plan review and her answers (qa round 27). S3c f
   `perplexity/pplx-embed-v1-0.6b` (her approval), key name `OPENROUTER_KEY` in `~/ink/.env`. Vectors live
   in SQLite as a rebuildable index, never the truth; the boundary is written in `homelab/docs/ink.md`
   before the first call, and she adds the key and triggers the real backfill.
+
+## D99 — S6b review fixes: the picker's body index, slash mode's edges, the palette's keys
+
+Settled 2026-12-24 from pi-review's six findings on #45; each fix carries a regression test.
+
+- **The `[[`/`![[` picker now reads the device index for body matches.** `pickerLocal` appends the index's
+  `bodyMatches` after the title/path matches (deduped, snippet included), so body words in the notes this
+  device holds match with no server at all; online the server's FTS5 results still merge in on top
+  (`pickerRemote`). Offline therefore gives the same matches as online for the bodies the device holds,
+  which is what S6b's done-when asked for.
+- **The device index refreshes after every replica mutation**, not only on `pushSoon` and a sync pass: a
+  local save, an offline rename (`client.move`), an append, a body hydrated on open and a note seeded
+  from the server all re-read the replica, so an offline rename is searchable at its new title at once.
+- **`/` command mode is entered only from an empty sheet** (nothing typed in the box, no title) and left
+  when the slash goes: a typed title or a draft is never hidden or thrown away by it. The slash text is a
+  query and never reaches the kept draft, so closing in command mode reopens empty. Escape in the textarea
+  stops propagation and returns to writing instead of also closing the sheet, and Cmd/Ctrl+Enter is
+  swallowed in command mode rather than saving the slash query as a note.
+- **The switcher's keys belong to the dialog, not the input**: Escape, the arrows and Enter keep working
+  after the footer's Pin/Unpin button takes focus (Enter on a focused button stays that button's click),
+  and pinning from the footer refocuses the box.
+- **Holding a palette row to pin does not also run it**: once the 550 ms hold has fired, the click that
+  follows the release is swallowed, and only the primary button starts a hold (right click still opens
+  the context-menu pin).
