@@ -1,6 +1,7 @@
 <script lang="ts">
-  import { Plus, X } from '@lucide/svelte';
+  import { ChevronDown, ChevronRight, Folder, FolderOpen, Plus, X } from '@lucide/svelte';
 
+  import { folderGroups, folderIndent } from '../app/folders';
   import { folderOf, titleOf } from '../app/paths';
   import { isPhoneLayout, type InkSession, type NoteTab } from '../app/session.svelte';
   import { dismissal, swipeable } from '../gesture/touch';
@@ -14,14 +15,10 @@
     { id: 'tags', label: 'Tags' },
   ];
 
-  const folders = $derived.by(() => {
-    const counts: Record<string, number> = {};
-    for (const n of session.notes) {
-      const f = folderOf(n.path) || '(top level)';
-      counts[f] = (counts[f] ?? 0) + 1;
-    }
-    return Object.entries(counts).sort((a, b) => a[0].localeCompare(b[0]));
-  });
+  const folders = $derived(folderGroups(session.notes));
+
+  /** Which folders are open in the Folders tab; an open drawer starts with all rows closed (D96). */
+  let openFolders = $state<Record<string, boolean>>({});
 
   const tags = $derived.by(() => {
     const counts: Record<string, number> = {};
@@ -127,10 +124,55 @@
           <p class="empty">No notes carry #{session.tagFilter} yet.</p>
         {/each}
       {:else if session.noteTab === 'folders'}
-        {#each folders as [name, count] (name)}
-          <div class="note-item">
-            <span class="t">{name}</span>
-            <span class="p">{count} {count === 1 ? 'note' : 'notes'}</span>
+        {#each folders as folder, i (folder.path)}
+          {@const open = openFolders[folder.path] === true}
+          {@const countLabel = `${folder.notes.length} ${folder.notes.length === 1 ? 'note' : 'notes'}`}
+          <div class="folder-line" style="padding-left: {folderIndent(folder.depth)}px">
+            <button
+              class="folder-row"
+              type="button"
+              aria-expanded={open}
+              aria-controls={`folder-notes-${i}`}
+              aria-label={`${folder.label}, ${countLabel}`}
+              onclick={() => (openFolders[folder.path] = !open)}
+            >
+              {#if open}
+                <ChevronDown size={16} aria-hidden="true" />
+                <FolderOpen size={16} aria-hidden="true" />
+              {:else}
+                <ChevronRight size={16} aria-hidden="true" />
+                <Folder size={16} aria-hidden="true" />
+              {/if}
+              <span class="t">{folder.label}</span>
+              <span class="n">{countLabel}</span>
+            </button>
+            <button
+              class="folder-add"
+              type="button"
+              aria-label={`New note in ${folder.label}`}
+              onclick={() => session.openCaptureIn(folder.path)}
+            >
+              <Plus size={16} aria-hidden="true" />
+            </button>
+          </div>
+          <div
+            id={`folder-notes-${i}`}
+            class="folder-notes"
+            role="group"
+            aria-label={`Notes in ${folder.label}`}
+            hidden={!open}
+          >
+            {#each folder.notes as path (path)}
+              <button
+                class="note-item"
+                type="button"
+                style="padding-left: {folderIndent(folder.depth) + 22}px"
+                aria-current={session.currentPath === path ? 'true' : 'false'}
+                onclick={() => session.openNote(path)}
+              >
+                <span class="t">{titleOf(path)}</span>
+              </button>
+            {/each}
           </div>
         {:else}
           <p class="empty">No folders yet.</p>

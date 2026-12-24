@@ -168,6 +168,64 @@ test.describe('the shell', () => {
     await expect(page.getByRole('heading', { level: 1, name: 'Weekend workshop' })).toBeVisible();
   });
 
+  test('the Folders tab expands a folder to its notes and opens one', async ({ page }) => {
+    await openApp(page);
+    await openNote(page, 'Slow software');
+    await page.locator('button[aria-label="Notes"]:visible').first().click();
+    const panel = page.getByRole('complementary', { name: 'Note list' });
+    await panel.getByRole('tab', { name: 'Folders' }).click();
+
+    const notesRow = panel.getByRole('button', { name: 'Notes, 3 notes' });
+    await expect(notesRow).toHaveAttribute('aria-expanded', 'false');
+    await expect(panel.getByRole('button', { name: 'Slow software', exact: true })).toHaveCount(0);
+
+    await notesRow.click();
+    await expect(notesRow).toHaveAttribute('aria-expanded', 'true');
+    const group = panel.getByRole('group', { name: 'Notes in Notes' });
+    await expect(group.getByRole('button')).toHaveText([
+      'Garden of small tools',
+      'Link playground',
+      'Slow software',
+    ]);
+    // Only the expanded folder's notes show.
+    await expect(panel.getByRole('button', { name: 'Weekend workshop' })).toHaveCount(0);
+
+    await notesRow.click();
+    await expect(notesRow).toHaveAttribute('aria-expanded', 'false');
+    await expect(group.getByRole('button', { name: 'Slow software' })).toBeHidden();
+
+    await notesRow.click();
+    await group.getByRole('button', { name: 'Garden of small tools' }).click();
+    await expect(
+      page.getByRole('heading', { level: 1, name: 'Garden of small tools' }),
+    ).toBeVisible();
+    await expect(panel).toBeHidden();
+  });
+
+  test('a folder toggles with the keyboard and its plus starts a note there', async ({ page }) => {
+    await openApp(page);
+    await page.locator('button[aria-label="Notes"]:visible').first().click();
+    const panel = page.getByRole('complementary', { name: 'Note list' });
+    await panel.getByRole('tab', { name: 'Folders' }).click();
+
+    const projectsRow = panel.getByRole('button', { name: 'Projects, 1 note' });
+    await projectsRow.focus();
+    await page.keyboard.press('Enter');
+    await expect(projectsRow).toHaveAttribute('aria-expanded', 'true');
+    await page.keyboard.press('Space');
+    await expect(projectsRow).toHaveAttribute('aria-expanded', 'false');
+
+    await panel.getByRole('button', { name: 'New note in Projects' }).click();
+    const sheet = page.getByRole('dialog', { name: 'Quick capture' });
+    await expect(sheet).toBeVisible();
+    const folderPick = sheet.getByRole('button', { name: 'Folder: Projects' });
+    await expect(folderPick).toBeVisible();
+    // The vault root is pickable and named, not a blank chip (D96).
+    await folderPick.click();
+    await sheet.getByRole('option', { name: '(top level)' }).click();
+    await expect(sheet.getByRole('button', { name: 'Folder: (top level)' })).toBeVisible();
+  });
+
   test('the backlinks footer strip lists what links here and the drawer shows both directions', async ({
     page,
   }) => {

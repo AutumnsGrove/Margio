@@ -637,3 +637,15 @@ Later the same day, told that Close dropped typed words:
 > "yes, fix the capture sheet so Close doesn't discard typed words"
 
 → D95.
+
+## Round 25 — 2026-12-24 — #34 folders, and the S3b test folder
+
+Asked via the question tool after verifying the r223 deploy:
+
+- **Next up:** "Issue #34, then S3b" — the Folders tab expansion first, then the real vault import.
+- **#34 look:** "Expandable folder rows" — tap a folder to expand its notes inline in the Folders tab,
+  keeping Folders and Tags separate, rather than jumping to the Notes tab filtered.
+- **S3b first test folder:** "Yes, Desktop Test Vault first" — the Desktop AmberSync Test Vault, then a
+  small real folder copy she picks before the real AutumnsGarden pass.
+
+→ D96.

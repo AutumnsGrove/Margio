@@ -56,6 +56,16 @@ test('axe: the editor, reading mode, the note list, settings and updates are cle
   await axe(page);
 });
 
+test('axe: an expanded folder in the Folders tab is clean', async ({ page }) => {
+  await openApp(page);
+  await page.locator('button[aria-label="Notes"]:visible').first().click();
+  const panel = page.getByRole('complementary', { name: 'Note list' });
+  await panel.getByRole('tab', { name: 'Folders' }).click();
+  await panel.getByRole('button', { name: 'Notes, 3 notes' }).click();
+  await expect(panel.getByRole('group', { name: 'Notes in Notes' })).toBeVisible();
+  await axe(page);
+});
+
 test('axe: the opening screen with no note open is clean', async ({ page }) => {
   await openApp(page);
   await axe(page);

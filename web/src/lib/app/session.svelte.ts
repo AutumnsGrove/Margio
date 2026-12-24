@@ -1354,6 +1354,17 @@ export class InkSession {
     void this.refreshToday();
   }
 
+  /**
+   * Opens the capture sheet for a new note in a chosen folder (the drawer's folder plus, D96). Unlike
+   * openCapture it does not change the remembered destination; a kept draft still keeps its own folder (D95).
+   */
+  openCaptureIn(folder: string): void {
+    this.captureDest = 'note';
+    this.captureFolder = folder;
+    this.captureOpen = true;
+    void this.refreshToday();
+  }
+
   closeCapture(): void {
     this.captureOpen = false;
   }

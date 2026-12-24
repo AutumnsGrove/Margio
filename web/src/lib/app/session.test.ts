@@ -322,3 +322,19 @@ describe('swipe back at the edges (D94)', () => {
     expect(session.screen).toBe('search');
   });
 });
+
+describe('a new note in a folder from the Folders tab (D96)', () => {
+  it('preselects the folder without changing the remembered destination', () => {
+    const session = new InkSession();
+    session.rememberCaptureDest('fleeting');
+    session.openCaptureIn('Projects');
+    expect(session.captureOpen).toBe(true);
+    expect(session.captureDest).toBe('note');
+    expect(session.captureFolder).toBe('Projects');
+
+    session.closeCapture();
+    session.openCapture();
+    expect(session.captureDest).toBe('fleeting');
+    expect(session.captureFolder).toBe('Inbox');
+  });
+});
