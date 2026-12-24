@@ -1783,5 +1783,10 @@ Settled 2026-12-24, S3b plan reviewed and approved with the skip rule ("all hidd
 - **One write path.** Notes are written through `sync.Engine.ApplyLocal` with the `import` device: one
   create version and one log row each, identical content is a no-op so a rerun writes no versions, a
   failure stops the run, and a rerun picks up what is missing. `-mode attachments` is refused until S3c.
+- **The report covers every non-colliding source note**, including ones already identical in the vault,
+  so a rerun still names its unresolved links and dataview blocks. Unresolved links resolve against the
+  source notes, the vault's existing note paths and the existing notes' frontmatter aliases.
+- **A dry run leaves nothing behind:** when the data directory has no database it does not open (or
+  create) a store, so an absent directory stays absent; with a store present it only reads.
 - **Exit codes.** 0 for a dry run or a successful apply; 1 for blocked or failed; 2 for usage.
 - **Coverage floor** 90% for `internal/importer` (it sits with the highest bars; the pure core carries it).

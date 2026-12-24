@@ -21,10 +21,11 @@ import (
 // ErrBlocked is returned by Apply when the plan holds a collision; nothing is written.
 var ErrBlocked = errors.New("importer: collisions block the import")
 
-// Existing is one live note already in the vault: its path and head hash.
+// Existing is one live note already in the vault: its path, head hash and frontmatter aliases.
 type Existing struct {
-	Path string
-	Hash string
+	Path    string
+	Hash    string
+	Aliases []string
 }
 
 // Entry is one markdown candidate read from the source folder.
@@ -174,7 +175,7 @@ func Build(src Source, existing []Existing) Report {
 	targets := make([]vault.FileTarget, 0, len(existing)+len(src.Files))
 	for _, ex := range existing {
 		existingFold[vault.Fold(ex.Path)] = ex
-		targets = append(targets, vault.FileTarget{Path: ex.Path, Kind: sync.FileNote})
+		targets = append(targets, vault.FileTarget{Path: ex.Path, Kind: sync.FileNote, Aliases: ex.Aliases})
 	}
 
 	type planned struct {
@@ -206,18 +207,19 @@ func Build(src Source, existing []Existing) Report {
 		}
 		sourceFold[fold] = p
 		if ex, ok := existingFold[fold]; ok {
-			switch {
-			case ex.Path == p && ex.Hash == sync.Hash(string(f.Content)):
-				rep.Identical = append(rep.Identical, p)
-			case ex.Path == p:
-				rep.Collisions = append(rep.Collisions, Collision{Path: p, Other: ex.Path, Reason: "exists"})
-			default:
-				rep.Collisions = append(rep.Collisions, Collision{Path: p, Other: ex.Path, Reason: "case_fold"})
+			if ex.Path != p || ex.Hash != sync.Hash(string(f.Content)) {
+				reason := "exists"
+				if ex.Path != p {
+					reason = "case_fold"
+				}
+				rep.Collisions = append(rep.Collisions, Collision{Path: p, Other: ex.Path, Reason: reason})
+				continue
 			}
-			continue
+			rep.Identical = append(rep.Identical, p)
+		} else {
+			rep.Notes = append(rep.Notes, Note{Path: p, Content: f.Content})
 		}
 		parsed := vault.Parse(string(f.Content))
-		rep.Notes = append(rep.Notes, Note{Path: p, Content: f.Content})
 		targets = append(targets, vault.FileTarget{Path: p, Kind: sync.FileNote, Aliases: parsed.Aliases})
 		plannedNotes = append(plannedNotes, planned{
 			path:   p,

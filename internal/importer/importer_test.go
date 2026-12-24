@@ -83,7 +83,8 @@ func TestPlanHappy(t *testing.T) {
 	}
 }
 
-// A second run against a vault holding the same notes imports nothing and adds no versions.
+// A second run against a vault holding the same notes imports nothing and adds no versions, but still
+// reports what the folder holds (links and dataview blocks) and resolves links to existing aliases.
 func TestPlanSecondRunIsNoOp(t *testing.T) {
 	dir := t.TempDir()
 	content := "# Same bytes\n"
@@ -99,6 +100,40 @@ func TestPlanSecondRunIsNoOp(t *testing.T) {
 	}
 	if rep.Blocking() {
 		t.Errorf("a no-op run should not block")
+	}
+
+	// A rerun of a richer note still reports its unresolved link and dataview block.
+	rich := "# Rich\n\n[[Missing]]\n\n```dataview\nLIST\n```\n"
+	dir2 := t.TempDir()
+	writeFile(t, dir2, "Notes/Rich.md", rich)
+	rep2, err := Plan(dir2, []Existing{{Path: "Notes/Rich.md", Hash: sync.Hash(rich)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rep2.Identical) != 1 || len(rep2.Notes) != 0 {
+		t.Errorf("rich rerun: identical = %v, notes = %v", rep2.Identical, paths(rep2.Notes))
+	}
+	if rep2.UnresolvedNotes != 1 || rep2.DataviewBlocks != 1 || rep2.DataviewNotes != 1 {
+		t.Errorf("rerun report = %d unresolved notes, %d blocks in %d notes; want 1, 1, 1",
+			rep2.UnresolvedNotes, rep2.DataviewBlocks, rep2.DataviewNotes)
+	}
+}
+
+// A link to an existing vault note's frontmatter alias resolves; it is not reported unresolved.
+func TestPlanResolvesExistingAliases(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, dir, "Notes/New.md", "Link to [[Old alias]].\n")
+	existing := []Existing{{Path: "Notes/Old.md", Hash: sync.Hash("old"), Aliases: []string{"Old alias"}}}
+
+	rep, err := Plan(dir, existing)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.UnresolvedNotes != 0 {
+		t.Errorf("unresolved notes = %d, want 0 for an existing alias", rep.UnresolvedNotes)
+	}
+	if got := paths(rep.Notes); len(got) != 1 || got[0] != "Notes/New.md" {
+		t.Errorf("notes = %v", got)
 	}
 }
 

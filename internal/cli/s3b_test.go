@@ -70,14 +70,15 @@ func readVaultState(t *testing.T, dataDir string) vaultState {
 
 // A dry run is the default: it reports what would happen and writes nothing to the vault or the store.
 func TestImportDryRunWritesNothing(t *testing.T) {
-	data := t.TempDir()
 	src := writeImportSource(t, map[string]string{
 		"Notes/Garden.md":     "# Garden\n",
 		"Inbox/Welcome.md":    "# Welcome\n\n[[Garden]] and [[Missing]].\n",
 		".obsidian/secret.md": "skipped\n",
 		"Notes/photo.png":     "bytes",
 	})
-	code, out, errOut := run(t, "import", "-data", data, "-from", src)
+	// An absent data directory stays absent: the dry run never opens (or creates) a store.
+	fresh := filepath.Join(t.TempDir(), "data")
+	code, out, errOut := run(t, "import", "-data", fresh, "-from", src)
 	if code != 0 {
 		t.Fatalf("exit = %d, want 0 (stderr %q)", code, errOut)
 	}
@@ -94,18 +95,21 @@ func TestImportDryRunWritesNothing(t *testing.T) {
 			t.Errorf("stdout missing %q:\n%s", want, out)
 		}
 	}
-	state := readVaultState(t, data)
-	if len(state.paths) != 0 || state.headSeq != 0 {
-		t.Errorf("a dry run wrote into the store: %+v", state)
+	if _, err := os.Stat(fresh); !os.IsNotExist(err) {
+		t.Errorf("a dry run created the data directory %s (err %v)", fresh, err)
 	}
-	entries, err := os.ReadDir(filepath.Join(data, "vault"))
-	if err != nil && !os.IsNotExist(err) {
-		t.Fatal(err)
+
+	// Against an existing store the dry run still writes nothing.
+	data := t.TempDir()
+	seedStore(t, data)
+	before := readVaultState(t, data)
+	code, _, errOut = run(t, "import", "-data", data, "-from", src)
+	if code != 0 {
+		t.Fatalf("seeded exit = %d (stderr %q)", code, errOut)
 	}
-	for _, e := range entries {
-		if strings.HasSuffix(e.Name(), ".md") {
-			t.Errorf("a dry run wrote %s into the vault", e.Name())
-		}
+	after := readVaultState(t, data)
+	if after.headSeq != before.headSeq || strings.Join(after.paths, ",") != strings.Join(before.paths, ",") {
+		t.Errorf("a dry run changed the store: before %+v, after %+v", before, after)
 	}
 }
 
