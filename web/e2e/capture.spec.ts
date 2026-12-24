@@ -157,4 +157,32 @@ test.describe('quick capture', () => {
     expect(await noteContent(request, 'Ideas/Leaky title.md')).toBeNull();
     await deleteNotes(page, request, [`Inbox/${text}.md`]);
   });
+
+  test('closing keeps typed words; only a confirmed Discard drops them', async ({ page }) => {
+    await openApp(page);
+    const sheet = await openCapture(page);
+    const box = sheet.getByRole('textbox', { name: 'What do you want to capture?' });
+    await sheet.getByRole('textbox', { name: 'Title' }).fill('Synthetic draft');
+    await box.fill('synthetic words that must survive');
+
+    await sheet.getByRole('button', { name: 'Close' }).click();
+    await expect(sheet).toBeHidden();
+    await openCapture(page);
+    await expect(box).toHaveValue('synthetic words that must survive');
+
+    // A restart of the app keeps them too.
+    await page.reload();
+    await expect(page.locator('.app[data-ready="true"]')).toBeAttached();
+    if (!(await sheet.isVisible())) await openCapture(page);
+    await expect(box).toHaveValue('synthetic words that must survive');
+    await expect(sheet.getByRole('textbox', { name: 'Title' })).toHaveValue('Synthetic draft');
+
+    await sheet.getByRole('button', { name: 'Discard' }).click();
+    await expect(box).toHaveValue('synthetic words that must survive');
+    await sheet.getByRole('button', { name: 'Tap again to discard' }).click();
+    await expect(box).toHaveValue('');
+    await page.keyboard.press('Escape');
+    await openCapture(page);
+    await expect(box).toHaveValue('');
+  });
 });

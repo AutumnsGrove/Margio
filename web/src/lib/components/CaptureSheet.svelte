@@ -1,6 +1,6 @@
 <script lang="ts">
   import { CalendarDays, Check, FilePlus, Folder, Send, X, Zap, ChevronDown } from '@lucide/svelte';
-  import { onDestroy, onMount } from 'svelte';
+  import { onDestroy, onMount, untrack } from 'svelte';
 
   import type { InkSession } from '../app/session.svelte';
   import { CAPTURE_DESTS, type CaptureDest } from '../app/capture';
@@ -8,9 +8,14 @@
 
   let { session }: { session: InkSession } = $props();
 
-  let title = $state('');
-  let text = $state('');
-  let alsoLog = $state(false);
+  const kept = untrack(() => session.drafts.read());
+  // A kept draft goes back to the folder it was headed for.
+  if (kept) untrack(() => (session.captureFolder = kept.folder));
+
+  let title = $state(kept?.title ?? '');
+  let text = $state(kept?.text ?? '');
+  let alsoLog = $state(kept?.alsoLog ?? false);
+  let discardArmed = $state(false);
   let folderOpen = $state(false);
   let error = $state<string | null>(null);
   let saving = $state(false);
@@ -21,10 +26,32 @@
   const dest = $derived(session.captureDest);
   const folder = $derived(session.captureFolder);
 
-  // The draft lives only in this sheet: tell the session so a reload never discards typed words.
+  const dirty = $derived(title.trim() !== '' || text.trim() !== '');
+
+  // Every change is kept at once (D95), and an open draft still holds off an update's reload.
   $effect(() => {
-    session.captureDraftDirty = title.trim() !== '' || text.trim() !== '';
+    session.captureDraftDirty = dirty;
+    session.drafts.keep({ title, text, folder: session.captureFolder, alsoLog });
   });
+
+  // Typing again withdraws a half-confirmed Discard.
+  $effect(() => {
+    void title;
+    void text;
+    discardArmed = false;
+  });
+
+  function discard(): void {
+    if (!discardArmed) {
+      discardArmed = true;
+      return;
+    }
+    title = '';
+    text = '';
+    alsoLog = false;
+    error = null;
+    textareaEl?.focus();
+  }
   const todayPath = $derived(session.todayInfo?.path ?? 'today');
   const offline = $derived(session.syncDot === 'offline');
 
@@ -77,6 +104,7 @@
   async function save(): Promise<void> {
     if (saving || text.trim() === '') return;
     saving = true;
+    const sent = text;
     error = await session.capture({
       dest,
       title,
@@ -85,18 +113,18 @@
       alsoLog: dest === 'today' ? false : alsoLog,
     });
     saving = false;
-    if (error === null) session.closeCapture();
+    if (error !== null) return;
+    // Forget what was sent, unless the sheet was reopened and written in while it was saving.
+    if (session.drafts.read()?.text === sent) session.drafts.keep(null);
+    session.closeCapture();
   }
 
-  /** Swipe down to close, but never at the cost of typed words: those take Save or Close (D94). */
+  /** Swipe down to close (D94); the words are kept like any other close (D95). */
   const swipeDown = () =>
     dismissal(
       () => sheetEl,
       ['down'],
-      () => {
-        if (text.trim() === '' && title.trim() === '') session.closeCapture();
-        else error = 'Your words are still here. Save them, or press Close to discard.';
-      },
+      () => session.closeCapture(),
     );
 
   function onKeydown(event: KeyboardEvent): void {
@@ -259,6 +287,11 @@
       <span class="faint capture-hint">
         Cmd/Ctrl+Enter sends. The day comes from your home time zone.
       </span>
+      {#if dirty}
+        <button class="btn sm" class:danger={discardArmed} type="button" onclick={discard}>
+          {discardArmed ? 'Tap again to discard' : 'Discard'}
+        </button>
+      {/if}
       <button
         class="btn accent"
         type="button"

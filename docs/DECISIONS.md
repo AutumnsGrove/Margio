@@ -1720,8 +1720,8 @@ or swipe a sheet closed, and she wants as much of that as the app can carry.
 - **Panels.** Right from the body of a note opens the note list; left opens the note's links. On the phone
   the links panel now sits on the right, so it arrives the way the finger travels. Swiping a panel or its
   scrim back toward its side closes it, following the finger.
-- **Swipe down closes the capture sheet**, but never over typed words: with a title or text present the sheet
-  settles back and says to Save or press Close. A toast can be flicked off either side.
+- **Swipe down closes the capture sheet** (typed words are kept, D95). A toast can be flicked off either
+  side.
 - **Who keeps their own drag.** Inputs and textareas, anything that can still scroll that way (the format
   bar, link strip, tables, code), a text selection, a long press and two fingers are never taken.
 - **The history is in memory only** (`web/src/lib/gesture/trail.ts`, 50 places); a reload starts fresh.
@@ -1729,3 +1729,15 @@ or swipe a sheet closed, and she wants as much of that as the app can carry.
 - **Touch events, no library.** Mouse and trackpad are unaffected, and nothing is pushed to browser history,
   so an installed app has one back gesture, not two. In a Safari tab the very edge still belongs to Safari.
 - **Not included:** pull down from the top bar, which belongs to the command palette, not built yet.
+
+## D95 — Closing the capture sheet keeps the words
+
+Settled 2026-12-24: Close, a tap outside, Escape and swipe down used to drop whatever was typed, against
+"never lose a word". She asked for that to be fixed.
+
+- **Closing keeps the draft** (title, text, folder, also-log) and the sheet opens with it next time, also
+  after a restart. It lives in this device's `localStorage`, not the vault, until saved; a browser that
+  refuses storage holds it in memory for the visit.
+- **No question on close.** Keeping the words costs nothing, so there is nothing to confirm.
+- **Discard** appears once there are words and takes a second tap. Saving clears the draft.
+

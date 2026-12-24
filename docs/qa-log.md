@@ -631,3 +631,9 @@ Her note while going around the app:
 
 → D94: swipe right goes back, swipes open and close the note list and links panels, and swipe down closes the
 capture sheet without ever dropping typed words.
+
+Later the same day, told that Close dropped typed words:
+
+> "yes, fix the capture sheet so Close doesn't discard typed words"
+
+→ D95.

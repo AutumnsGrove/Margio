@@ -49,6 +49,7 @@ import {
   type RemoteResult,
 } from './wiki';
 import { addTag, FLEETING_TAG, isFleeting, noteTags, removeTag } from './tags';
+import { DraftStore } from './draft';
 import { Trail, type Place } from '../gesture/trail';
 import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 import { hashContent } from '../store/hash';
@@ -276,6 +277,8 @@ export class InkSession {
   /** True while the note's rename or a property edit/new row holds typed words. */
   renameDraftDirty = $state(false);
   propDraftDirty = $state(false);
+  /** The capture sheet's unsent words, kept across closing and restarts (D95). */
+  readonly drafts = new DraftStore();
   captureDest = $state<CaptureDest>('note');
   captureFolder = $state('Inbox');
   dailyDate = $state('');

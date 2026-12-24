@@ -132,20 +132,15 @@ test.describe('swipes (D94)', () => {
     await expect(page.getByRole('button', { name: 'Settings', exact: true })).toBeVisible();
   });
 
-  test('pulls the capture sheet down, but not over typed words', async ({ page }) => {
+  test('pulls the capture sheet down and keeps the typed words', async ({ page }) => {
     await openApp(page);
     const sheet = await openCapture(page);
-    const head = sheet.locator('.capture-head');
     const text = sheet.getByRole('textbox', { name: 'What do you want to capture?' });
 
     await text.fill('synthetic draft');
-    await swipe(head, 0, 200);
-    await expect(sheet).toBeVisible();
-    await expect(sheet.getByRole('alert')).toContainText('still here');
-    await expect(text).toHaveValue('synthetic draft');
-
-    await text.fill('');
     await swipe(sheet.locator('.capture-head'), 0, 200);
     await expect(sheet).toBeHidden();
+    await openCapture(page);
+    await expect(text).toHaveValue('synthetic draft');
   });
 });
