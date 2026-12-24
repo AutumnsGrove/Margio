@@ -217,6 +217,59 @@ device at cursor 5 preflight `head_seq` 4, take `next_mutation_id` 1 and re-push
 (`ok, ok`, both present). The scratch restore directory was discarded; the live vault kept its three trial
 notes.
 
+## Import and cutover (S3b)
+
+`ink import -from DIR [-data DIR] [-mode notes] [-apply]` walks a folder of markdown and plans a one-way
+import into the vault (D97). Without `-apply` it is a dry run and writes nothing. It skips every hidden
+directory and `thumbnails/`, maps names to NFC, leaves bytes untouched, and reports unresolved links and
+dataview blocks. Collisions (a case-fold/NFC duplicate or an existing vault path with different bytes)
+block `-apply`; invalid paths and notes over 1 MiB are reported and skipped. Each imported note is an
+ordinary version and log row attributed to `import`, so a second run of the same folder adds no versions.
+
+Run it through a one-off container with the source mounted read-only and the live data directory mounted,
+so the same binary and data layer are used without changing the running service:
+
+```bash
+IMAGE=$(grep '^INK_IMAGE=' ~/ink/.env | cut -d= -f2-)
+
+# Dry run first; read the report before writing anything.
+docker run --rm --user 1000:1000 --read-only --tmpfs /tmp --cap-drop ALL \
+  --security-opt no-new-privileges \
+  -v "$HOME/AutumnsGarden:/import:ro" -v "$HOME/ink/data:/data" \
+  --entrypoint /ink "$IMAGE" import -data /data -from /import
+
+# Snapshot, then apply the same plan.
+docker compose -f ~/ink/docker-compose.yml exec ink /ink snapshot -out backups/pre-import.db
+docker run --rm --user 1000:1000 --read-only --tmpfs /tmp --cap-drop ALL \
+  --security-opt no-new-privileges \
+  -v "$HOME/AutumnsGarden:/import:ro" -v "$HOME/ink/data:/data" \
+  --entrypoint /ink "$IMAGE" import -data /data -from /import -apply
+```
+
+The apply is safe while the service runs: each note is written through the same store and the fs watcher
+sees identical head hashes, so it is a no-op. The container path is `~/AutumnsGarden` on the box; adjust
+`-v` for another folder. A blocked apply exits 1 and writes nothing.
+
+**Test folder first.** The Desktop `AmberSync Test Vault` (with a few synthetic notes of varied kinds) is
+imported and its report checked with her before any real folder; then a small real folder copy; then the
+real `AutumnsGarden` pass. Done when a dry run writes nothing, a second run adds no versions, imported
+bytes are identical, and no `.obsidian/` or `thumbnails/` path is in the index.
+
+**The cutover runbook (G17, the cutover day is hers).**
+
+1. Snapshot (`docker compose exec ink /ink snapshot -out backups/pre-import.db`) and run the final dry
+   run; reconcile its `found`/`to import` counts against the folder (`find ~/AutumnsGarden -name '*.md'`
+   excluding hidden dirs and `thumbnails/`). Read the collisions and unresolved links.
+2. Apply (`-apply`), then check a few sample notes are byte-identical (`cmp` against the source) and the
+   index holds no `.obsidian/` or `thumbnails/` paths.
+3. Point the Mac and the phone at Inky Letters (`https://lepotato.taild95077.ts.net:8902`), let the first
+   sync finish, and spot-check links, backlinks and tags in the app.
+4. Run the first backup after cutover (`sudo systemctl start ink-backup.service`) and confirm the
+   heartbeat and the new bundle exist; **keep Obsidian read-only until that backup has passed**, then
+   retire it.
+5. Tag `v0.1.0` on a green `main` with release notes that say what it does not do yet (search, graph,
+   attachments).
+
 ## Meridian and the homelab
 
 Add the snippets in `deploy/meridian/` to `~/Meridian/config.yaml`, `/etc/meridian/targets.json` and

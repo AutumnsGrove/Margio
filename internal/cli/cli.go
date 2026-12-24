@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/AutumnsGrove/ink/internal/config"
+	"github.com/AutumnsGrove/ink/internal/importer"
 	"github.com/AutumnsGrove/ink/internal/server"
 	"github.com/AutumnsGrove/ink/internal/store"
 	"github.com/AutumnsGrove/ink/internal/sync"
@@ -47,6 +48,8 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return runDoctor(ctx, args[1:], stdout, stderr)
 	case "reindex":
 		return runReindex(ctx, args[1:], stdout, stderr)
+	case "import":
+		return runImport(ctx, args[1:], stdout, stderr)
 	case "version", "--version", "-version":
 		fmt.Fprintln(stdout, version.Version)
 		return 0
@@ -69,13 +72,111 @@ Usage:
   ink snapshot [-data DIR] [-out PATH] snapshot the database with VACUUM INTO (no-op before one exists)
   ink doctor [-data DIR] [-env FILE] check binding, data dir, .env, database and backup heartbeat
   ink reindex [-data DIR]            rebuild the index and heads from the vault directory
+  ink import -from DIR [-data DIR] [-apply]  dry-run a markdown folder import (add -apply to write)
   ink version                        print the build string
   ink help                           show this text
 `)
 }
 
-// runServe runs the HTTP server until ctx is cancelled: it opens the data layer (SQLite, the vault
-// directory and its watcher), wires the sync engine into the HTTP API, and serves until ctx ends.
+// importWriter binds the importer to the sync engine's own local-write path, attributed to "import" so
+// every note gets one create version and one log row, and a rerun of identical bytes is a no-op (D97).
+type importWriter struct{ eng *sync.Engine }
+
+func (w importWriter) ApplyLocal(ctx context.Context, p string, content []byte) error {
+	return w.eng.ApplyLocal(ctx, sync.DeviceImport, p, content, true)
+}
+
+// runImport is `ink import`: a dry run of a markdown folder unless -apply is passed (S3b, D97).
+func runImport(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("import", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	dataDir := fs.String("data", dataDirFromEnv(), "data directory (default from INK_DATA_DIR or ./data)")
+	from := fs.String("from", "", "folder of markdown files to import")
+	mode := fs.String("mode", "notes", "what to import: notes")
+	apply := fs.Bool("apply", false, "write the notes; without it this is a dry run")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	if *from == "" {
+		fmt.Fprintln(stderr, "ink: import: -from DIR is required")
+		return 2
+	}
+	if *mode != "notes" {
+		fmt.Fprintf(stderr, "ink: import: mode %q is not available yet (attachments arrive with S3c)\n", *mode)
+		return 2
+	}
+
+	// The plan reads the vault directory (the truth), never the store: a dry run opens nothing (D97).
+	existing, existErr := importer.ExistingFromVault(store.VaultDir(*dataDir))
+	if existErr != nil {
+		fmt.Fprintf(stderr, "ink: import: %v\n", existErr)
+		return 1
+	}
+	rep, err := importer.Plan(*from, existing)
+	if err != nil {
+		fmt.Fprintf(stderr, "ink: import: %v\n", err)
+		return 1
+	}
+	printImportReport(stdout, rep, *apply)
+
+	if !*apply {
+		return 0
+	}
+	if rep.Blocking() {
+		fmt.Fprintln(stdout, "import: blocked: collisions above; nothing was written")
+		return 1
+	}
+	st, err := store.Open(ctx, *dataDir)
+	if err != nil {
+		fmt.Fprintf(stderr, "ink: import: %v\n", err)
+		return 1
+	}
+	defer func() { _ = st.Close() }()
+	eng := sync.New(st)
+	applyErr := importer.Apply(ctx, rep, importWriter{eng: eng})
+	if applyErr != nil {
+		fmt.Fprintf(stderr, "ink: import: %v\n", applyErr)
+		return 1
+	}
+	fmt.Fprintf(stdout, "import: wrote %d notes\n", len(rep.Notes))
+	return 0
+}
+
+func printImportReport(w io.Writer, rep importer.Report, apply bool) {
+	kind := "dry run"
+	if apply {
+		kind = "apply"
+	}
+	fmt.Fprintf(w, "import (%s) of %s\n", kind, rep.From)
+	fmt.Fprintf(w, "  found %d markdown files\n", rep.Found)
+	fmt.Fprintf(w, "  to import: %d\n", len(rep.Notes))
+	fmt.Fprintf(w, "  already identical: %d\n", len(rep.Identical))
+	fmt.Fprintf(w, "  collisions: %d\n", len(rep.Collisions))
+	for _, c := range rep.Collisions {
+		fmt.Fprintf(w, "    %s (%s with %s)\n", c.Path, c.Reason, c.Other)
+	}
+	fmt.Fprintf(w, "  invalid: %d\n", len(rep.Invalid))
+	for _, inv := range rep.Invalid {
+		fmt.Fprintf(w, "    %s (%s)\n", inv.Path, inv.Reason)
+	}
+	if len(rep.Renamed) > 0 {
+		fmt.Fprintf(w, "  renamed to NFC: %d\n", len(rep.Renamed))
+		for _, r := range rep.Renamed {
+			fmt.Fprintf(w, "    %s -> %s\n", r.From, r.To)
+		}
+	}
+	if len(rep.SkippedTrees) > 0 {
+		fmt.Fprintf(w, "  skipped trees: %s\n", strings.Join(rep.SkippedTrees, ", "))
+	}
+	if rep.NonMarkdown > 0 {
+		fmt.Fprintf(w, "  non-markdown files left alone: %d\n", rep.NonMarkdown)
+	}
+	fmt.Fprintf(w, "  unresolved links: %d notes, %d attachments\n",
+		rep.UnresolvedNotes, rep.UnresolvedAttachments)
+	fmt.Fprintf(w, "  dataview blocks: %d in %d notes (left as fences)\n",
+		rep.DataviewBlocks, rep.DataviewNotes)
+}
+
 func runServe(ctx context.Context, args []string, stderr io.Writer) int {
 	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
 	fs.SetOutput(stderr)
