@@ -1551,3 +1551,22 @@ locally that would not go, and offered no way to force a reconnect.
   via Try again, a seeded refused entry staying flagged across a clean pass, an offline settings change
   counted after a failed Sync now, and a note captured offline waiting (count 1) then reaching the server
   on reconnect.
+
+## D88 — Dangling wikilinks create the note, and `[[` opens a file picker (plan addition)
+
+Settled 2026-12-23 from her note while planning the next slices: tapping a `[[wikilink]]` with no note
+named it left her with no way to create one, and there was no way to pick a file to link.
+
+- **Tapping a dangling `[[Note]]` creates and opens it.** Works from Reading mode and the live-preview
+  link; the link is already in the note, so the note is created once through the normal write path
+  (offline-safe via the outbox), never twice on a double tap.
+- **`[[` opens a mini command-palette overlay under the cursor.** Typed text filters notes by FTS5 search
+  (body text included, `GET /api/search`) plus title/path match from the replica; `![[` uses the same
+  picker and also matches attachments by filename. Enter inserts the link/embed (alias preserved), arrows
+  move, Escape closes without touching the editor; `#` tag autocomplete stays.
+- **A create-new row when nothing matches.** `Create note "name"` creates the note and inserts the link;
+  dismissing leaves `[[` as literal text.
+- **Placement.** Tap-to-create, the picker and the create-new row land in S5; S6b supplies the
+  device-side search index and shared ranking so the picker works offline and the same matches power
+  search and the quick switcher. The overlay's mockup frame (estate palette, anchored under the cursor,
+  not a full-screen sheet on desktop) is looked at before S5 code, per D31.
