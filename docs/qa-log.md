@@ -649,3 +649,16 @@ Asked via the question tool after verifying the r223 deploy:
   small real folder copy she picks before the real AutumnsGarden pass.
 
 → D96.
+
+## Round 26 — 2026-12-24 — S3b plan review
+
+Asked via the question tool after #41 was released green:
+
+- **S3b plan:** "Go, full list" — the importer dry-run/apply, CLI, docs, cutover runbook and PR as listed;
+  nothing runs against the real vault until she checks the test-folder report.
+- **Skip rule:** "All hidden trees + thumbnails/" — skip anything dot-prefixed (`.obsidian`, `.trash`,
+  `.claude`, `.wrangler`, `.DS_Store`) and `thumbnails/`.
+- **Test folder:** "lets add a few notes of various kinds and states to the test vault as well, its a
+  bit sparse right now."
+
+→ D97.

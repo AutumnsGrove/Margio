@@ -1761,3 +1761,27 @@ tab listed folder counts but no way to see or open the notes inside a folder on 
   `(top level)` everywhere and always offers it in the folder list.
 - **Count in `--ink-dim`.** The count text sits on the row's hover fill in axe, where `--ink-faint` falls
   below 4.5:1.
+
+## D97 — The importer is a dry run first, writing through the normal log (S3b)
+
+Settled 2026-12-24, S3b plan reviewed and approved with the skip rule ("all hidden trees + thumbnails/").
+
+- **Shape.** `internal/importer` is a pure `Scan` + `Build` plan plus an apply loop; `ink import -from DIR
+  [-data DIR] [-mode notes] [-apply]` is a dry run unless `-apply` is passed. The plan reports found,
+  to import, already identical, collisions, invalid entries, NFC renames, skipped trees, non-markdown
+  files left alone, unresolved links, and dataview blocks/notes.
+- **Skip rule.** Every dot-prefixed directory and `thumbnails/` is skipped whole and named; dot-prefixed
+  files, non-markdown files, symlinks and other non-regular files are left alone and counted. Only
+  lowercase `.md` names are candidates (the vault's own path rules).
+- **Paths.** Names map to NFC (D62); a non-NFC source name is reported as renamed to its NFC path and
+  its bytes are never touched (frontmatter and body verbatim).
+- **Collisions block.** A source note folding to the same vault path as another source note or an
+  existing vault note (`case_fold`), or an existing vault path with different bytes (`exists`), makes
+  `-apply` refuse and write nothing. Invalid entries (path problem, over `MaxNoteBytes`) are reported and
+  skipped, not blocking. Unresolved links are split into missing notes and attachment targets (the
+  attachments pass is S3c) and never block.
+- **One write path.** Notes are written through `sync.Engine.ApplyLocal` with the `import` device: one
+  create version and one log row each, identical content is a no-op so a rerun writes no versions, a
+  failure stops the run, and a rerun picks up what is missing. `-mode attachments` is refused until S3c.
+- **Exit codes.** 0 for a dry run or a successful apply; 1 for blocked or failed; 2 for usage.
+- **Coverage floor** 90% for `internal/importer` (it sits with the highest bars; the pure core carries it).
