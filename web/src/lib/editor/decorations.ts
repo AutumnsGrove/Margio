@@ -23,6 +23,7 @@ import {
   MathWidget,
   type MermaidRender,
   MermaidWidget,
+  NoteEmbedWidget,
   RemoteImageWidget,
   TableWidget,
   TaskWidget,
@@ -31,6 +32,8 @@ import {
 
 export interface LivePreviewOptions {
   renderMermaid: MermaidRender;
+  /** True when a wikilink target has no live note (D89): renders the dangling affordance. */
+  isDangling?: (target: string) => boolean;
 }
 
 interface Span {
@@ -265,10 +268,13 @@ export function buildDecorations(
       if (blocked(from, codeSpans) || blocked(from, covered)) continue;
       if (lineActiveAt(from)) continue;
       let widget;
+      const dangling = options.isDangling?.(link.target) ?? false;
       if (link.embed && link.image) {
         widget = new EmbedWidget(link.target, link.width);
+      } else if (link.embed) {
+        widget = new NoteEmbedWidget(link.target, link.display, dangling);
       } else {
-        widget = new WikiLinkWidget(link.target, link.display);
+        widget = new WikiLinkWidget(link.target, link.display, link.heading, dangling);
       }
       deco.push(Decoration.replace({ widget }).range(from, to));
       covered.push({ from, to });

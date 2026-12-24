@@ -27,7 +27,7 @@ describe('scanWikiLinks', () => {
     expect(l.heading).toBe('Calm tools');
     expect(l.display).toBe('x');
     const [plain] = scanWikiLinks('[[Slow software#Calm tools]]');
-    expect(plain.display).toBe('Slow software > Calm tools');
+    expect(plain.display).toBe('Slow software');
   });
 
   it('keeps a block ref as text (not implemented in v1)', () => {

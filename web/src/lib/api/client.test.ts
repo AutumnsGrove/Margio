@@ -315,3 +315,38 @@ describe('the S8b routes', () => {
     ).rejects.toMatchObject({ status: 400 });
   });
 });
+
+describe('search and link index client methods', () => {
+  it('requests /api/search with the query and optional filters', async () => {
+    const seen: string[] = [];
+    const fetchFn: FetchFn = async (input) => {
+      seen.push(input);
+      return new Response(JSON.stringify({ results: [] }), { status: 200 });
+    };
+    const api = createApi(fetchFn);
+    await api.search({ q: 'slow software', folder: 'Notes', tag: 'tools', limit: 12 });
+    const url = new URL(seen[0] ?? '', 'https://ink.test');
+    expect(url.pathname).toBe('/api/search');
+    expect(url.searchParams.get('q')).toBe('slow software');
+    expect(url.searchParams.get('folder')).toBe('Notes');
+    expect(url.searchParams.get('tag')).toBe('tools');
+    expect(url.searchParams.get('limit')).toBe('12');
+  });
+
+  it('requests the full link index', async () => {
+    const seen: string[] = [];
+    const fetchFn: FetchFn = async (input) => {
+      seen.push(input);
+      return new Response(
+        JSON.stringify({
+          notes: [{ path: 'A.md', aliases: ['Calm'], links: [{ dst_raw: 'B', kind: 'wikilink' }] }],
+        }),
+        { status: 200 },
+      );
+    };
+    const api = createApi(fetchFn);
+    const out = await api.linkIndex();
+    expect(seen[0]).toBe('/api/index/links');
+    expect(out.notes[0]?.aliases).toEqual(['Calm']);
+  });
+});

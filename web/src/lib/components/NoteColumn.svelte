@@ -280,7 +280,7 @@
   </div>
   {#if backlinks.length > 0}
     <div class="foot-strip">
-      {#each backlinks as b (b.path)}
+      {#each backlinks as b (b.path + b.kind)}
         <button class="link-chip" type="button" onclick={() => session.openNote(b.path)}>
           {titleOf(b.path)}
         </button>

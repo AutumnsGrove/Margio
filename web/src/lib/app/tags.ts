@@ -4,6 +4,7 @@
  * frontmatter key and the body stay byte-for-byte (frontmatter.ts rewrites one property's lines).
  */
 import { parseFrontmatter, removeProperty, setProperty } from '../frontmatter';
+import { parseNote } from '../markdown/parse';
 
 export const FLEETING_TAG = 'fleeting';
 
@@ -59,22 +60,9 @@ function mapBodyLines(content: string, fn: (line: string) => string): string {
   return head + out.join('\n');
 }
 
-/** Inline tags in the body, skipping fenced code, inline code, wikilinks and vault links like Go. */
-function inlineTags(content: string): string[] {
-  const out: string[] = [];
-  mapBodyLines(content, (line) => {
-    for (const found of scanLine(line)) if (!out.includes(found.tag)) out.push(found.tag);
-    return line;
-  });
-  return out;
-}
-
-/** Every tag on a note: frontmatter tags and inline tags, lowered and deduplicated. */
+/** Every tag on a note: frontmatter tags and inline tags, lowered and deduplicated (same parser as Go). */
 export function noteTags(content: string): string[] {
-  const out = new Set<string>();
-  for (const t of frontmatterTags(content)) out.add(t);
-  for (const t of inlineTags(content)) out.add(t);
-  return [...out].filter(Boolean);
+  return parseNote(content).tags;
 }
 
 /** Adds a tag to the frontmatter `tags` list, creating the block when needed; no-op when present. */
