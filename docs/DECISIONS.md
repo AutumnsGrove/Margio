@@ -1570,3 +1570,90 @@ named it left her with no way to create one, and there was no way to pick a file
   device-side search index and shared ranking so the picker works offline and the same matches power
   search and the quick switcher. The overlay's mockup frame (estate palette, anchored under the cursor,
   not a full-screen sheet on desktop) is looked at before S5 code, per D31.
+
+## D89 — S5 links, backlinks, tags: the slice's calls and build scope
+
+Settled 2026-12-23/24 from the S5 plan review and her answers: build the full S5 slice now (ahead of
+S3b import, which stays not started); sync the full link index so backlinks are complete offline even on
+a medium-cache phone; note transclusion `![[Note]]` renders the transcluded body inline in Reading mode
+and as a card in the live editor.
+
+- **Dangling link creation.** Tapping a dangling `[[Note]]` (Reading mode, live preview, or a dangling
+  outgoing link in the Links panel) creates and opens the note. A basename-only link creates in the source
+  note's folder (`Folder/Note.md`; root when the source is at the top level); a path-qualified link creates
+  at that exact path + `.md` (NFC, trimmed; invalid paths and control characters are refused with a toast
+  and create nothing). An existing case-folded match opens instead of creating; a tombstoned path is
+  re-created as a normal `note.create`. One create per tap: an in-flight/pending target is deduped and the
+  replica row is written immediately, so a second tap opens it. Offline goes through the ordinary outbox.
+- **The `[[` / `![[` picker.** Typing `[[` in the live editor opens a mini command-palette overlay anchored
+  under the cursor with the existing estate tokens, clamped into the viewport and above the phone keyboard/
+  safe areas; rows are 44 px on the phone. A local title/path match is immediate, `/api/search` FTS5 body
+  results merge in online (deduped; exact title/path first, then title/path, then bm25), capped at 12, and
+  offline uses the local match. Empty query lists recent notes. `![[` uses the same picker and also
+  matches attachment filenames from the replica. Enter/click/tap inserts basename when unique else the
+  vault path (attachments use filename when unique else path), arrows move, Escape closes and leaves the
+  typed text literal, `|` closes the picker so aliases are typed normally. The create-new row
+  (`Create note "name"`) appears only for `[[` when the typed name matches no note and creates + inserts
+  the link without navigating away. No trigger inside code fences, inline code or frontmatter. `#` tag
+  autocomplete reuses the same overlay with the local tag index.
+- **Sync the full link index (G1/D79 extended).** The server exposes `GET /api/index/links` (identity,
+  no-store, gzip-able): every live note's `{path, aliases, links:[{dst_raw, kind}]}`. Replica version 4
+  adds a `links` store keyed by source path. The device indexes server rows, overwrites them for every path
+  not touched by pending outbox entries, and parses local note writes in the same replica transaction;
+  attachments stay in their existing store. Resolution (path, basename ranking, aliases) runs in TS over
+  the replica's own path/alias/link rows, so backlinks and Links out are complete offline on every cache
+  mode. Tags stay on note rows (server lists refreshed on sync; local writes update them from the held
+  body). Conflicting/pending paths keep the locally parsed row until the outbox resolves, then the next
+  successful sync refreshes from the server.
+- **Aliases and ranking.** `aliases:` frontmatter entries resolve as link targets in Go and TS; exact
+  path wins, then basename matches, then alias matches; within a group the same ranking (same folder,
+  shortest path, lexicographic) applies. The server gains migration `0002` for a `note_aliases` table and
+  re-parses live notes once on upgrade. Link resolution runs against the live file list loaded once per
+  transaction (removing the per-link `LIKE` scan D80 measured). A path-qualified move/rename rewrites
+  incoming wikilinks, embeds and internal markdown links through full resolution, preserving aliases,
+  headings, embeds' widths and percent-encoding, and never retargeting to another note.
+- **Heading links.** `[[Note#Heading]]` resolves the note and carries the heading as an anchor; display
+  text strips the heading unless `|display` is given. Opening scrolls to the heading (best effort, reading
+  and live preview). `[[Note^block]]` stays unimplemented (v1): resolves the note only.
+- **Transclusion.** Reading mode renders `![[Note]]` as the target's sanitised body inline with a small
+  header link and cycle/depth guard (missing target shows the dangling create affordance). Live preview
+  keeps a compact embed card that opens the note; no nested editor. Image embeds remain placeholders until
+  S3c.
+- **Tags UI.** The Drawer's tag rows become buttons that filter the Notes list to that tag (with a clear
+  control); the `#` autocomplete lists tags from the replica's tag rows plus the open note's current words.
+  Folder tree work stays with issue #34.
+- **Shared fixtures.** One JSON fixture under `internal/vault/testdata/` pins markdown link/tag parsing,
+  alias parsing and link resolution; both the Go tests and the TS Vitest suite read it.
+
+## D90 — S5 landed: link index storage, aliases and picker details
+
+Settled 2026-12-24 while building S5 on D88–D89.
+
+- **Aliases are an indexed table, not a scan.** Migration `0002_aliases.sql` adds `note_aliases(path,
+  alias, alias_fold)` with an index on `alias_fold`; the store clears and rebuilds it with links/tags and
+  backfills it for an existing vault when the migration lands. Resolution runs in `vault.LinkResolver`
+  over one live-file snapshot per transaction (`byPath`, `byBasename`, `byAlias`), which removes the
+  per-link SQLite scan D80 measured; the TS resolver has the same maps and shares the conformance fixture.
+- **One backlink row per source note.** A note that links a target with both a wikilink and an embed (or
+  several spellings) appears once in the backlinks list; the panel key includes the kind and the device
+  link index keeps one row per source. The server still returns distinct `(path, kind)` rows.
+- **The device link index syncs from `GET /api/index/links`.** Replica version 4 adds a `links` store
+  keyed by source path; the client parses its own note writes into that store in the same transaction as
+  the note and outbox entry, and preserves locally parsed rows for paths touched by an unresolved outbox
+  entry while replacing the rest from the server after a sync pass. Tags stay on note rows (server lists
+  plus locally computed tags for held bodies). Medium-cache phones therefore have complete backlinks
+  without holding every body.
+- **Picker details.** `[[`/`![[` are only detected outside fenced code, inline code and frontmatter, and
+  only on the current line before the cursor; offsets are converted to document offsets before inserting.
+  `![[` never shows a create-new row (transclusion creates only existing notes/attachments); no row is
+  shown when the query resolves to an existing note or alias. The tag picker drops the exact partial
+  query (typing `#wri` shows `#writing`, not the half-typed `#wri` from the open note). The overlay is a
+  fixed-position list clamped to the visual viewport, 44 px rows on the phone, with a listbox/option
+  structure and keyboard handling in CodeMirror's highest-precedence keymap.
+- **Transclusion fallbacks.** Reading mode renders an unheld body as an unavailable transclusion card
+  naming the note, and cuts cycles at depth 3; live preview shows a compact embed card. `[[Note#Heading]]`
+  strips the heading from display text, keeps it as `data-heading`, and scrolls the opened note to the
+  matching heading line (best effort) in both Reading and live preview.
+- **Tag filter.** The note list's Tags tab rows are buttons that filter the Notes tab (and select it);
+  Clear restores the list. Folder-tree expansion stays issue #34. Notes held in the replica compute tags
+  from their body; index-only rows use the server's copied tag list.
