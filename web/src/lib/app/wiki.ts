@@ -112,9 +112,22 @@ export function triggerAtCol(line: string, col: number): LinkTrigger | undefined
     const hit = line.startsWith('![[', i) ? 3 : line.startsWith('[[', i) ? 2 : 0;
     if (hit > 0) {
       const closeAt = line.indexOf(']]', i + hit);
-      if (closeAt >= 0 && closeAt < col) {
-        i = closeAt + 2;
-        continue;
+      let nextOpen = -1;
+      for (let j = i + hit; j < line.length;) {
+        if (line.startsWith('![[', j) || line.startsWith('[[', j)) {
+          nextOpen = j;
+          break;
+        }
+        j++;
+      }
+      const closed = closeAt >= 0 && (nextOpen < 0 || closeAt < nextOpen);
+      if (closed) {
+        if (closeAt < col) {
+          i = closeAt + 2;
+          continue;
+        }
+        // The cursor is inside a link that already has its `]]` after it: not an open trigger.
+        return undefined;
       }
       open = hit === 3 ? i + 1 : i;
       openEmbed = hit === 3;
@@ -222,12 +235,9 @@ export function createTargetFromLink(rawTarget: string, sourcePath: string): Cre
   let path: string;
   let target: string;
   if (raw.includes('/')) {
-    const parts = raw.split('/');
-    if (parts.some((p) => p === '' || p === '.' || p === '..')) {
-      return { ok: false, error: 'That link path is not a valid note path.' };
-    }
     const withoutMd = raw.replace(/\.md$/i, '');
-    if (parts.map((p) => p.trim()).join('/') !== withoutMd) {
+    const parts = withoutMd.split('/');
+    if (parts.some((p) => p === '' || p === '.' || p === '..' || p.trim() !== p)) {
       return { ok: false, error: 'That link path is not a valid note path.' };
     }
     path = `${withoutMd}.md`;

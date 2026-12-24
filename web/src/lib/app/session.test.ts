@@ -211,6 +211,12 @@ describe('dangling wikilinks and the picker (D88, D89)', () => {
     expect(note?.deleted).toBe(false);
   });
 
+  it('creates a dangling link relative to the transcluded note that authored it', async () => {
+    const { session } = await wikiSession('wiki-source');
+    await session.openTarget('From embed', undefined, 'Projects/Embedder.md');
+    expect(session.currentPath).toBe('Projects/From embed.md');
+  });
+
   it('refuses an invalid target and creates nothing', async () => {
     const { session, replica } = await wikiSession('wiki-invalid');
     await session.openTarget('../bad');

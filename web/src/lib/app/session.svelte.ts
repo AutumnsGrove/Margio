@@ -945,9 +945,10 @@ export class InkSession {
   }
 
   /** Follows a wikilink target; a dangling one creates and opens the note (D88, D89). */
-  async openTarget(target: string, heading?: string): Promise<void> {
+  async openTarget(target: string, heading?: string, sourcePath?: string): Promise<void> {
     const raw = target.trim();
-    const match = this.resolveTargetPath(raw);
+    const source = sourcePath ?? this.currentPath ?? '';
+    const match = this.resolveTargetPath(raw, source);
     if (match) {
       await this.openNote(match);
       if (heading) this.requestHeadingScroll(heading);
@@ -957,7 +958,7 @@ export class InkSession {
       this.toast = { message: 'Notes cannot be created yet.' };
       return;
     }
-    const create = createTargetFromLink(raw, this.currentPath ?? '');
+    const create = createTargetFromLink(raw, source);
     if (!create.ok) {
       this.toast = { message: create.error };
       return;
@@ -968,7 +969,7 @@ export class InkSession {
       if (heading) this.requestHeadingScroll(heading);
       return;
     }
-    const result = await this.createNoteForLink(raw);
+    const result = await this.createNoteForLink(raw, source);
     if (!result.ok) {
       this.toast = { message: result.error };
       return;
@@ -983,9 +984,10 @@ export class InkSession {
    */
   private createNoteForLink(
     rawTarget: string,
+    sourcePath?: string,
   ): Promise<{ ok: true; path: string } | { ok: false; error: string }> {
     if (!this.client) return Promise.resolve({ ok: false, error: 'Notes cannot be created yet.' });
-    const create = createTargetFromLink(rawTarget, this.currentPath ?? '');
+    const create = createTargetFromLink(rawTarget, sourcePath ?? this.currentPath ?? '');
     if (!create.ok) return Promise.resolve(create);
     const existing = this.notes.find((n) => foldPath(n.path) === foldPath(create.path));
     if (existing) return Promise.resolve({ ok: true as const, path: existing.path });

@@ -29,6 +29,7 @@
   let pickerLabel = $state('Link to a note');
   let pickerToken = 0;
   let searchTimer: ReturnType<typeof setTimeout> | null = null;
+  let cleanupViewListeners: (() => void) | null = null;
 
   const pickerVisible = $derived(
     pickerTrigger !== null && pickerOptions.length > 0 && pickerDismissedAt !== pickerTrigger.start,
@@ -233,6 +234,10 @@
   }
 
   function mount(path: string, doc: string): void {
+    closePicker();
+    pickerDismissedAt = -1;
+    cleanupViewListeners?.();
+    cleanupViewListeners = null;
     view?.destroy();
     view = new EditorView({
       parent: host,
@@ -274,11 +279,16 @@
         }),
       ],
     });
+    const activeView = view;
     const onScroll = () => {
-      if (pickerTrigger && view) positionPicker(view, pickerTrigger);
+      if (pickerTrigger) positionPicker(activeView, pickerTrigger);
     };
-    view.scrollDOM.addEventListener('scroll', onScroll, { passive: true });
+    activeView.scrollDOM.addEventListener('scroll', onScroll, { passive: true });
     window.addEventListener('resize', onScroll);
+    cleanupViewListeners = () => {
+      activeView.scrollDOM.removeEventListener('scroll', onScroll);
+      window.removeEventListener('resize', onScroll);
+    };
     shownPath = path;
   }
 
@@ -320,6 +330,8 @@
   });
 
   onDestroy(() => {
+    cleanupViewListeners?.();
+    cleanupViewListeners = null;
     clearTimer();
     view?.destroy();
     view = undefined;

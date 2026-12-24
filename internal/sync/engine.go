@@ -350,7 +350,7 @@ func (e *Engine) applyMove(ctx context.Context, tx Tx, device string, ts int64, 
 
 	// Plan the link rewrite before the move changes what links resolve to (incoming links resolved to
 	// the old path under the pre-move ranking).
-	plans, err := e.planLinkRewrites(ctx, tx, op.Path, op.ToPath)
+	plans, selfContent, err := e.planLinkRewrites(ctx, tx, op.Path, op.ToPath)
 	if err != nil {
 		return Result{}, err
 	}
@@ -416,6 +416,16 @@ func (e *Engine) applyMove(ctx context.Context, tx Tx, device string, ts int64, 
 			return Result{}, err
 		}
 	}
+	// The moved note's own self-links are rewritten too, as a rename-attributed update on the
+	// destination row after the move (D89). Other notes' plans stay ahead of it in the log.
+	if selfContent != "" {
+		selfPlan := linkRewrite{
+			file: movedRow, oldHash: cur.HeadHash, hash: Hash(selfContent), content: selfContent,
+		}
+		if err = applyLinkRewrite(ctx, tx, selfPlan, ts); err != nil {
+			return Result{}, err
+		}
+	}
 	return Result{
 		MutationID: op.MutationID, Result: ResultOK, Seq: seq, HeadHash: cur.HeadHash,
 		Path: op.Path, ToPath: op.ToPath,
@@ -435,10 +445,10 @@ type linkRewrite struct {
 // path so the versions and log rows a move writes are deterministic. A rewrite is only applied when the
 // replacement resolves to the moved note after the move, never to another note; a note whose rewrite
 // would exceed the size limit is left as written rather than refusing the move (D72).
-func (e *Engine) planLinkRewrites(ctx context.Context, tx Tx, oldPath, newPath string) ([]linkRewrite, error) {
+func (e *Engine) planLinkRewrites(ctx context.Context, tx Tx, oldPath, newPath string) ([]linkRewrite, string, error) {
 	files, err := tx.LiveFiles(ctx)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	notes := make([]File, 0, len(files))
 	contents := make(map[string]string, len(files))
@@ -448,7 +458,7 @@ func (e *Engine) planLinkRewrites(ctx context.Context, tx Tx, oldPath, newPath s
 		if f.Kind == FileNote {
 			content, readErr := tx.NoteContent(ctx, f.HeadHash)
 			if readErr != nil {
-				return nil, readErr
+				return nil, "", readErr
 			}
 			contents[f.Path] = content
 			target.Aliases = vault.Parse(content).Aliases
@@ -496,7 +506,26 @@ func (e *Engine) planLinkRewrites(ctx context.Context, tx Tx, oldPath, newPath s
 			file: f, oldHash: f.HeadHash, hash: Hash(next), content: next,
 		})
 	}
-	return plans, nil
+	selfContent := ""
+	if content, ok := contents[oldPath]; ok {
+		selfTouches := false
+		for _, l := range vault.Parse(content).Links {
+			if l.Kind != vault.KindWikilink && l.Kind != vault.KindEmbed && l.Kind != vault.KindMDLink {
+				continue
+			}
+			if pre.Resolve(oldPath, l.DstRaw) == oldPath {
+				selfTouches = true
+				break
+			}
+		}
+		if selfTouches {
+			next := vault.RewriteMovedLinks(content, oldPath, oldPath, newPath, pre, post)
+			if next != content && len(next) <= MaxNoteBytes {
+				selfContent = next
+			}
+		}
+	}
+	return plans, selfContent, nil
 }
 
 // applyLinkRewrite writes one planned rewrite as a new version of the note, attributed to DeviceRename

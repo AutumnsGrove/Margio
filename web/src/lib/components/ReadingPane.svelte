@@ -14,6 +14,7 @@
     void session.notes.length;
     let cancelled = false;
     void renderReading(content, {
+      sourcePath: sourcePath ?? undefined,
       resolveEmbed: (target, parentPath) =>
         session.embedNote(target, parentPath ?? sourcePath ?? undefined),
     }).then((out) => {
@@ -32,7 +33,8 @@
     const links = Array.from(host.querySelectorAll<HTMLAnchorElement>('a.wikilink[data-note]'));
     for (const link of links) {
       const target = link.dataset.note ?? '';
-      const dangling = session.isDanglingTarget(target, session.currentPath ?? '');
+      const source = link.dataset.source ?? session.currentPath ?? '';
+      const dangling = session.isDanglingTarget(target, source);
       link.classList.toggle('dangling', dangling);
       if (dangling) link.setAttribute('title', `Create "${target}"`);
       else link.removeAttribute('title');
@@ -88,7 +90,11 @@
     const note = el.closest<HTMLElement>('[data-note]');
     if (note) {
       event.preventDefault();
-      void session.openTarget(note.dataset.note ?? '', note.dataset.heading ?? undefined);
+      void session.openTarget(
+        note.dataset.note ?? '',
+        note.dataset.heading ?? undefined,
+        note.dataset.source ?? undefined,
+      );
       return;
     }
     const remove = el.closest<HTMLElement>('[data-remove-footnote]');

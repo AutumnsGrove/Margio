@@ -131,6 +131,47 @@ describe('renderReading: wikilinks and embeds', () => {
     expect(loopHost.textContent).toContain('See');
   });
 
+  it('seeds the root path into the cycle guard and tags transcluded links with their source (D89)', async () => {
+    const notes: Record<string, string> = {
+      'A.md': '![[B]]',
+      'B.md': 'B links [[C|see C]].',
+      'C.md': 'C body.',
+    };
+    const resolve = (target: string) => {
+      const key = `${target}.md`;
+      return notes[key] === undefined
+        ? undefined
+        : { path: key, title: target, content: notes[key]! };
+    };
+    const self = await renderReading('![[A]]', { sourcePath: 'A.md', resolveEmbed: resolve });
+    const selfHost = document.createElement('div');
+    selfHost.innerHTML = self;
+    expect(selfHost.querySelectorAll('section.transclude')).toHaveLength(0);
+    expect(selfHost.querySelector('a.wikilink')?.getAttribute('data-note')).toBe('A');
+
+    const html = await renderReading('![[B]]', { sourcePath: 'A.md', resolveEmbed: resolve });
+    const host = document.createElement('div');
+    host.innerHTML = html;
+    const section = host.querySelector('section.transclude')!;
+    expect(section.getAttribute('data-transclude')).toBe('B.md');
+    expect(section.querySelector('.transclude-head a.wikilink')?.getAttribute('data-source')).toBe(
+      'A.md',
+    );
+    const inner = section.querySelector('a.wikilink[data-note="C"]');
+    expect(inner?.getAttribute('data-source')).toBe('B.md');
+
+    // Indirect cycle A -> B -> C -> A stops once C has rendered.
+    notes['B.md'] = 'B links [[C|see C]] and ![[C]].';
+    notes['C.md'] = 'C links ![[A]].';
+    const loop = await renderReading('![[B]]', { sourcePath: 'A.md', resolveEmbed: resolve });
+    const loopHost = document.createElement('div');
+    loopHost.innerHTML = loop;
+    expect(loopHost.querySelectorAll('section.transclude')).toHaveLength(2);
+    const nested = loopHost.querySelector('section.transclude section.transclude');
+    expect(nested?.getAttribute('data-transclude')).toBe('C.md');
+    expect(nested?.querySelector('a.wikilink[data-note="A"]')).not.toBeNull();
+  });
+
   it('renders a dangling transclusion as a create link and an unheld body as a card', async () => {
     const missing = await renderReading('![[Missing note]]', {
       resolveEmbed: () => undefined,

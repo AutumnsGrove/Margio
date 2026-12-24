@@ -59,9 +59,15 @@ func TestMoveRewritesIncomingBasenameLinks(t *testing.T) {
 		t.Fatalf("move = %+v", res)
 	}
 
-	// The moved note's own head and body are untouched, and the source is a tombstone.
-	if got := f.liveContent("Projects/New ideas.md"); got != "The note itself links [[Ideas]] and stays as written.\n" {
-		t.Errorf("moved note body changed: %q", got)
+	// The moved note's own self-link is rewritten to its new title, and the source is a tombstone.
+	if got := f.liveContent("Projects/New ideas.md"); got != "The note itself links [[New ideas]] and stays as written.\n" {
+		t.Errorf("moved note body = %q", got)
+	}
+	selfVersions := f.versions("Projects/New ideas.md")
+	if len(selfVersions) != 2 || selfVersions[1].Kind != LogUpdate ||
+		selfVersions[1].Device != DeviceRename ||
+		selfVersions[1].Hash != Hash("The note itself links [[New ideas]] and stays as written.\n") {
+		t.Errorf("moved note versions = %+v, want move + self rewrite", selfVersions)
 	}
 	if got := f.liveContent("Ideas.md"); got != "" {
 		t.Errorf("source still live: %q", got)
@@ -92,16 +98,20 @@ func TestMoveRewritesIncomingBasenameLinks(t *testing.T) {
 		t.Errorf("untouched note gained versions: %+v", got)
 	}
 
-	// Log: the move row, then exactly one rewrite row attributed to DeviceRename.
+	// Log: the move row, the other note's rewrite, then the moved note's own self-link rewrite.
 	log := f.sinceAll()[headBefore:]
-	if len(log) != 2 {
-		t.Fatalf("log entries after move = %+v, want move + one rewrite", log)
+	if len(log) != 3 {
+		t.Fatalf("log entries after move = %+v, want move + two rewrites", log)
 	}
 	if log[0].Kind != LogMove || log[0].Path != "Projects/New ideas.md" || log[0].FromPath != "Ideas.md" {
 		t.Errorf("move log row = %+v", log[0])
 	}
 	if log[1].Kind != LogUpdate || log[1].Path != "notes/Index.md" || log[1].Device != DeviceRename || log[1].HeadHash != wantHash {
 		t.Errorf("rewrite log row = %+v", log[1])
+	}
+	if log[2].Kind != LogUpdate || log[2].Path != "Projects/New ideas.md" || log[2].Device != DeviceRename ||
+		log[2].HeadHash != Hash("The note itself links [[New ideas]] and stays as written.\n") {
+		t.Errorf("self rewrite log row = %+v", log[2])
 	}
 }
 

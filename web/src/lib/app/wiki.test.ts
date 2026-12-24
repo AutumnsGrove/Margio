@@ -30,6 +30,8 @@ describe('triggerAtCol', () => {
 
   it('closes on ]], |, # and ^ and ignores inline code', () => {
     expect(triggerAtCol('[[Note]] after', 13)).toBeUndefined();
+    expect(triggerAtCol('see [[slow]]', 8)).toBeUndefined();
+    expect(triggerAtCol('[[new and [[old]]', 5)).toMatchObject({ query: 'new', start: 0 });
     expect(triggerAtCol('[[Note|alias', 12)).toBeUndefined();
     expect(triggerAtCol('[[Note#Heading', 14)).toBeUndefined();
     expect(triggerAtCol('`[[code`', 8)).toBeUndefined();
@@ -61,7 +63,7 @@ describe('insertionFor', () => {
   });
 
   it('does not duplicate closing brackets when the cursor is before ]]', () => {
-    const trigger = triggerAtCol('see [[slow]]', 10)!;
+    const trigger = { kind: 'link' as const, start: 4, end: 10, query: 'slow', embed: false };
     expect(insertionFor({ doc: 'see [[slow]]', trigger, insert: 'Slow' })).toEqual({
       from: 4,
       to: 10,
@@ -110,6 +112,12 @@ describe('createTargetFromLink', () => {
       target: 'Projects/Ink/Sync',
     });
     expect(createTargetFromLink('New note', 'Top.md')).toMatchObject({ path: 'New note.md' });
+    expect(createTargetFromLink('Projects/Ink/Sync.md', 'Notes/A.md')).toEqual({
+      ok: true,
+      path: 'Projects/Ink/Sync.md',
+      title: 'Sync',
+      target: 'Projects/Ink/Sync',
+    });
   });
 
   it('refuses invalid names and paths', () => {

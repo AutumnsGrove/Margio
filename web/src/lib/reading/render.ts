@@ -40,9 +40,14 @@ function noteHref(target: string): string {
   return `#/note/${encodeURIComponent(target)}`;
 }
 
-function wikilinkHtml(link: Omit<WikiLink, 'start' | 'end'>, embedToken?: string): string {
+function wikilinkHtml(
+  link: Omit<WikiLink, 'start' | 'end'>,
+  embedToken?: string,
+  sourcePath?: string,
+): string {
   const title = escapeHtml(link.display);
   const heading = link.heading ? ` data-heading="${escapeHtml(link.heading)}"` : '';
+  const source = sourcePath ? ` data-source="${escapeHtml(sourcePath)}"` : '';
   const target = escapeHtml(link.target);
   if (link.embed) {
     if (link.image) {
@@ -51,13 +56,14 @@ function wikilinkHtml(link: Omit<WikiLink, 'start' | 'end'>, embedToken?: string
     }
     if (embedToken) return embedToken;
   }
-  return `<a class="wikilink" href="${noteHref(link.target)}" data-note="${target}"${heading}>${title}</a>`;
+  return `<a class="wikilink" href="${noteHref(link.target)}" data-note="${target}"${heading}${source}>${title}</a>`;
 }
 
 function buildRenderer(
   highlights: Map<string, string>,
   lineOffset = 0,
   embeds?: string[],
+  sourcePath?: string,
 ): MarkdownItInstance {
   const md = new MarkdownIt({ html: false, linkify: false, typographer: false, breaks: false });
   md.use(footnote);
@@ -130,7 +136,7 @@ function buildRenderer(
       embeds.push(link.target);
       return `\u0000INKEMBED${id}\u0000`;
     }
-    return wikilinkHtml(link);
+    return wikilinkHtml(link, undefined, sourcePath);
   };
 
   // ==highlights==
@@ -324,6 +330,8 @@ export interface RenderOptions {
     target: string,
     sourcePath?: string,
   ) => Promise<EmbedResolution | undefined> | EmbedResolution | undefined;
+  /** The path of the note being rendered: seeds the transclusion cycle guard and tags links (D89). */
+  sourcePath?: string;
 }
 
 function defaultSanitize(html: string): string {
@@ -335,7 +343,7 @@ export async function renderReading(
   markdown: string,
   options: RenderOptions = {},
 ): Promise<string> {
-  return renderWithEmbeds(markdown, options, []);
+  return renderWithEmbeds(markdown, options, options.sourcePath ? [options.sourcePath] : []);
 }
 
 async function renderWithEmbeds(
@@ -346,11 +354,17 @@ async function renderWithEmbeds(
   const { html: propsHtml, body, lineOffset } = frontmatterHtml(markdown);
   const highlights = await preHighlight(body);
   const embeds: string[] = [];
-  const md = buildRenderer(highlights, lineOffset, options.resolveEmbed ? embeds : undefined);
+  const effectiveSource = stack.length > 0 ? stack[stack.length - 1] : options.sourcePath;
+  const md = buildRenderer(
+    highlights,
+    lineOffset,
+    options.resolveEmbed ? embeds : undefined,
+    effectiveSource,
+  );
   let rendered = md.render(body);
   const sanitize = options.sanitize ?? defaultSanitize;
   if (embeds.length > 0 && options.resolveEmbed) {
-    const sourcePath = stack.length > 0 ? stack[stack.length - 1] : undefined;
+    const sourcePath = effectiveSource;
     const parts = rendered.split(/(\u0000INKEMBED\d+\u0000)/);
     rendered = await Promise.all(
       parts.map(async (part) => {
@@ -358,8 +372,9 @@ async function renderWithEmbeds(
         if (!m) return part;
         const target = embeds[Number(m[1])] ?? '';
         const resolved = await options.resolveEmbed!(target, sourcePath);
+        const sourceAttr = sourcePath ? ` data-source="${escapeHtml(sourcePath)}"` : '';
         const link = (cls: string, title: string) =>
-          `<a class="${cls}" href="${noteHref(target)}" data-note="${escapeHtml(target)}" data-embed-note="1">${escapeHtml(title)}</a>`;
+          `<a class="${cls}" href="${noteHref(target)}" data-note="${escapeHtml(target)}" data-embed-note="1"${sourceAttr}>${escapeHtml(title)}</a>`;
         if (!resolved) return link('wikilink dangling', target);
         if (resolved.content === null || resolved.content === undefined) {
           return `<section class="transclude unavailable" data-transclude="${escapeHtml(resolved.path)}"><div class="transclude-head">${link('wikilink', resolved.title)}</div><p class="faint">Not on this device yet.</p></section>`;

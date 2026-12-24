@@ -1657,3 +1657,21 @@ Settled 2026-12-24 while building S5 on D88–D89.
 - **Tag filter.** The note list's Tags tab rows are buttons that filter the Notes tab (and select it);
   Clear restores the list. Folder-tree expansion stays issue #34. Notes held in the replica compute tags
   from their body; index-only rows use the server's copied tag list.
+
+## D91 — S5 review fixes
+
+Settled 2026-12-24 from pi-review on PR #39:
+
+- **Self-links in a moved note rewrite too.** The move's destination row gets a rename-attributed update
+  version after the other notes' rewrites; the move log row keeps the pre-rewrite head and the pull applies
+  the update row, so `[[Old]]` inside `Old.md` becomes `[[New]]` on rename instead of dangling.
+- **Transclusion links carry their source note.** Every rendered wikilink anchor has `data-source` (the note
+  that authored it); Reading mode uses it for dangling checks and `openTarget`, so same-folder/ambiguous
+  links inside a transcluded note resolve and create relative to that note, not the host. The root note's
+  path seeds the cycle stack, cutting direct self-transclusion and indirect cycles at the root.
+- **Closed links never trigger the picker.** Clicking inside an existing `[[...]]` whose `]]` is later on the
+  line no longer opens the picker; a new unclosed `[[` before another link still does.
+- **Switching notes clears the picker.** `EditorPane.mount` closes the picker, resets the dismissed offset,
+  and removes the previous view's scroll/resize listeners, so a stale trigger cannot insert into a new note.
+- **Path-qualified create targets ending in `.md` work.** `createTargetFromLink` strips `.md` before splitting
+  segments, so `[[Projects/Ink/Sync.md]]` creates `Projects/Ink/Sync.md` like the extensionless spelling.
