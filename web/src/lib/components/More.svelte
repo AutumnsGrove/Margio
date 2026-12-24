@@ -28,5 +28,9 @@
       <ChevronRight size={18} aria-hidden="true" />
     </button>
   {/each}
+  <button class="pref-row" type="button" onclick={() => session.openSwitcher('palette')}>
+    <span>Command palette</span>
+    <ChevronRight size={18} aria-hidden="true" />
+  </button>
   <p class="faint">Build {session.build || 'unknown'}</p>
 </section>
