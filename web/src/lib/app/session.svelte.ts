@@ -1228,6 +1228,8 @@ export class InkSession {
         else if (this.client) {
           try {
             content = await this.client.openBody(path);
+            // The body landed in the replica (and may have evicted another): keep the index honest.
+            if (content !== null) void this.refreshSearchIndex();
           } catch {
             content = null;
           }
@@ -1349,6 +1351,7 @@ export class InkSession {
         // The body never reached this device: hydrate it rather than overwrite the server with a blank base.
         try {
           await this.client.openBody(path);
+          void this.refreshSearchIndex();
         } catch {
           this.toast = { message: 'Connect once to bring this note here before editing it.' };
           if (this.syncDot !== 'syncing') this.syncDot = 'offline';
@@ -1786,7 +1789,10 @@ export class InkSession {
         if (note.hasBody !== false) return note.content;
         if (this.client) {
           try {
-            return await this.client.openBody(path);
+            const body = await this.client.openBody(path);
+            // Today's note and the slip box read through here: a hydrated body must be searchable at once.
+            if (body !== null) void this.refreshSearchIndex();
+            return body;
           } catch {
             return null;
           }

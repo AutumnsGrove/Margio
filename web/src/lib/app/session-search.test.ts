@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { IDBFactory } from 'fake-indexeddb';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { IdbReplica } from '../store/replica';
 import { InkSession } from './session.svelte';
@@ -10,6 +10,10 @@ type SessionInternals = {
   replica: IdbReplica;
   readPalette(): void;
   refreshSearchIndex(): Promise<void>;
+  client: {
+    openBody(path: string): Promise<string | null>;
+    setSizing?(opts: unknown): void;
+  } | null;
 };
 
 const note = (over: Partial<NoteRecord> & { path: string }): NoteRecord => ({
@@ -94,6 +98,61 @@ describe('the device search index in the session', () => {
     expect(session.searchHits().map((h) => h.path)).toEqual(['Journal/a.md']);
     session.clearSearch();
     expect(session.searchActive()).toBe(false);
+  });
+});
+
+describe('bodies that arrive after the index was built', () => {
+  /** A stand-in sync client whose openBody writes the body into the replica, as the real one does. */
+  function hydratingClient(replica: IdbReplica, bodies: Record<string, string>) {
+    return {
+      setSizing: () => {},
+      openBody: async (path: string): Promise<string | null> => {
+        const body = bodies[path];
+        if (body === undefined) return null;
+        await replica.transaction(async (tx) => {
+          const row = await tx.getNote(path);
+          if (!row) return;
+          await tx.putNote({ ...row, content: body, hasBody: true });
+        });
+        return body;
+      },
+    };
+  }
+
+  it('a body hydrated for Today is searchable at once on a device that held only its index row', async () => {
+    const session = await sessionWith('hydrate-today', [
+      note({
+        path: 'Journal/2026/2026-12-23.md',
+        content: '',
+        hasBody: false,
+      }),
+    ]);
+    session.searchBox = 'lambert';
+    expect(session.searchHits()).toEqual([]);
+    const inner = session as unknown as SessionInternals;
+    inner.client = hydratingClient(inner.replica, {
+      'Journal/2026/2026-12-23.md': 'a lambert room today\n',
+    });
+    await session.openDaily('2026-12-23');
+    await vi.waitFor(() =>
+      expect(session.searchHits().map((h) => h.path)).toEqual(['Journal/2026/2026-12-23.md']),
+    );
+  });
+
+  it('a transcluded note hydrated by embedNote is searchable too', async () => {
+    const session = await sessionWith('hydrate-embed', [
+      note({ path: 'Notes/Embedded.md', content: '', hasBody: false }),
+    ]);
+    const inner = session as unknown as SessionInternals;
+    inner.client = hydratingClient(inner.replica, {
+      'Notes/Embedded.md': 'a quiet lambert page\n',
+    });
+    const out = await session.embedNote('Embedded');
+    expect(out?.content).toBe('a quiet lambert page\n');
+    session.searchBox = 'lambert';
+    await vi.waitFor(() =>
+      expect(session.searchHits().map((h) => h.path)).toEqual(['Notes/Embedded.md']),
+    );
   });
 });
 
