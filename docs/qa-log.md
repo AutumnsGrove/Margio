@@ -662,3 +662,29 @@ Asked via the question tool after #41 was released green:
   bit sparse right now."
 
 → D97.
+
+## Round 27 — 2026-12-24 — what comes after v0.1.0, and the S6b plan review
+
+Asked via the question tool after v0.1.0 and the handoff:
+
+- **Which slice first:** "S6b then S3c" — search, quick switcher and command palette, then straight into the
+  attachments pass.
+- **Quick switcher:** "Notes + short command list" — notes by fuzzy title with a handful of commands under
+  them, and the full grouped palette behind a leading `>`.
+- **Search filters:** "Add tag: and path: operators" — typed operators on top of the Folder and Tag chips.
+- **Related by meaning:** "Include the embedding index ... but we use openrouter thru nova, look at
+  projects/nova" — the embeddings decision is pulled forward into S6b, computed through Nova's embed
+  contract on OpenRouter rather than a local Ollama.
+- **Capture sheet command mode:** "Type / in an empty sheet" — a leading slash turns the empty capture sheet
+  into the command list.
+
+Then, on the revised plan and the meaning index:
+
+- **S6b plan:** "Go, both PRs" — the device search/switcher/palette PR first, then the meaning index PR,
+  then S3c.
+- **Embedding model:** "perplexity/pplx-embed-v1-0.6b" — Nova's own default, 1024 dims, cheap enough for a
+  whole-vault backfill.
+- **Boundary:** "Yes, write the boundary" — the outbound boundary goes into `homelab/docs/ink.md` with its
+  changelog line; she adds `OPENROUTER_KEY` to `~/ink/.env` and triggers the real backfill.
+
+→ D98.

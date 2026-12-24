@@ -724,6 +724,14 @@ land in. "Done when" is the gate — a slice is not done because the code exists
 - **Done when**: search results and snippets correct with a seeded vault, online and offline, and an
   offline-created note is findable before it syncs; the `[[` picker gives the same matches offline as
   online; switcher and palette reach every screen from the keyboard; Playwright states green; axe green.
+- **Landed 2026-12-24, PR 1** (D98): `web/src/lib/app/search.ts` (in-tree device index, `tag:`/`path:`
+  operators, ranking, marked snippets, picker body matches), `commands.ts` (the registry, pins and recents
+  per device) and `switcher.ts` (fuzzy titles); the Search screen replacing the placeholder, the switcher
+  and command palette overlay (Cmd/Ctrl+K, Cmd/Ctrl+Shift+P, a leading `>`, capture-phase keys), the
+  capture sheet's `/` command mode, the phone handle and held `+`, More's palette row, and Settings >
+  Shortcuts. Vitest and Playwright across Chromium, WebKit and the phone, axe and walker green. PR 2, the
+  meaning index (embeddings through Nova's `embed` contract on OpenRouter, `ink embed`, `/api/related`
+  and Related by meaning in Search), follows.
 
 ### S7 — Graph
 

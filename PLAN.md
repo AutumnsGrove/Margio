@@ -307,7 +307,7 @@ Why the phases are in this order:
 | S10 | 5 | Backups: R2 bucket, nightly timer, restore drill — **before** the import | **done 2026-12-23** — `ink-backups` bucket, its scoped token (`Workers R2 Storage Bucket Item Write`) and the `r2ink`/`r2inkcrypt` rclone remotes created with the `cf` CLI (token and crypt passphrases only in the host's rclone config, recovery copy kept off the potato; D83); `ink snapshot -out` (`VACUUM INTO`, reopened as a database, path confined to the data dir); `deploy/backup/backup.sh` snapshots through the container, bundles `ink-YYYY-MM-DD.tar.gz` (`ink.db` + `vault/` + `blobs/`), checks the tar, uploads with `rclone copyto` (never sync), verifies by read-back SHA-256, prunes to 30, writes `data/backups/heartbeat` on success; `ink-backup.service`/`.timer` at 04:10 + 20 min jitter installed and enabled on the potato (next run 2026-12-24 04:10–04:30 EST); `doctor` and `GET /api/status`'s `backup_age` read the heartbeat, Meridian tile shows `backup: 1m ago`; restore runbook and G12 check in `docs/INSTALL.md`; backup script tests in `make check`. Deployed `r170.c50a4c3` (`sha256:76ed942fbf49…`); first live run 2026-12-23 19:35 UTC printed `backup ok: ink-2026-12-23.tar.gz (8.0K), 3 note(s), 0 old backup(s) removed, remote r2inkcrypt:`; restore drill passed (vault+blobs manifest identical, 3 files / 3 `.md`; restored snapshot head_seq 4, head hashes and epoch matched live; G12 newer-cursor re-push `ok, ok` and both notes present); homelab `docs/ink.md` + README updated |
 | S3b | 5 | Import: test folder first, then AutumnsGarden markdown-only pass, cutover runbook (G17) | **import landed 2026-12-24** — `internal/importer` (pure scan/plan + apply loop), `ink import -from DIR [-data DIR] [-mode notes] [-apply]` (dry run by default; skips hidden trees and `thumbnails/`; NFC paths with bytes untouched; collisions block; invalid/over-size reported and skipped; unresolved links split note/attachment; dataview blocks counted; versions and log rows attributed to `import`; rerun no-op), cutover runbook in `docs/INSTALL.md`; unit, CLI and fuzz tests (D97). The test-folder check, real pass and `v0.1.0` tag follow her gates |
 | S5 | 6 | Links: wikilinks, file-resolved links, backlinks, tags, embed transclusion, `[[`/`![[` picker overlay under the cursor (FTS5-backed, select a note or file, create a missing note), tap a dangling link to create it, general link rewrite/ranking (basename-only rewrite landed with S4b) | **done 2026-12-24** — aliases resolved and indexed (migration 0002), resolver/fast link index, general move rewrite (wikilinks, embeds, mdlinks), synced device link index (replica v4) with offline backlinks/links out, `[[`/`![[` picker (local + FTS5, attachments, create-new, keyboard/touch/axe), `#` tag autocomplete, dangling affordance + tap-to-create, Reading transclusion, heading anchors, tag filter; Playwright across Chromium/WebKit/phone, `make check` green (D89, D90) |
-| S6b | 6 | Search: FTS5 query + snippets, filters, quick switcher, command palette, device-side index (G1) backing the `[[` picker offline | not started |
+| S6b | 6 | Search: FTS5 query + snippets, filters, quick switcher, command palette, device-side index (G1) backing the `[[` picker offline, and the meaning index through Nova's embed contract on OpenRouter | in progress 2026-12-24: the device index, Search screen, switcher, palette, capture `/` command mode and Settings > Shortcuts landed (`feat/search-switcher-palette`); the Go meaning index (`feat/the-meaning-index`) is next (D98) |
 | S7 | 6 | Graph: d3-force, full + local | not started |
 | S3c | 6 | Attachments pass: the real vault's images imported under the size/type rules (G15) | not started |
 | S11 | 7 | AI: ask your notes (local embeddings, OpenRouter answers citing `[[notes]]`) — optional, open-ended | not started |
@@ -324,7 +324,8 @@ Each slice lands as a branch and a PR with docs in the same commit. Keep commits
 Nothing blocks Phase 1; these are the ones left open on purpose and settled when their slice is scheduled.
 G5, G11, G12, G14, G16 and the S4 gates (G6 link audit, G13 renderer/log rules, G22 title rule,
 D35 frontmatter ownership) are settled (D56–D58, D61, D62, D65); G1 is settled (D79: an in-tree device index in
-TS); G15 before S3c. The rest:
+TS); G15 before S3c. Question 6 is settled (D98): the meaning index ships in S6b, through Nova's `embed`
+contract on OpenRouter with `perplexity/pplx-embed-v1-0.6b`. The rest:
 
 1. **Capture gesture**: the composer sheet and slip box are in the first usable cut (S6a); share-target from
    other apps (an iOS Shortcut through the capture door, S12b) and voice-first capture are candidates for a
@@ -341,8 +342,8 @@ TS); G15 before S3c. The rest:
    four and where suggestions sit are settled when their slice is scheduled (settled so far: no daily nudge,
    margin notes are `[^1]`, D34; inbox is the capture default, D40; suggestions wait for S5/S11, D75). The
    interactive mockups carry each as a question.
-6. **Suggestions need the embedding index** (BUILD S11): decide whether that part ships before "ask your
-   notes", and approve the embedding model, before any slice relies on it.
+6. ~~**Suggestions need the embedding index**~~ Settled 2026-12-24 (D98): it ships in S6b, through Nova's
+   `embed` contract on OpenRouter (`perplexity/pplx-embed-v1-0.6b`, her approval); "ask your notes" keeps it.
 
 ## Non-goals for v1
 
