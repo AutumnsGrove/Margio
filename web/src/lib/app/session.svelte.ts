@@ -161,6 +161,8 @@ export class InkSession {
   private updateTimer: ReturnType<typeof setTimeout> | null = null;
 
   private trail = new Trail();
+  /** More than zero while a swipe back is rebuilding a place, whose half-built steps are not places. */
+  private restoring = 0;
 
   booting = $state(true);
   /** True once the first background sync pass after boot has finished (or failed offline). */
@@ -2322,17 +2324,31 @@ export class InkSession {
   }
 
   visit(place: Place): void {
-    this.trail.visit(place);
+    if (this.restoring === 0) this.trail.visit(place);
   }
 
   /** Starts returning to the previous place; false when there is nowhere to go back to. */
   goBack(): boolean {
-    const place = this.trail.back(
-      (p) => p.path === undefined || this.notes.some((n) => n.path === p.path),
+    // A note screen with no note on it (a cold start, a deleted note) is not somewhere to return to.
+    const place = this.trail.back((p) =>
+      p.screen === 'note' || p.screen === 'history'
+        ? this.notes.some((n) => n.path === p.path)
+        : true,
     );
     if (!place) return false;
-    void this.show(place);
+    void this.restore(place);
     return true;
+  }
+
+  private async restore(place: Place): Promise<void> {
+    this.restoring++;
+    try {
+      await this.show(place);
+    } finally {
+      this.restoring--;
+      // Records wherever this actually landed, including anywhere the person went in the meantime.
+      this.visit(this.place());
+    }
   }
 
   private async show(place: Place): Promise<void> {

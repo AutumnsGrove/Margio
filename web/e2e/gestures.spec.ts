@@ -72,6 +72,54 @@ test.describe('swipes (D94)', () => {
     }
   });
 
+  test('the first note after boot has nowhere to go back to, so the edge opens the list', async ({
+    page,
+    request,
+  }) => {
+    const title = syntheticTitle('Swipe cold');
+    await openApp(page);
+    try {
+      await captureNote(page, { title, text: 'synthetic words' });
+      await openNote(page, title);
+      await swipe(page.locator('main'), 160, 0, 8);
+      await expect(page.getByRole('complementary', { name: 'Note list' })).toBeVisible();
+    } finally {
+      await deleteNotes(page, request, [`Inbox/${title}.md`]);
+    }
+  });
+
+  test('going back into History does not bounce between it and the note', async ({
+    page,
+    request,
+  }) => {
+    const first = syntheticTitle('Swipe older');
+    const second = syntheticTitle('Swipe newer');
+    await openApp(page);
+    try {
+      await captureNote(page, { title: first, text: 'first synthetic words' });
+      await captureNote(page, { title: second, text: 'second synthetic words' });
+      await openNote(page, first);
+      await openNote(page, second);
+      await page.getByRole('button', { name: 'Note actions' }).click();
+      await page.getByRole('menuitem', { name: 'History' }).click();
+      const history = page.getByRole('heading', { name: `History: ${second}` });
+      await expect(history).toBeVisible();
+      await page.locator('nav.tabbar button[aria-label="Search"]').click();
+      await expect(history).toBeHidden();
+
+      const main = page.locator('main');
+      const heading = page.getByRole('heading', { level: 1 });
+      await swipe(main, 160, 0);
+      await expect(history).toBeVisible();
+      await swipe(main, 160, 0);
+      await expect(heading).toHaveText(second);
+      await swipe(main, 160, 0, 8);
+      await expect(heading).toHaveText(first);
+    } finally {
+      await deleteNotes(page, request, [`Inbox/${first}.md`, `Inbox/${second}.md`]);
+    }
+  });
+
   test('goes back from a settings page one level at a time', async ({ page }) => {
     await openApp(page);
     await page.locator('nav.tabbar button[aria-label="More"]').click();

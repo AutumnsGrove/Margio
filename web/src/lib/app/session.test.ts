@@ -148,8 +148,8 @@ describe('going back (D94)', () => {
     session.visit(session.place());
     expect(session.goBack()).toBe(true);
     expect([session.screen, session.prefsPage]).toEqual(['prefs', 'root']);
-    expect(session.goBack()).toBe(true);
-    expect(session.screen).toBe('note');
+    // The home screen with no note is not a place; the shell falls back to it by itself.
+    expect(session.goBack()).toBe(false);
   });
 
   it('bad: will not return to a note that is gone', () => {
