@@ -64,7 +64,7 @@ func (e *Engine) Push(ctx context.Context, req PushRequest) (PushResponse, error
 		}
 		expected := last + 1
 		blockedPaths := make(map[string]bool, len(req.Ops))
-		batch := &pushBatch{moves: make(map[string]moveFix)}
+		batch := &pushBatch{moves: make(map[string]*moveFix)}
 
 		for _, op := range req.Ops {
 			op = normaliseOp(op)
@@ -120,19 +120,34 @@ func (e *Engine) Push(ctx context.Context, req PushRequest) (PushResponse, error
 }
 
 // pushBatch carries one Push call's state across its ops: a move that rewrote the destination note's
-// self-links can be followed by this device's own queued edit on that destination, based on the
-// pre-rewrite head (D91). The edit is rebased over the mechanical rewrite instead of being refused stale.
+// self-links can be followed by this device's own queued edits on that destination, based on the
+// pre-rewrite content chain (D92). The edits are rebased over every mechanical rewrite instead of being
+// refused stale, and consecutive moves carry the original local hash chain forward.
 type pushBatch struct {
-	moves map[string]moveFix
+	moves map[string]*moveFix
+}
+
+type moveStep struct {
+	oldPath string
+	newPath string
+	pre     *vault.LinkResolver
+	post    *vault.LinkResolver
 }
 
 type moveFix struct {
-	oldPath string
-	newPath string
-	oldHash string
-	newHash string
-	pre     *vault.LinkResolver
-	post    *vault.LinkResolver
+	// chain maps hashes of this device's locally authored (unrewritten) content chain to the server
+	// head hash after the mechanical rewrites in steps.
+	chain map[string]string
+	steps []moveStep
+}
+
+func applyMoveSteps(steps []moveStep, content string) string {
+	for _, st := range steps {
+		content = vault.RewriteMovedLinksFrom(
+			content, st.oldPath, st.newPath, st.oldPath, st.newPath, st.pre, st.post,
+		)
+	}
+	return content
 }
 
 // evaluateOpen applies one op unless its path is already blocked in this batch (D57): then the op is
@@ -155,25 +170,20 @@ func (e *Engine) evaluateOpen(ctx context.Context, tx Tx, device Device, ts int6
 // apply evaluates one op against the current state and, when it is acceptable, mints its version, its log
 // row and the stores it needs, all inside the caller's transaction. It never returns ResultBlocked.
 func (e *Engine) apply(ctx context.Context, tx Tx, device string, ts int64, op Op, batch *pushBatch) (Result, error) {
-	var fixKey string
+	localBase := op.BaseHash
+	var fix *moveFix
 	if batch != nil && op.Kind != KindBlobPut {
-		if fix, ok := batch.moves[op.Path]; ok {
-			fixKey = op.Path
-			switch op.Kind {
-			case KindUpdate:
-				if op.BaseHash == fix.oldHash {
-					next := vault.RewriteMovedLinksFrom(
-						op.Content, fix.oldPath, fix.newPath, fix.oldPath, fix.newPath, fix.pre, fix.post,
-					)
-					if len(next) > MaxNoteBytes {
-						return refuse(op, ResultTooLarge, "note"), nil
-					}
-					op.Content = next
-					op.BaseHash = fix.newHash
-				}
-			case KindDelete, KindMove:
-				if op.BaseHash == fix.oldHash {
-					op.BaseHash = fix.newHash
+		fix = batch.moves[op.Path]
+	}
+	var clientHash string
+	if fix != nil && (op.Kind == KindUpdate || op.Kind == KindDelete || op.Kind == KindMove) {
+		if mapped, ok := fix.chain[localBase]; ok {
+			op.BaseHash = mapped
+			if op.Kind == KindUpdate {
+				clientHash = Hash(op.Content)
+				op.Content = applyMoveSteps(fix.steps, op.Content)
+				if len(op.Content) > MaxNoteBytes {
+					return refuse(op, ResultTooLarge, "note"), nil
 				}
 			}
 		}
@@ -190,14 +200,30 @@ func (e *Engine) apply(ctx context.Context, tx Tx, device string, ts int64, op O
 	case KindDelete:
 		res, err = e.applyDelete(ctx, tx, device, ts, op)
 	case KindMove:
-		res, err = e.applyMove(ctx, tx, device, ts, op, batch)
+		res, err = e.applyMove(ctx, tx, device, ts, op, batch, localBase)
 	case KindBlobPut:
 		res, err = e.applyBlobPut(ctx, tx, device, ts, op)
 	default:
 		res, err = refuse(op, ResultInvalid, "kind"), nil
 	}
-	if batch != nil && fixKey != "" {
-		delete(batch.moves, fixKey)
+	if batch != nil && fix != nil {
+		if res.Result == ResultOK {
+			switch op.Kind {
+			case KindUpdate:
+				if clientHash != "" {
+					fix.chain[clientHash] = res.HeadHash
+				}
+			case KindDelete:
+				delete(batch.moves, op.Path)
+			case KindMove:
+				if batch.moves[op.Path] == fix {
+					delete(batch.moves, op.Path)
+				}
+			}
+		} else if op.Kind != KindMove && batch.moves[op.Path] == fix {
+			// A refused op blocks this path for the rest of the batch; the chain is no longer consulted.
+			delete(batch.moves, op.Path)
+		}
 	}
 	return res, err
 }
@@ -353,7 +379,7 @@ func (e *Engine) applyDelete(ctx context.Context, tx Tx, device string, ts int64
 // wikilinks in the other live notes, in the same transaction and the same log, one version per touched
 // note attributed to DeviceRename. A case-only rename updates the note's own row in place; a tombstoned
 // destination is revived on its existing row (D62: a tombstone does not collide).
-func (e *Engine) applyMove(ctx context.Context, tx Tx, device string, ts int64, op Op, batch *pushBatch) (Result, error) {
+func (e *Engine) applyMove(ctx context.Context, tx Tx, device string, ts int64, op Op, batch *pushBatch, localBase string) (Result, error) {
 	if p := PathProblem(op.Path, true); p != "" {
 		return refuse(op, ResultInvalid, p), nil
 	}
@@ -375,6 +401,10 @@ func (e *Engine) applyMove(ctx context.Context, tx Tx, device string, ts int64, 
 		} else if hit {
 			return res, nil
 		}
+	}
+	var priorFix *moveFix
+	if batch != nil {
+		priorFix = batch.moves[op.Path]
 	}
 	cur, err := tx.File(ctx, op.Path)
 	if err != nil {
@@ -465,6 +495,7 @@ func (e *Engine) applyMove(ctx context.Context, tx Tx, device string, ts int64, 
 	// The moved note's own self-links are rewritten too, as a rename-attributed update on the
 	// destination row after the move (D91). Other notes' plans stay ahead of it in the log.
 	headHash := cur.HeadHash
+	var newStep *moveStep
 	if linkPlan.selfContent != "" {
 		selfPlan := linkRewrite{
 			file: movedRow, oldHash: cur.HeadHash, hash: Hash(linkPlan.selfContent), content: linkPlan.selfContent,
@@ -473,12 +504,36 @@ func (e *Engine) applyMove(ctx context.Context, tx Tx, device string, ts int64, 
 			return Result{}, err
 		}
 		headHash = selfPlan.hash
-		if batch != nil {
-			batch.moves[op.ToPath] = moveFix{
-				oldPath: op.Path, newPath: op.ToPath,
-				oldHash: cur.HeadHash, newHash: selfPlan.hash,
-				pre: linkPlan.pre, post: linkPlan.post,
+		newStep = &moveStep{
+			oldPath: op.Path, newPath: op.ToPath, pre: linkPlan.pre, post: linkPlan.post,
+		}
+	}
+	if batch != nil {
+		var chain map[string]string
+		var steps []moveStep
+		if priorFix != nil {
+			chain = make(map[string]string, len(priorFix.chain)+1)
+			for k, v := range priorFix.chain {
+				chain[k] = v
 			}
+			steps = append(steps, priorFix.steps...)
+		}
+		if newStep != nil {
+			steps = append(steps, *newStep)
+		}
+		if len(steps) > 0 {
+			if chain == nil {
+				chain = make(map[string]string)
+			}
+			for k, v := range chain {
+				if v == cur.HeadHash {
+					chain[k] = headHash
+				}
+			}
+			if localBase != "" {
+				chain[localBase] = headHash
+			}
+			batch.moves[op.ToPath] = &moveFix{chain: chain, steps: steps}
 		}
 	}
 	return Result{

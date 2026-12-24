@@ -1692,3 +1692,18 @@ Settled 2026-12-24 from pi-review's second pass on PR #39:
 - **An in-flight create acceptance is tied to its view.** `EditorPane.accept` captures the `EditorView` and
   picker token; if a note switch or dismissal changes either before `createLinkedNote` resolves, the old
   trigger is not inserted into the new note.
+
+## D93 — S5 review follow-up: chain move rebases across edits and moves
+
+Settled 2026-12-24 from pi-review's third pass on PR #39:
+
+- **The batch hash chain is keyed by the device's unrewritten content hashes.** A `moveFix` holds a map
+  from locally authored content hashes to the server head after its mechanical steps plus the ordered
+  list of rewrite steps. Every accepted rewritten update records `Hash(content before rewrite)` -> the
+  new server head instead of consuming the fix, so a move followed by several queued saves chains through
+  (`h0 -> head0`, `Hash(edit1) -> head1`, …).
+- **Consecutive moves carry the chain and append a step.** A move that finds an existing fix copies its
+  chain and steps, updates chain values that pointed at the pre-move server head to the new head, maps
+  the original local base hash to the new head, and appends its own rewrite step when the self-links
+  change. Update content is rewritten through every step in order. A path's fix is removed only on a
+  delete or when the batch stops using it (blocked/refused path), never after the first accepted edit.

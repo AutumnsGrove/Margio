@@ -386,3 +386,57 @@ func TestMoveReconcilesQueuedUpdateOnRewrittenDestination(t *testing.T) {
 		t.Errorf("destination versions = %+v, want move + self rewrite + edit", got)
 	}
 }
+
+func TestMoveReconcilesChainedEditsOnRewrittenDestination(t *testing.T) {
+	f := newFixture(t, "epoch-1")
+	a := f.device("dev-a", "Mac")
+	h := a.create("a/Old.md", "Original [[Old]].\n")
+	edit1 := "Edit one [[Old]].\n"
+	edit2 := "Edit two [[Old]] more.\n"
+	h1 := Hash(edit1)
+	res := a.push(
+		a.op(Op{Kind: KindMove, Path: "a/Old.md", ToPath: "b/New.md", BaseHash: h}),
+		a.op(Op{Kind: KindUpdate, Path: "b/New.md", BaseHash: h, Content: edit1}),
+		a.op(Op{Kind: KindUpdate, Path: "b/New.md", BaseHash: h1, Content: edit2}),
+	)
+	for i, r := range res {
+		if r.Result != ResultOK {
+			t.Fatalf("op %d = %+v, want ok", i, r)
+		}
+	}
+	want1 := "Edit one [[New]].\n"
+	want2 := "Edit two [[New]] more.\n"
+	if res[1].HeadHash != Hash(want1) || res[2].HeadHash != Hash(want2) {
+		t.Errorf("edit heads = %s, %s; want %s, %s", res[1].HeadHash, res[2].HeadHash, Hash(want1), Hash(want2))
+	}
+	if got := f.liveContent("b/New.md"); got != want2 {
+		t.Errorf("destination = %q, want %q", got, want2)
+	}
+}
+
+func TestMoveReconcilesConsecutiveMovesThenEdit(t *testing.T) {
+	f := newFixture(t, "epoch-1")
+	a := f.device("dev-a", "Mac")
+	h := a.create("a/Old.md", "Original [[Old]].\n")
+	edited := "Edited [[Old]].\n"
+	res := a.push(
+		a.op(Op{Kind: KindMove, Path: "a/Old.md", ToPath: "b/Mid.md", BaseHash: h}),
+		a.op(Op{Kind: KindMove, Path: "b/Mid.md", ToPath: "c/Final.md", BaseHash: h}),
+		a.op(Op{Kind: KindUpdate, Path: "c/Final.md", BaseHash: h, Content: edited}),
+	)
+	for i, r := range res {
+		if r.Result != ResultOK {
+			t.Fatalf("op %d = %+v, want ok", i, r)
+		}
+	}
+	want := "Edited [[Final]].\n"
+	if got := f.liveContent("c/Final.md"); got != want {
+		t.Errorf("destination = %q, want %q", got, want)
+	}
+	if res[1].HeadHash != Hash("Original [[Final]].\n") {
+		t.Errorf("second move head = %s, want %s", res[1].HeadHash, Hash("Original [[Final]].\n"))
+	}
+	if res[2].HeadHash != Hash(want) {
+		t.Errorf("edit head = %s, want %s", res[2].HeadHash, Hash(want))
+	}
+}
