@@ -1136,3 +1136,36 @@ func TestAliasTargetsIndexAndBacklinks(t *testing.T) {
 		t.Errorf("backlinks after alias removal = %+v", back)
 	}
 }
+
+func TestLinkIndexReturnsAliasesAndLinksWithEmptyArrays(t *testing.T) {
+	s := newTestStore(t)
+	eng, _ := newTestEngine(s)
+	pushOne(t, eng, "dev1", 1, sync.Op{
+		Kind: sync.KindCreate, Path: "Projects/Slow.md",
+		Content: "---\naliases: [Calm software, Slow tools]\n---\nBody\n",
+	})
+	pushOne(t, eng, "dev1", 2, sync.Op{
+		Kind: sync.KindCreate, Path: "Notes/Link.md",
+		Content: "See [[Calm software]] and [[Missing]].\n",
+	})
+	pushOne(t, eng, "dev1", 3, sync.Op{
+		Kind: sync.KindCreate, Path: "Plain.md", Content: "Nothing here\n",
+	})
+	notes, err := s.LinkIndex(context.Background())
+	if err != nil {
+		t.Fatalf("LinkIndex: %v", err)
+	}
+	if len(notes) != 3 {
+		t.Fatalf("LinkIndex notes = %+v, want 3", notes)
+	}
+	if notes[0].Path != "Notes/Link.md" || len(notes[0].Aliases) != 0 || len(notes[0].Links) != 2 {
+		t.Errorf("Notes/Link.md row = %+v", notes[0])
+	}
+	if notes[1].Path != "Plain.md" || notes[1].Aliases == nil || notes[1].Links == nil {
+		t.Errorf("Plain.md row should have non-nil empty arrays: %+v", notes[1])
+	}
+	if notes[2].Path != "Projects/Slow.md" || len(notes[2].Aliases) != 2 ||
+		notes[2].Aliases[0] != "Calm software" || len(notes[2].Links) != 0 {
+		t.Errorf("Projects/Slow.md row = %+v", notes[2])
+	}
+}
