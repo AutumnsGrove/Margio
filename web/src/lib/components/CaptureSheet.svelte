@@ -4,6 +4,7 @@
 
   import type { InkSession } from '../app/session.svelte';
   import { CAPTURE_DESTS, type CaptureDest } from '../app/capture';
+  import { dismissal, swipeable } from '../gesture/touch';
 
   let { session }: { session: InkSession } = $props();
 
@@ -87,6 +88,17 @@
     if (error === null) session.closeCapture();
   }
 
+  /** Swipe down to close, but never at the cost of typed words: those take Save or Close (D89). */
+  const swipeDown = () =>
+    dismissal(
+      () => sheetEl,
+      ['down'],
+      () => {
+        if (text.trim() === '' && title.trim() === '') session.closeCapture();
+        else error = 'Your words are still here. Save them, or press Close to discard.';
+      },
+    );
+
   function onKeydown(event: KeyboardEvent): void {
     if (event.key === 'Escape') {
       event.preventDefault();
@@ -121,14 +133,21 @@
 
 <svelte:window onkeydown={onKeydown} />
 
-<div class="scrim capture-scrim" role="presentation" onclick={() => session.closeCapture()}></div>
+<div
+  class="scrim capture-scrim"
+  role="presentation"
+  use:swipeable={swipeDown}
+  onclick={() => session.closeCapture()}
+></div>
 <div
   class="capture-sheet"
   role="dialog"
   aria-modal="true"
   aria-label="Quick capture"
   bind:this={sheetEl}
+  use:swipeable={swipeDown}
 >
+  <div class="grab" aria-hidden="true"></div>
   <header class="capture-head">
     <h2>Capture</h2>
     <div class="seg capseg" role="group" aria-label="Where it goes">

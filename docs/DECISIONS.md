@@ -1570,3 +1570,25 @@ named it left her with no way to create one, and there was no way to pick a file
   device-side search index and shared ranking so the picker works offline and the same matches power
   search and the quick switcher. The overlay's mockup frame (estate palette, anchored under the cursor,
   not a full-screen sheet on desktop) is looked at before S5 code, per D31.
+
+## D89 — Swipes: back, the two panels, and swipe down to close
+
+Settled 2026-12-24 from her note while using the phone app: there was no way to swipe back, bring in a panel
+or swipe a sheet closed, and she wants as much of that as the app can carry.
+
+- **Right goes back.** On a side screen (Settings and its pages, History, Trash, Search, More, the slip box)
+  a right swipe anywhere returns to the previous place. On a note or a day, where right also means "note
+  list", only a swipe starting within 28 px of the left edge goes back; with nowhere to go back to it opens
+  the note list.
+- **Panels.** Right from the body of a note opens the note list; left opens the note's links. On the phone
+  the links panel now sits on the right, so it arrives the way the finger travels. Swiping a panel or its
+  scrim back toward its side closes it, following the finger.
+- **Swipe down closes the capture sheet**, but never over typed words: with a title or text present the sheet
+  settles back and says to Save or press Close. A toast can be flicked off either side.
+- **Who keeps their own drag.** Inputs and textareas, anything that can still scroll that way (the format
+  bar, link strip, tables, code), a text selection, a long press and two fingers are never taken.
+- **The history is in memory only** (`web/src/lib/gesture/trail.ts`, 50 places); a reload starts fresh.
+  Conflict and first-sync screens are never returned to, and deleted notes are skipped.
+- **Touch events, no library.** Mouse and trackpad are unaffected, and nothing is pushed to browser history,
+  so an installed app has one back gesture, not two. In a Safari tab the very edge still belongs to Safari.
+- **Not included:** pull down from the top bar, which belongs to the command palette, not built yet.

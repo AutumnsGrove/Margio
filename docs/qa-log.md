@@ -610,3 +610,12 @@ Her note while planning what comes next:
 → D88: tapping a dangling `[[Note]]` creates and opens it; typing `[[` (or `![[`) opens a mini
 command-palette overlay under the cursor searching notes/files via FTS5 (and the replica offline), with a
 create-new row when nothing matches. Planned into S5/S6b in PLAN.md and docs/BUILD.md.
+
+## Round 23 — 2026-12-24 — swipes on the phone
+
+Her note while going around the app:
+
+> "there's no way to swipe to go to the previous panel. I feel like that's a super standard feature in Obsidian. ... Being able to swipe to bring in menus, that sort of thing. Swipe down to close things. And yet, I can't do any of that on the app. Let's see if we can add as much of this as we can."
+
+→ D89: swipe right goes back, swipes open and close the note list and links panels, and swipe down closes the
+capture sheet without ever dropping typed words.

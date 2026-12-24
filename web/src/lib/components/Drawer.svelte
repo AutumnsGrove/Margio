@@ -2,7 +2,8 @@
   import { Plus, X } from '@lucide/svelte';
 
   import { folderOf, titleOf } from '../app/paths';
-  import type { InkSession, NoteTab } from '../app/session.svelte';
+  import { isPhoneLayout, type InkSession, type NoteTab } from '../app/session.svelte';
+  import { dismissal, swipeable } from '../gesture/touch';
   import HistoryPanel from './HistoryPanel.svelte';
 
   let { session }: { session: InkSession } = $props();
@@ -32,6 +33,16 @@
   // The Links drawer also carries the note's version history as a second tab (S8b, G3).
   let linkTab = $state<'links' | 'history'>('links');
 
+  let panelEl = $state<HTMLElement | undefined>(undefined);
+
+  /** A swipe back toward the side it came from closes the panel (D89). */
+  const swipeAway = () =>
+    dismissal(
+      () => panelEl,
+      [kind === 'links' && isPhoneLayout() ? 'right' : 'left'],
+      () => (session.drawer = false),
+    );
+
   $effect(() => {
     if (session.drawer !== false && session.drawer.kind === 'links' && linkTab === 'history') {
       void session.loadHistory(session.currentPath);
@@ -39,8 +50,19 @@
   });
 </script>
 
-<div class="scrim" role="presentation" onclick={() => (session.drawer = false)}></div>
-<aside class="panel" aria-label={kind === 'notes' ? 'Note list' : 'Links'}>
+<div
+  class="scrim"
+  role="presentation"
+  use:swipeable={swipeAway}
+  onclick={() => (session.drawer = false)}
+></div>
+<aside
+  class="panel"
+  class:right={kind === 'links'}
+  aria-label={kind === 'notes' ? 'Note list' : 'Links'}
+  bind:this={panelEl}
+  use:swipeable={swipeAway}
+>
   <div class="panel-head">
     <h2>{kind === 'notes' ? 'Notes' : linkTab === 'links' ? 'Links' : 'History'}</h2>
     {#if kind === 'notes'}

@@ -1,5 +1,9 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
+
   import type { InkSession, ScreenName } from '../app/session.svelte';
+  import type { Direction } from '../gesture/swipe';
+  import { swipeable, type Gesture } from '../gesture/touch';
   import CaptureSheet from './CaptureSheet.svelte';
   import Conflict from './Conflict.svelte';
   import DailyScreen from './DailyScreen.svelte';
@@ -34,6 +38,38 @@
     },
   };
 
+  /** How close to the left edge a swipe must start to mean "back" from a note. */
+  const EDGE = 28;
+
+  // Every place the main column shows is remembered, however it was reached (D89).
+  $effect(() => {
+    if (session.booting) return;
+    const place = session.place();
+    untrack(() => session.visit(place));
+  });
+
+  /**
+   * Swipes on the page itself (D89). Right goes back: from anywhere on a side screen, from the left edge
+   * on a note or a day. Otherwise right opens the note list and left opens the note's links.
+   */
+  function navigate(target: Element, x: number): Gesture | null {
+    if (session.captureOpen || session.drawer !== false) return null;
+    if (target.closest('.dialog, .note-menu, .scrim, .tabbar, .rail, .toast')) return null;
+    if (document.querySelector('.dialog, .note-menu')) return null;
+    const home = session.screen === 'note' || session.screen === 'daily';
+    return {
+      accepts: (d: Direction) =>
+        d === 'right' || (d === 'left' && session.screen === 'note' && !!session.currentPath),
+      end: (d) => {
+        if (d === 'left') session.drawer = { kind: 'links' };
+        if (d !== 'right') return;
+        if ((!home || x <= EDGE) && session.goBack()) return;
+        if (home) session.drawer = { kind: 'notes' };
+        else session.go('note');
+      },
+    };
+  }
+
   /** `n` opens the capture sheet when focus is not in a field (D75). */
   function onKeydown(event: KeyboardEvent): void {
     if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
@@ -61,7 +97,7 @@
     </main>
   </div>
 {:else}
-  <div class="app" data-ready={session.ready}>
+  <div class="app" data-ready={session.ready} use:swipeable={navigate}>
     <Rail {session} />
     <main class="main">
       {#if session.screen === 'note'}

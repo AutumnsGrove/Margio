@@ -137,3 +137,33 @@ describe('a pass that records a refusal and then throws (issue #35)', () => {
     expect(session.syncDot).toBe('syncing');
   });
 });
+
+describe('going back (D89)', () => {
+  it('happy: returns through screens and settings pages', () => {
+    const session = new InkSession();
+    session.visit(session.place());
+    session.go('prefs');
+    session.visit(session.place());
+    session.prefsPage = 'sync';
+    session.visit(session.place());
+    expect(session.goBack()).toBe(true);
+    expect([session.screen, session.prefsPage]).toEqual(['prefs', 'root']);
+    expect(session.goBack()).toBe(true);
+    expect(session.screen).toBe('note');
+  });
+
+  it('bad: will not return to a note that is gone', () => {
+    const session = new InkSession();
+    session.currentPath = 'Notes/gone.md';
+    session.visit(session.place());
+    session.go('search');
+    session.visit(session.place());
+    expect(session.goBack()).toBe(false);
+  });
+
+  it('sad: has nowhere to go on a cold start', () => {
+    const session = new InkSession();
+    session.visit(session.place());
+    expect(session.goBack()).toBe(false);
+  });
+});

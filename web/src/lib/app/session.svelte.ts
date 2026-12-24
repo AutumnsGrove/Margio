@@ -39,6 +39,7 @@ import {
 } from './daily';
 import { foldPath, previewText, renameTarget, todayISO } from './paths';
 import { addTag, FLEETING_TAG, isFleeting, noteTags, removeTag } from './tags';
+import { Trail, type Place } from '../gesture/trail';
 import { hashContent } from '../store/hash';
 import { IdbReplica, newDeviceId } from '../store/replica';
 import { SyncClient, type ClientSyncReport, type ResolutionChoice } from '../sync/client';
@@ -90,7 +91,7 @@ const SETTINGS_PATH = '_ink/settings.md';
 export const OLD_OUTBOX_MS = 48 * 3600 * 1000;
 
 /** Phone layout: the same 760 px breakpoint the stylesheet uses; picks the medium default on first run. */
-function isPhoneLayout(): boolean {
+export function isPhoneLayout(): boolean {
   return (
     typeof window !== 'undefined' &&
     typeof window.matchMedia === 'function' &&
@@ -134,6 +135,8 @@ export class InkSession {
   private passSeq = 0;
   private saveTimer: ReturnType<typeof setTimeout> | null = null;
   private updateTimer: ReturnType<typeof setTimeout> | null = null;
+
+  private trail = new Trail();
 
   booting = $state(true);
   /** True once the first background sync pass after boot has finished (or failed offline). */
@@ -1435,6 +1438,7 @@ export class InkSession {
       return 'That note could not be renamed.';
     }
     const now = Date.now();
+    this.trail.rename(from, target.path);
     this.currentPath = target.path;
     this.applySizing();
     this.notes = this.notes
@@ -1940,6 +1944,48 @@ export class InkSession {
     this.screen = screen;
     this.drawer = false;
     this.moreOpen = false;
+  }
+
+  // --- going back (D89) ---------------------------------------------------------------------------------
+
+  /** What is on the main column now, as a place a swipe can return to. */
+  place(): Place {
+    const screen = this.screen;
+    if (screen === 'note' || screen === 'history') {
+      return { screen, path: this.currentPath ?? undefined };
+    }
+    if (screen === 'daily') return { screen, date: this.dailyDate };
+    if (screen === 'prefs') return { screen, page: this.prefsPage };
+    return { screen };
+  }
+
+  visit(place: Place): void {
+    this.trail.visit(place);
+  }
+
+  /** Starts returning to the previous place; false when there is nowhere to go back to. */
+  goBack(): boolean {
+    const place = this.trail.back(
+      (p) => p.path === undefined || this.notes.some((n) => n.path === p.path),
+    );
+    if (!place) return false;
+    void this.show(place);
+    return true;
+  }
+
+  private async show(place: Place): Promise<void> {
+    this.drawer = false;
+    this.moreOpen = false;
+    if (place.screen === 'note' && place.path) await this.openNote(place.path);
+    else if (place.screen === 'daily' && place.date) await this.openDaily(place.date);
+    else if (place.screen === 'history' && place.path) {
+      await this.openNote(place.path);
+      await this.openHistoryScreen();
+    } else if (place.screen === 'trash') await this.openTrash();
+    else {
+      this.screen = place.screen as ScreenName;
+      if (place.page) this.prefsPage = place.page;
+    }
   }
 
   dismissToast(): void {
