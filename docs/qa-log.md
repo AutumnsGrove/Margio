@@ -600,3 +600,13 @@ at 21:17 UTC. The real bug was in the server's JSON: a sync pass with nothing ne
 instead of `[]`, which crashed the client's `pull()` with a TypeError that the loop reported as Offline.
 D87 fixes the empty arrays in the stores/engine, gives Settings > Sync honest reasons (offline vs server
 refused vs server error), a **Waiting to send** count and **Sync now** / **Try again** buttons.
+
+## Round 22 — 2026-12-23 — the wikilink picker and dangling links
+
+Her note while planning what comes next:
+
+> "lets add this to the plan. if i have a document [[wiki linked]] and i tap it, and there is no note with its titled, i have... no way to create a note. also there is no way to select files. what if we had an overlay when i tuped in "[[" and it starts like a mini command palette or something under the cursor to show options based on fts5 searched text?"
+
+→ D88: tapping a dangling `[[Note]]` creates and opens it; typing `[[` (or `![[`) opens a mini
+command-palette overlay under the cursor searching notes/files via FTS5 (and the replica offline), with a
+create-new row when nothing matches. Planned into S5/S6b in PLAN.md and docs/BUILD.md.

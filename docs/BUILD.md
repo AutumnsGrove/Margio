@@ -674,24 +674,34 @@ land in. "Done when" is the gate — a slice is not done because the code exists
 - **Lands**: wikilink/embed/mdlink/tag parser in `internal/vault` (code-fence and inline-code exclusion,
   frontmatter aware) with fuzz seeds; resolution rule as in §3; index writers; the link syntax the old vault
   already uses (G6: `[[Note#Heading]]`, `[[Note^block]]`, `![[img.png|300]]`, frontmatter `aliases:` as link
-  targets, frontmatter `tags:` counted as tags); backlinks panel + tag list and tag filter UI; `[[` and `#`
-  autocomplete in the editor; embed transclusion rendering; create-on-click for a dangling `[[Note]]`;
-  generalises the move/rename basename-only link rewrite that landed with S4b (one version per touched
-  note, recorded in the log, attributed to `rename` per G20) to the full link syntax and resolution ranking; device-side link/tag index from the replica (G1) with
+  targets, frontmatter `tags:` counted as tags); backlinks panel + tag list and tag filter UI; the `[[` /
+  `![[` picker — a mini command-palette overlay under the cursor: typing `[[` opens it, typed text filters
+  notes by FTS5 search (`GET /api/search`, body text included) plus title/path match from the replica, and
+  `![[` also matches attachments by filename; Enter inserts the link or embed (aliases preserved), arrows
+  move, Escape closes without touching the editor; a `Create note "name"` row when the typed name matches
+  no note creates and links it; `#` tag autocomplete stays; embed transclusion rendering; tapping a
+  dangling `[[Note]]` (Reading mode or a live-preview link) creates and opens the note once, through the
+  normal write path, offline-safe via the outbox; generalises the move/rename basename-only link rewrite
+  that landed with S4b (one version per touched note, recorded in the log, attributed to `rename` per G20)
+  to the full link syntax and resolution ranking; device-side link/tag index from the replica (G1) with
   shared conformance fixtures the Go and TS parsers both pass.
 - **Done when**: resolution table tests + parser fuzz green; backlinks match the index on the real vault;
   rename produces the expected versions and the graph stays consistent; tags exclude code; backlinks work
-  offline on a note written offline; Playwright states green.
+  offline on a note written offline; the `[[`/`![[` picker lists FTS5 matches as you type, inserts the
+  chosen note or attachment, offers create-new when nothing matches, is fully keyboard-operable, and
+  never traps the editor; tapping a dangling link creates and opens its note exactly once (including
+  offline); Playwright states green.
 
 ### S6b — Search, quick switcher, command palette
 
 - **Lands**: FTS5 query + snippets, search UI (desktop shortcut, slide-over), folder and tag filters; match
   on the device from the replica so search works offline (G1); the quick switcher (Cmd/Ctrl+K: notes by
   fuzzy title plus commands, G2) and the command palette; the capture sheet's command mode; the
-  embedding-index decision recorded if suggestions are still in scope (PLAN remaining question 6).
+  device-side search index also backs the S5 `[[`/`![[` picker offline and shares its ranking with search;
+  the embedding-index decision recorded if suggestions are still in scope (PLAN remaining question 6).
 - **Done when**: search results and snippets correct with a seeded vault, online and offline, and an
-  offline-created note is findable before it syncs; switcher and palette reach every screen from the
-  keyboard; Playwright states green; axe green.
+  offline-created note is findable before it syncs; the `[[` picker gives the same matches offline as
+  online; switcher and palette reach every screen from the keyboard; Playwright states green; axe green.
 
 ### S7 — Graph
 
