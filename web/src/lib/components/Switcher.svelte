@@ -79,6 +79,10 @@
     if (cmd) await session.runCommand(cmd.id);
   }
 
+  /**
+   * The overlay's keys, attached to the dialog so they still work when focus is on a button inside it
+   * (the footer's pin button, after a click). Enter on a focused button is that button's own click.
+   */
   function onKeydown(event: KeyboardEvent): void {
     if (event.key === 'Escape') {
       event.preventDefault();
@@ -96,9 +100,16 @@
       return;
     }
     if (event.key === 'Enter') {
+      if (event.target !== inputEl) return;
       event.preventDefault();
       void runActive();
     }
+  }
+
+  /** Pinning from the footer keeps the keyboard in the box, so typing, arrows and Escape still work. */
+  function pinFromFooter(id: string): void {
+    session.pinCommand(id);
+    void tick().then(() => inputEl?.focus());
   }
 
   async function onrun(cmd: Command): Promise<void> {
@@ -117,6 +128,8 @@
   role="dialog"
   aria-modal="true"
   aria-label={paletteMode ? 'Command palette' : 'Quick switcher'}
+  tabindex="-1"
+  onkeydown={onKeydown}
 >
   <div class="pal-in">
     <CommandIcon size={16} aria-hidden="true" />
@@ -135,7 +148,6 @@
       bind:this={inputEl}
       bind:value={raw}
       oninput={() => (active = 0)}
-      onkeydown={onKeydown}
     />
     <kbd>Esc</kbd>
   </div>
@@ -211,7 +223,7 @@
     <span><kbd>Enter</kbd> run</span>
     {#if paletteMode && activeCommand}
       <span class="grow"></span>
-      <button class="btn sm" type="button" onclick={() => session.pinCommand(activeCommand.id)}>
+      <button class="btn sm" type="button" onclick={() => pinFromFooter(activeCommand.id)}>
         {pinned ? `Unpin ${activeCommand.title}` : `Pin ${activeCommand.title} to the top`}
       </button>
     {:else if paletteMode}
