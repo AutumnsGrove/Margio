@@ -97,6 +97,33 @@ describe('the device search index in the session', () => {
   });
 });
 
+describe('the device body index behind the [[ picker', () => {
+  it('adds body matches from the device index with no server at all (offline)', async () => {
+    const session = await sessionWith('picker-body', [
+      note({ path: 'Ideas/Doors.md', content: 'One two three lamplit room\n' }),
+      note({ path: 'Notes/Lamplit notes.md', content: 'a title match\n' }),
+      note({ path: 'Notes/Walk.md', content: 'unrelated words\n' }),
+    ]);
+    // No api client, so nothing can come from the server: the match is the device index's.
+    const out = await session.pickerLocal('lamplit', false, 'Notes/Walk.md');
+    const bodyMatch = out.local.find((o) => o.path === 'Ideas/Doors.md');
+    expect(bodyMatch?.type).toBe('note');
+    expect(bodyMatch?.insert).toBe('Doors');
+    expect(bodyMatch?.snippet).toContain('lamplit');
+    // Title/path matches still come first, and a create row is still offered for the typed name.
+    expect(out.local[0]?.path).toBe('Notes/Lamplit notes.md');
+    expect(out.create).toBeDefined();
+  });
+
+  it('does not repeat a note that already matched by title', async () => {
+    const session = await sessionWith('picker-body-dedupe', [
+      note({ path: 'Ideas/Lamplit.md', content: 'a lamplit room\n' }),
+    ]);
+    const out = await session.pickerLocal('lamplit', false, null);
+    expect(out.local.filter((o) => o.path === 'Ideas/Lamplit.md')).toHaveLength(1);
+  });
+});
+
 describe('the command palette and the switcher in the session', () => {
   it('lists only the commands that exist and hides the note commands with no note open', async () => {
     const session = await sessionWith('palette-list', []);

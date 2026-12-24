@@ -136,7 +136,9 @@ test.describe('links, the picker, transclusion and tags (S5)', () => {
 
     // Escape closes and leaves the typed text literal.
     await page.keyboard.type(' and [[garden');
-    await expect(picker.getByRole('option', { name: /Garden of small tools/ })).toBeVisible();
+    // The title match is first; since S6b the device index also lists body matches (D99), whose snippets
+    // mention the title, so the anchored name picks the note itself.
+    await expect(picker.getByRole('option', { name: /^Garden of small tools/ })).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(picker).toBeHidden();
     await expect(editor).toContainText('[[garden');
@@ -185,9 +187,9 @@ test.describe('links, the picker, transclusion and tags (S5)', () => {
     await expect(editor).toContainText(`![[${attachment}]]`);
 
     await page.keyboard.type(' ![[Garden of');
-    await expect(picker.getByRole('option', { name: /Garden of small tools/ })).toBeVisible();
+    await expect(picker.getByRole('option', { name: /^Garden of small tools/ })).toBeVisible();
     await expect(picker.getByRole('option', { name: /Create note/ })).toHaveCount(0);
-    await picker.getByRole('option', { name: /Garden of small tools/ }).click();
+    await picker.getByRole('option', { name: /^Garden of small tools/ }).click();
     await expect(editor).toContainText('![[Garden of small tools]]');
 
     await page.getByRole('button', { name: 'Reading' }).click();
@@ -322,7 +324,7 @@ test.describe('links, the picker, transclusion and tags (S5)', () => {
       await page.keyboard.type(' [[');
       const picker = page.locator('.link-picker');
       await page.keyboard.type('Garden of small');
-      await expect(picker.getByRole('option', { name: /Garden of small tools/ })).toBeVisible();
+      await expect(picker.getByRole('option', { name: /^Garden of small tools/ })).toBeVisible();
       await page.keyboard.press('Escape');
       await page.keyboard.type(']] ');
 
