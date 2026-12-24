@@ -333,3 +333,33 @@ func FuzzMapPath(f *testing.F) {
 		}
 	})
 }
+
+func TestExistingFromVault(t *testing.T) {
+	dir := t.TempDir()
+	garden := "---\naliases:\n  - Garden alias\n---\n\n# Garden\n"
+	writeFile(t, dir, "Notes/Garden.md", garden)
+	writeFile(t, dir, "Inbox/Welcome.md", "# Welcome\n")
+	writeFile(t, dir, ".DS_Store", "junk")
+	writeFile(t, dir, ".obsidian/secret.md", "skipped")
+	writeFile(t, dir, "attachments/photo.png", "bytes")
+
+	got, err := ExistingFromVault(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 {
+		t.Fatalf("existing = %+v, want 2 notes", got)
+	}
+	if got[0].Path != "Inbox/Welcome.md" || got[0].Hash != sync.Hash("# Welcome\n") {
+		t.Errorf("first = %+v", got[0])
+	}
+	if got[1].Path != "Notes/Garden.md" || got[1].Hash != sync.Hash(garden) ||
+		len(got[1].Aliases) != 1 || got[1].Aliases[0] != "Garden alias" {
+		t.Errorf("second = %+v", got[1])
+	}
+
+	empty, err := ExistingFromVault(filepath.Join(t.TempDir(), "absent"))
+	if err != nil || len(empty) != 0 {
+		t.Errorf("missing vault = %v, %v; want empty and no error", empty, err)
+	}
+}

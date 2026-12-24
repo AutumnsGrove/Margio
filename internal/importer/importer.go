@@ -91,6 +91,62 @@ type Report struct {
 // Blocking reports whether collisions make an apply unsafe. Invalid entries are skipped, not blocking.
 func (r Report) Blocking() bool { return len(r.Collisions) > 0 }
 
+// ExistingFromVault reads the live notes straight from the vault directory (the truth, D8) without
+// opening the database: a dry run never touches or creates the store (D97). A missing directory is an
+// empty vault. Dot-prefixed entries and non-markdown files are skipped, paths are NFC and aliases come
+// from each note's frontmatter.
+func ExistingFromVault(vaultDir string) ([]Existing, error) {
+	var out []Existing
+	var walk func(rel string) error
+	walk = func(rel string) error {
+		dir := vaultDir
+		if rel != "" {
+			dir = filepath.Join(vaultDir, filepath.FromSlash(rel))
+		}
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			if rel == "" && errors.Is(err, os.ErrNotExist) {
+				return nil
+			}
+			return err
+		}
+		for _, e := range entries {
+			name := e.Name()
+			child := name
+			if rel != "" {
+				child = rel + "/" + name
+			}
+			if e.IsDir() {
+				if strings.HasPrefix(name, ".") {
+					continue
+				}
+				if err := walk(child); err != nil {
+					return err
+				}
+				continue
+			}
+			if !e.Type().IsRegular() || strings.HasPrefix(name, ".") || !strings.HasSuffix(name, ".md") {
+				continue
+			}
+			content, err := os.ReadFile(filepath.Join(vaultDir, filepath.FromSlash(child)))
+			if err != nil {
+				return err
+			}
+			out = append(out, Existing{
+				Path:    vault.Normalize(child),
+				Hash:    sync.Hash(string(content)),
+				Aliases: vault.Parse(string(content)).Aliases,
+			})
+		}
+		return nil
+	}
+	if err := walk(""); err != nil {
+		return nil, err
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Path < out[j].Path })
+	return out, nil
+}
+
 // MapPath turns a source relative path into its vault path (NFC, D62) or names its problem.
 func MapPath(raw string) (string, string) {
 	p := vault.Normalize(raw)

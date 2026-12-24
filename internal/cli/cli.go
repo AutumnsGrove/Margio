@@ -86,43 +86,6 @@ func (w importWriter) ApplyLocal(ctx context.Context, p string, content []byte) 
 	return w.eng.ApplyLocal(ctx, sync.DeviceImport, p, content, true)
 }
 
-// existingNotes reads the vault's live notes and their aliases without creating the data directory: a
-// dry run against an absent one sees an empty vault and leaves nothing behind (D97).
-func existingNotes(ctx context.Context, dataDir string) ([]importer.Existing, error) {
-	if _, err := os.Stat(store.DBPath(dataDir)); errors.Is(err, os.ErrNotExist) {
-		return nil, nil
-	} else if err != nil {
-		return nil, err
-	}
-	st, err := store.Open(ctx, dataDir)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = st.Close() }()
-	var existing []importer.Existing
-	viewErr := st.View(ctx, func(tx sync.Tx) error {
-		files, listErr := tx.LiveFiles(ctx)
-		if listErr != nil {
-			return listErr
-		}
-		for _, f := range files {
-			if f.Kind != sync.FileNote {
-				continue
-			}
-			ex := importer.Existing{Path: f.Path, Hash: f.HeadHash}
-			if content, contentErr := tx.NoteContent(ctx, f.HeadHash); contentErr == nil {
-				ex.Aliases = vault.Parse(content).Aliases
-			}
-			existing = append(existing, ex)
-		}
-		return nil
-	})
-	if viewErr != nil {
-		return nil, viewErr
-	}
-	return existing, nil
-}
-
 // runImport is `ink import`: a dry run of a markdown folder unless -apply is passed (S3b, D97).
 func runImport(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("import", flag.ContinueOnError)
@@ -143,7 +106,8 @@ func runImport(ctx context.Context, args []string, stdout, stderr io.Writer) int
 		return 2
 	}
 
-	existing, existErr := existingNotes(ctx, *dataDir)
+	// The plan reads the vault directory (the truth), never the store: a dry run opens nothing (D97).
+	existing, existErr := importer.ExistingFromVault(store.VaultDir(*dataDir))
 	if existErr != nil {
 		fmt.Fprintf(stderr, "ink: import: %v\n", existErr)
 		return 1

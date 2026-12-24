@@ -1786,7 +1786,8 @@ Settled 2026-12-24, S3b plan reviewed and approved with the skip rule ("all hidd
 - **The report covers every non-colliding source note**, including ones already identical in the vault,
   so a rerun still names its unresolved links and dataview blocks. Unresolved links resolve against the
   source notes, the vault's existing note paths and the existing notes' frontmatter aliases.
-- **A dry run leaves nothing behind:** when the data directory has no database it does not open (or
-  create) a store, so an absent directory stays absent; with a store present it only reads.
+- **A dry run never opens the store:** the plan reads existing notes straight from the vault directory
+  (the truth, D8), so it creates nothing, runs no migrations, changes no file mode and never contends
+  with the running server's writer. Only `-apply` opens the store, to write through `ApplyLocal`.
 - **Exit codes.** 0 for a dry run or a successful apply; 1 for blocked or failed; 2 for usage.
 - **Coverage floor** 90% for `internal/importer` (it sits with the highest bars; the pure core carries it).
