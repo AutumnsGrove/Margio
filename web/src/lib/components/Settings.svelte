@@ -36,7 +36,14 @@
   const pages = [
     {
       group: 'App',
-      rows: [{ id: 'updates', label: 'Updates', sub: 'What is running and the newest version' }],
+      rows: [
+        { id: 'updates', label: 'Updates', sub: 'What is running and the newest version' },
+        {
+          id: 'shortcuts',
+          label: 'Shortcuts',
+          sub: 'The keys that reach the switcher, search and more',
+        },
+      ],
     },
     {
       group: 'Notes',
@@ -78,6 +85,10 @@
       void session.refreshToday();
       return;
     }
+    if (id === 'shortcuts') {
+      session.prefsPage = 'shortcuts';
+      return;
+    }
     if (id === 'data') void session.refreshTrash();
     session.prefsPage = id;
   }
@@ -104,6 +115,48 @@
       {/each}
     {/each}
     <p class="faint">Build {session.build || 'unknown'}</p>
+  {:else if session.prefsPage === 'shortcuts'}
+    <button class="btn sm" type="button" onclick={() => (session.prefsPage = 'root')}>
+      <ChevronLeft size={15} aria-hidden="true" /> Settings
+    </button>
+    <h1>Shortcuts</h1>
+    <div class="card">
+      <h2>Getting around</h2>
+      <dl class="kv">
+        <dt><kbd>Cmd/Ctrl</kbd> <kbd>K</kbd></dt>
+        <dd>Quick switcher: notes by name, and the short command list</dd>
+        <dt><kbd>Cmd/Ctrl</kbd> <kbd>Shift</kbd> <kbd>P</kbd></dt>
+        <dd>Command palette (also the switcher with a &gt; in front)</dd>
+        <dt><kbd>Cmd/Ctrl</kbd> <kbd>Shift</kbd> <kbd>F</kbd></dt>
+        <dd>Search</dd>
+        <dt><kbd>n</kbd></dt>
+        <dd>Capture a thought (not while typing in a field)</dd>
+        <dt><kbd>d</kbd></dt>
+        <dd>Today's note</dd>
+        <dt><kbd>g</kbd></dt>
+        <dd>Graph</dd>
+        <dt><kbd>e</kbd></dt>
+        <dd>Reading mode</dd>
+        <dt><kbd>Esc</kbd></dt>
+        <dd>Close the switcher, a sheet or a menu</dd>
+      </dl>
+      <p class="faint">
+        On a phone, tap the handle above the title, hold the + button, or open More for the palette.
+      </p>
+    </div>
+    <div class="card">
+      <h2>Writing</h2>
+      <dl class="kv">
+        <dt><kbd>[[</kbd></dt>
+        <dd>Link a note, with a picker under the cursor</dd>
+        <dt><kbd>#</kbd></dt>
+        <dd>Tag autocomplete</dd>
+        <dt><kbd>Cmd/Ctrl</kbd> <kbd>Enter</kbd></dt>
+        <dd>Send the capture sheet</dd>
+        <dt><kbd>/</kbd></dt>
+        <dd>Commands, in an empty capture sheet</dd>
+      </dl>
+    </div>
   {:else if session.prefsPage === 'sync'}
     <button class="btn sm" type="button" onclick={() => (session.prefsPage = 'root')}>
       <ChevronLeft size={15} aria-hidden="true" /> Settings
