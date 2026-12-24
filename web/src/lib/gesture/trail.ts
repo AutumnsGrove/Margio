@@ -20,7 +20,9 @@ export class Trail {
   private current: Place | null = null;
 
   visit(place: Place): void {
-    if (PASSING.has(place.screen)) return;
+    // A note screen with no note on it (a cold start, a deleted note) is not somewhere to return to.
+    const blank = (place.screen === 'note' || place.screen === 'history') && !place.path;
+    if (PASSING.has(place.screen) || blank) return;
     if (this.current && same(this.current, place)) return;
     if (this.current) this.stack = [...this.stack, this.current].slice(-LIMIT);
     this.current = place;

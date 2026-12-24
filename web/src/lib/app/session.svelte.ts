@@ -2332,11 +2332,10 @@ export class InkSession {
 
   /** Starts returning to the previous place; false when there is nowhere to go back to. */
   goBack(): boolean {
-    // A note screen with no note on it (a cold start, a deleted note) is not somewhere to return to.
-    const place = this.trail.back((p) =>
-      p.screen === 'note' || p.screen === 'history'
-        ? this.notes.some((n) => n.path === p.path)
-        : true,
+    // One at a time: a swipe that lands while the last is still arriving would be undone by it.
+    if (this.restoring > 0) return true;
+    const place = this.trail.back(
+      (p) => p.path === undefined || this.notes.some((n) => n.path === p.path),
     );
     if (!place) return false;
     void this.restore(place);
