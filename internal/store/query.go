@@ -76,6 +76,20 @@ type Backlink struct {
 	Kind string `json:"kind"`
 }
 
+// IndexLink is one raw outgoing link of GET /api/index/links.
+type IndexLink struct {
+	DstRaw string `json:"dst_raw"`
+	Kind   string `json:"kind"`
+}
+
+// LinkIndexNote is one note row of GET /api/index/links: its aliases and raw links for the device-side
+// link index (D89).
+type LinkIndexNote struct {
+	Path    string      `json:"path"`
+	Aliases []string    `json:"aliases"`
+	Links   []IndexLink `json:"links"`
+}
+
 // GraphNode and GraphEdge are the rows of GET /api/graph.
 type GraphNode struct {
 	Path   string   `json:"path"`
@@ -411,4 +425,73 @@ func (s *Store) Status(ctx context.Context) (StatusCounts, error) {
 	}
 	st.SchemaVersion = version
 	return st, nil
+}
+
+// LinkIndex returns every live note's aliases and raw links for the device-side link index (D89). Arrays
+// are always [] (never null).
+func (s *Store) LinkIndex(ctx context.Context) ([]LinkIndexNote, error) {
+	rows, err := s.readers.QueryContext(ctx,
+		`SELECT path FROM files WHERE deleted = 0 AND kind = 'note' ORDER BY path`)
+	if err != nil {
+		return nil, fmt.Errorf("store: link index notes: %w", err)
+	}
+	notes := []LinkIndexNote{}
+	index := map[string]int{}
+	for rows.Next() {
+		var p string
+		if scanErr := rows.Scan(&p); scanErr != nil {
+			_ = rows.Close()
+			return nil, scanErr
+		}
+		index[p] = len(notes)
+		notes = append(notes, LinkIndexNote{Path: p, Aliases: []string{}, Links: []IndexLink{}})
+	}
+	if err = rows.Err(); err != nil {
+		_ = rows.Close()
+		return nil, err
+	}
+	_ = rows.Close()
+
+	aliasRows, err := s.readers.QueryContext(ctx,
+		`SELECT path, alias FROM note_aliases ORDER BY path, alias`)
+	if err != nil {
+		return nil, fmt.Errorf("store: link index aliases: %w", err)
+	}
+	for aliasRows.Next() {
+		var p, alias string
+		if scanErr := aliasRows.Scan(&p, &alias); scanErr != nil {
+			_ = aliasRows.Close()
+			return nil, scanErr
+		}
+		if i, ok := index[p]; ok {
+			notes[i].Aliases = append(notes[i].Aliases, alias)
+		}
+	}
+	if err = aliasRows.Err(); err != nil {
+		_ = aliasRows.Close()
+		return nil, err
+	}
+	_ = aliasRows.Close()
+
+	linkRows, err := s.readers.QueryContext(ctx,
+		`SELECT src_path, dst_raw, kind FROM links ORDER BY src_path, dst_raw, kind`)
+	if err != nil {
+		return nil, fmt.Errorf("store: link index links: %w", err)
+	}
+	for linkRows.Next() {
+		var p, raw, kind string
+		if scanErr := linkRows.Scan(&p, &raw, &kind); scanErr != nil {
+			_ = linkRows.Close()
+			return nil, scanErr
+		}
+		if i, ok := index[p]; ok {
+			notes[i].Links = append(notes[i].Links, IndexLink{DstRaw: raw, Kind: kind})
+		}
+	}
+	if err = linkRows.Err(); err != nil {
+		_ = linkRows.Close()
+		return nil, err
+	}
+	_ = linkRows.Close()
+	return notes, nil
 }

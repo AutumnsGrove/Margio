@@ -31,6 +31,7 @@ class MemReplica implements Replica {
   entries = new Map<number, OutboxEntry>();
   blobs = new Map<string, Blob>();
   attachments = new Map<string, AttachmentRecord>();
+  links = new Map<string, import('./types').LinkIndexRecord>();
   meta: Meta | undefined;
   /** Test hook: throw when this many writes have happened inside one transaction (a crash mid-write). */
   crashAfterWrite: number | undefined;
@@ -71,6 +72,17 @@ class MemReplica implements Replica {
         this.attachments.set(rec.path, structuredClone(rec));
       },
       allAttachments: async () => [...this.attachments.values()].map((a) => structuredClone(a)),
+      getLinkIndex: async (p) => {
+        const r = this.links.get(p);
+        return r ? structuredClone(r) : undefined;
+      },
+      putLinkIndex: async (rec) => {
+        this.links.set(rec.path, structuredClone(rec));
+      },
+      deleteLinkIndex: async (p) => {
+        this.links.delete(p);
+      },
+      allLinkIndex: async () => [...this.links.values()].map((r) => structuredClone(r)),
     };
   }
 
@@ -91,6 +103,7 @@ class MemReplica implements Replica {
       entries: structuredClone(this.entries),
       blobs: new Map(this.blobs),
       attachments: structuredClone(this.attachments),
+      links: structuredClone(this.links),
       meta: structuredClone(this.meta),
       seq: this.seq,
     };
@@ -102,6 +115,7 @@ class MemReplica implements Replica {
       this.entries = saved.entries;
       this.blobs = saved.blobs;
       this.attachments = saved.attachments;
+      this.links = saved.links;
       this.meta = saved.meta;
       this.seq = saved.seq;
       throw err;
@@ -1352,5 +1366,33 @@ describe('the phone cache and attachments (S8b)', () => {
       content: '',
       deleted: false,
     });
+  });
+});
+
+describe('local link index writes (D89)', () => {
+  it('updates the link index with create, update, move and delete', async () => {
+    const replica = new MemReplica();
+    const client = new SyncClient(replica, new FakeServer(), hashHex);
+    await client.init('device-a', 'Laptop');
+    await client.create('A.md', '---\naliases: [Calm]\n---\nSee [[B]] and [x](C.md).\n');
+    expect(await replica.read((tx) => tx.getLinkIndex('A.md'))).toEqual({
+      path: 'A.md',
+      aliases: ['Calm'],
+      links: [
+        { dst_raw: 'B', kind: 'wikilink' },
+        { dst_raw: 'C.md', kind: 'mdlink' },
+      ],
+    });
+    await client.update('A.md', 'Now [[D]].\n');
+    expect((await replica.read((tx) => tx.getLinkIndex('A.md')))?.links).toEqual([
+      { dst_raw: 'D', kind: 'wikilink' },
+    ]);
+    await client.move('A.md', 'Notes/A.md');
+    expect(await replica.read((tx) => tx.getLinkIndex('A.md'))).toBeUndefined();
+    expect((await replica.read((tx) => tx.getLinkIndex('Notes/A.md')))?.links).toEqual([
+      { dst_raw: 'D', kind: 'wikilink' },
+    ]);
+    await client.remove('Notes/A.md');
+    expect(await replica.read((tx) => tx.getLinkIndex('Notes/A.md'))).toBeUndefined();
   });
 });

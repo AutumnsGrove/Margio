@@ -892,7 +892,7 @@ pre.mermaid {
     padding-left: var(--safe-left);
     animation: from-left 180ms ease-out;
   }
-  /* The note's links come in from the right, the way the swipe that opens them travels (D89). */
+  /* The note's links come in from the right, the way the swipe that opens them travels (D94). */
   .panel.right {
     left: auto;
     right: 0;
@@ -2052,4 +2052,149 @@ pre.mermaid {
 }
 .firstsync-checks li.done {
   color: var(--ink);
+}
+
+/* ------------------------------------------------------------ the link / tag picker (S5, D89) */
+.link-picker {
+  position: fixed;
+  z-index: 34;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: var(--raised);
+  color: var(--ink);
+  border: 1px solid var(--rule-strong);
+  border-radius: 12px;
+  box-shadow: 0 18px 46px rgba(0, 0, 0, 0.55);
+  padding: 4px;
+}
+.link-picker .picker-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  min-height: 36px;
+  padding: 6px 9px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink);
+  font: 14px / 1.35 var(--font-ui);
+  text-align: left;
+  cursor: pointer;
+}
+.link-picker .picker-row.selected,
+.link-picker .picker-row:hover {
+  background: var(--hover);
+}
+.link-picker .picker-row.create {
+  color: var(--accent);
+  border-top: 1px solid var(--rule);
+  border-radius: 0 0 8px 8px;
+  margin-top: 2px;
+}
+.link-picker .picker-row svg {
+  flex: none;
+  color: var(--ink-faint);
+}
+.link-picker .picker-row.create svg {
+  color: var(--accent);
+}
+.link-picker .picker-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.link-picker .picker-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.link-picker .picker-snippet {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink-dim);
+  font-size: 12px;
+}
+.link-picker .picker-folder {
+  flex: none;
+  color: var(--ink-dim);
+  font-size: 12px;
+  white-space: nowrap;
+}
+@media (max-width: 760px) {
+  .link-picker .picker-row {
+    min-height: 44px;
+    padding: 8px 10px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .link-picker .picker-row {
+    transition: none;
+  }
+}
+
+/* ------------------------------------------------------------ links, transclusion and tags (S5, D89) */
+.wikilink.dangling,
+.cm-wikilink.dangling,
+.embed-card.dangling {
+  color: var(--ink-dim);
+  text-decoration-style: dashed;
+  text-decoration-line: underline;
+  text-underline-offset: 3px;
+}
+.wikilink {
+  color: var(--accent);
+  text-decoration: underline;
+  text-decoration-color: var(--accent-line);
+  text-underline-offset: 3px;
+}
+.cm-embed.embed-card {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 3px 10px;
+  border: 1px solid var(--rule-strong);
+  border-radius: 8px;
+  background: var(--raised);
+  color: var(--ink);
+  text-decoration: none;
+  font: 14px / 1.35 var(--font-ui);
+}
+.embed-card-hint {
+  color: var(--ink-faint);
+  font-size: 12px;
+}
+.transclude {
+  margin: 14px 0;
+  padding: 2px 14px 10px;
+  border-left: 2px solid var(--accent-line);
+  background: color-mix(in srgb, var(--raised) 55%, transparent);
+  border-radius: 0 10px 10px 0;
+}
+.transclude-head {
+  margin: 8px 0 4px;
+  font: 13px / 1.3 var(--font-ui);
+}
+.transclude.unavailable {
+  color: var(--ink-dim);
+}
+.transclude.unavailable .faint {
+  margin: 0 0 6px;
+  color: var(--ink-faint);
+  font: 13px / 1.4 var(--font-ui);
+}
+.tag-filter {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--rule);
+  color: var(--ink-dim);
+  font: 13px / 1.3 var(--font-ui);
 }

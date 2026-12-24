@@ -256,6 +256,15 @@ func (s *Server) handleLinks(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"outgoing": outgoing, "backlinks": backlinks})
 }
 
+func (s *Server) handleLinkIndex(w http.ResponseWriter, r *http.Request) {
+	notes, err := s.data.LinkIndex(r.Context())
+	if err != nil {
+		writeStoreError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"notes": notes})
+}
+
 func (s *Server) handleGraph(w http.ResponseWriter, r *http.Request) {
 	nodes, edges, err := s.data.Graph(r.Context())
 	if err != nil {

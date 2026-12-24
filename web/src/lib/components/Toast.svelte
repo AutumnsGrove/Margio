@@ -6,7 +6,7 @@
 
   let toastEl = $state<HTMLElement | undefined>(undefined);
 
-  /** A toast can be flicked off either side (D89). */
+  /** A toast can be flicked off either side (D94). */
   const swipeAside = () =>
     dismissal(
       () => toastEl,

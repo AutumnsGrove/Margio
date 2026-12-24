@@ -1,5 +1,5 @@
 /**
- * The pure half of swipe recognition (D89): points and timestamps in, a direction or nothing out. No DOM,
+ * The pure half of swipe recognition (D94): points and timestamps in, a direction or nothing out. No DOM,
  * no clock; the caller passes each event's own time.
  */
 

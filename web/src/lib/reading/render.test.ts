@@ -83,7 +83,7 @@ describe('renderReading: wikilinks and embeds', () => {
     expect(links[0].getAttribute('data-note')).toBe('Slow software');
     expect(links[0].textContent).toBe('the essay');
     expect(links[1].getAttribute('data-note')).toBe('Slow software');
-    expect(links[1].textContent).toBe('Slow software > Calm tools');
+    expect(links[1].textContent).toBe('Slow software');
   });
 
   it('renders a local image embed as a placeholder figure with its width', async () => {
@@ -94,9 +94,100 @@ describe('renderReading: wikilinks and embeds', () => {
     expect(fig.querySelector('img')).toBeNull();
   });
 
-  it('renders a note transclusion as a link for now', async () => {
+  it('renders a note transclusion as a link when no embed resolver is given', async () => {
     const el = await render('![[Slow software]]');
     expect(el.querySelector('a.wikilink')?.getAttribute('data-note')).toBe('Slow software');
+  });
+
+  it('renders a note transclusion inline with a header link and cuts cycles (D89)', async () => {
+    const notes: Record<string, string> = {
+      'Slow software': 'The body of *slow software*.',
+      Loop: 'See ![[Loop]].',
+    };
+    const html = await renderReading('![[Slow software]]', {
+      resolveEmbed: (target) =>
+        notes[target] === undefined
+          ? undefined
+          : { path: `${target}.md`, title: target, content: notes[target] },
+    });
+    const host = document.createElement('div');
+    host.innerHTML = html;
+    const section = host.querySelector('section.transclude')!;
+    expect(section.querySelector('.transclude-head a.wikilink')?.getAttribute('data-note')).toBe(
+      'Slow software',
+    );
+    expect(section.textContent).toContain('The body of');
+    expect(section.querySelector('em')?.textContent).toBe('slow software');
+
+    const loop = await renderReading('![[Loop]]', {
+      resolveEmbed: (target) =>
+        notes[target] === undefined
+          ? undefined
+          : { path: `${target}.md`, title: target, content: notes[target] },
+    });
+    const loopHost = document.createElement('div');
+    loopHost.innerHTML = loop;
+    expect(loopHost.querySelectorAll('section.transclude')).toHaveLength(1);
+    expect(loopHost.textContent).toContain('See');
+  });
+
+  it('seeds the root path into the cycle guard and tags transcluded links with their source (D89)', async () => {
+    const notes: Record<string, string> = {
+      'A.md': '![[B]]',
+      'B.md': 'B links [[C|see C]].',
+      'C.md': 'C body.',
+    };
+    const resolve = (target: string) => {
+      const key = `${target}.md`;
+      return notes[key] === undefined
+        ? undefined
+        : { path: key, title: target, content: notes[key]! };
+    };
+    const self = await renderReading('![[A]]', { sourcePath: 'A.md', resolveEmbed: resolve });
+    const selfHost = document.createElement('div');
+    selfHost.innerHTML = self;
+    expect(selfHost.querySelectorAll('section.transclude')).toHaveLength(0);
+    expect(selfHost.querySelector('a.wikilink')?.getAttribute('data-note')).toBe('A');
+
+    const html = await renderReading('![[B]]', { sourcePath: 'A.md', resolveEmbed: resolve });
+    const host = document.createElement('div');
+    host.innerHTML = html;
+    const section = host.querySelector('section.transclude')!;
+    expect(section.getAttribute('data-transclude')).toBe('B.md');
+    expect(section.querySelector('.transclude-head a.wikilink')?.getAttribute('data-source')).toBe(
+      'A.md',
+    );
+    const inner = section.querySelector('a.wikilink[data-note="C"]');
+    expect(inner?.getAttribute('data-source')).toBe('B.md');
+
+    // Indirect cycle A -> B -> C -> A stops once C has rendered.
+    notes['B.md'] = 'B links [[C|see C]] and ![[C]].';
+    notes['C.md'] = 'C links ![[A]].';
+    const loop = await renderReading('![[B]]', { sourcePath: 'A.md', resolveEmbed: resolve });
+    const loopHost = document.createElement('div');
+    loopHost.innerHTML = loop;
+    expect(loopHost.querySelectorAll('section.transclude')).toHaveLength(2);
+    const nested = loopHost.querySelector('section.transclude section.transclude');
+    expect(nested?.getAttribute('data-transclude')).toBe('C.md');
+    expect(nested?.querySelector('a.wikilink[data-note="A"]')).not.toBeNull();
+  });
+
+  it('renders a dangling transclusion as a create link and an unheld body as a card', async () => {
+    const missing = await renderReading('![[Missing note]]', {
+      resolveEmbed: () => undefined,
+    });
+    const host = document.createElement('div');
+    host.innerHTML = missing;
+    const dangling = host.querySelector('a.wikilink.dangling');
+    expect(dangling?.getAttribute('data-note')).toBe('Missing note');
+
+    const unheld = await renderReading('![[Slow software]]', {
+      resolveEmbed: () => ({ path: 'Slow software.md', title: 'Slow software', content: null }),
+    });
+    host.innerHTML = unheld;
+    expect(host.querySelector('section.transclude.unavailable')?.textContent).toContain(
+      'Not on this device yet.',
+    );
   });
 
   it('does not touch wikilinks inside code', async () => {

@@ -128,6 +128,21 @@ export interface AttachmentRecord {
   deleted: boolean;
 }
 
+export type IndexedLinkKind = 'wikilink' | 'embed' | 'mdlink';
+
+/** One raw outgoing link in the device link index (D89). */
+export interface IndexedLink {
+  dst_raw: string;
+  kind: IndexedLinkKind;
+}
+
+/** One live note's raw links and aliases in the device link index (D89). */
+export interface LinkIndexRecord {
+  path: string;
+  aliases: string[];
+  links: IndexedLink[];
+}
+
 export type OutboxStatus = 'pending' | 'conflict' | 'failed';
 
 export interface ConflictDetail {
@@ -177,6 +192,10 @@ export interface ReplicaTx {
   getAttachment(path: string): Promise<AttachmentRecord | undefined>;
   putAttachment(rec: AttachmentRecord): Promise<void>;
   allAttachments(): Promise<AttachmentRecord[]>;
+  getLinkIndex(path: string): Promise<LinkIndexRecord | undefined>;
+  putLinkIndex(rec: LinkIndexRecord): Promise<void>;
+  deleteLinkIndex(path: string): Promise<void>;
+  allLinkIndex(): Promise<LinkIndexRecord[]>;
 }
 
 export interface Replica {

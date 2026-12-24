@@ -1,5 +1,5 @@
 /**
- * The DOM half of swiping (D89). Touch events only, so a mouse or trackpad is never affected. A gesture
+ * The DOM half of swiping (D94). Touch events only, so a mouse or trackpad is never affected. A gesture
  * starts undecided; it is claimed (and the page stops scrolling) only once it locks onto a direction the
  * handler accepts and nothing under the finger wants it for itself.
  */

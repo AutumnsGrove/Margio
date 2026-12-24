@@ -138,7 +138,7 @@ describe('a pass that records a refusal and then throws (issue #35)', () => {
   });
 });
 
-describe('going back (D89)', () => {
+describe('going back (D94)', () => {
   it('happy: returns through screens and settings pages', () => {
     const session = new InkSession();
     session.visit(session.place());
@@ -165,5 +165,129 @@ describe('going back (D89)', () => {
     const session = new InkSession();
     session.visit(session.place());
     expect(session.goBack()).toBe(false);
+  });
+});
+
+describe('dangling wikilinks and the picker (D88, D89)', () => {
+  type WikiSession = {
+    replica: IdbReplica;
+    client: import('../sync/client').SyncClient;
+    refreshNotes(): Promise<void>;
+  };
+  async function wikiSession(name: string) {
+    const replica = await IdbReplica.open(name, new IDBFactory());
+    await replica.transaction(async (tx) => {
+      await tx.putNote({
+        path: 'Inbox/Seed.md',
+        hash: 'h1',
+        content: 'Seed #tag\n',
+        updatedAt: 1,
+        deleted: false,
+        hasBody: true,
+      });
+    });
+    const client = new (await import('../sync/client')).SyncClient(
+      replica,
+      {
+        push: async () => {
+          throw new Error('offline');
+        },
+        since: async () => {
+          throw new Error('offline');
+        },
+        snapshot: async () => {
+          throw new Error('offline');
+        },
+        content: async () => {
+          throw new Error('offline');
+        },
+        contentsBatch: async () => {
+          throw new Error('offline');
+        },
+        blob: async () => {
+          throw new Error('offline');
+        },
+        putBlob: async () => {
+          throw new Error('offline');
+        },
+      },
+      (await import('../store/hash')).hashContent,
+    );
+    await client.init('dev-1', 'Test device');
+    const session = new InkSession();
+    const inner = session as unknown as WikiSession;
+    inner.replica = replica;
+    inner.client = client;
+    session.currentPath = 'Inbox/Seed.md';
+    await inner.refreshNotes();
+    return { session, inner, replica, client };
+  }
+
+  it('tapping a dangling link creates it in the source folder and opens it once (even on double tap)', async () => {
+    const { session, replica } = await wikiSession('wiki-create');
+    await Promise.all([session.openTarget('New note'), session.openTarget('New note')]);
+    expect(session.currentPath).toBe('Inbox/New note.md');
+    expect(session.notes.some((n) => n.path === 'Inbox/New note.md')).toBe(true);
+    const outbox = await replica.read((tx) => tx.outbox());
+    expect(outbox.filter((e) => e.op.kind === 'note.create')).toHaveLength(1);
+    expect(outbox[0]?.op.path).toBe('Inbox/New note.md');
+  });
+
+  it('uses the exact path for a path-qualified dangling link', async () => {
+    const { session, replica } = await wikiSession('wiki-path');
+    await session.openTarget('Projects/Ink/Sync');
+    expect(session.currentPath).toBe('Projects/Ink/Sync.md');
+    const note = await replica.read((tx) => tx.getNote('Projects/Ink/Sync.md'));
+    expect(note?.deleted).toBe(false);
+  });
+
+  it('creates a dangling link relative to the transcluded note that authored it', async () => {
+    const { session } = await wikiSession('wiki-source');
+    await session.openTarget('From embed', undefined, 'Projects/Embedder.md');
+    expect(session.currentPath).toBe('Projects/From embed.md');
+  });
+
+  it('refuses an invalid target and creates nothing', async () => {
+    const { session, replica } = await wikiSession('wiki-invalid');
+    await session.openTarget('../bad');
+    expect(session.toast?.message).toMatch(/valid note path|cannot contain/i);
+    expect((await replica.read((tx) => tx.outbox())).length).toBe(0);
+  });
+
+  it('resolves an alias target to the note that carries it', async () => {
+    const { session, inner, client } = await wikiSession('wiki-alias');
+    await client.create('Projects/Slow.md', '---\naliases: [Calm software]\n---\nBody\n');
+    await inner.refreshNotes();
+    await session.openTarget('calm software');
+    expect(session.currentPath).toBe('Projects/Slow.md');
+  });
+
+  it('offers local matches, attachment filenames for embeds, a create row and tags', async () => {
+    const { session, replica, client } = await wikiSession('wiki-picker');
+    await client.create('Projects/Slow.md', '---\naliases: [Calm]\n---\nSlow body #writing\n');
+    await replica.transaction(async (tx) => {
+      await tx.putAttachment({
+        path: 'attachments/trail.png',
+        hash: 'abc',
+        size: 3,
+        updatedAt: 2,
+        deleted: false,
+      });
+    });
+    await (session as unknown as WikiSession).refreshNotes();
+    const local = await session.pickerLocal('slo', false, 'Inbox/Seed.md');
+    expect(local.local[0]).toMatchObject({ type: 'note', path: 'Projects/Slow.md' });
+    expect(local.create).toBeDefined();
+    const existing = await session.pickerLocal('Slow', false, 'Inbox/Seed.md');
+    expect(existing.create).toBeUndefined();
+    const alias = await session.pickerLocal('calm', false, 'Inbox/Seed.md');
+    expect(alias.create).toBeUndefined();
+    const missing = await session.pickerLocal('tangent', false, 'Inbox/Seed.md');
+    expect(missing.create).toMatchObject({ type: 'create', path: 'Inbox/tangent.md' });
+    const embed = await session.pickerLocal('trail', true, 'Inbox/Seed.md');
+    expect(embed.local.some((o) => o.type === 'attachment' && o.insert === 'trail.png')).toBe(true);
+    expect(embed.create).toBeUndefined();
+    const tags = await session.pickerTags('wr', 'New #writing');
+    expect(tags.map((t) => t.insert)).toContain('writing');
   });
 });

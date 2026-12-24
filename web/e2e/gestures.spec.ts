@@ -34,7 +34,7 @@ async function swipe(target: Locator, dx: number, dy: number, fromX?: number): P
   );
 }
 
-test.describe('swipes (D89)', () => {
+test.describe('swipes (D94)', () => {
   test.skip(({ viewport }) => (viewport?.width ?? 1280) > 760, 'phone layout only');
 
   test('opens and closes both panels and goes back to the previous note', async ({

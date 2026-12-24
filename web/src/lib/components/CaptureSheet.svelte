@@ -88,7 +88,7 @@
     if (error === null) session.closeCapture();
   }
 
-  /** Swipe down to close, but never at the cost of typed words: those take Save or Close (D89). */
+  /** Swipe down to close, but never at the cost of typed words: those take Save or Close (D94). */
   const swipeDown = () =>
     dismissal(
       () => sheetEl,

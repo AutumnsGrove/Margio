@@ -177,12 +177,13 @@ const DEMOS = [
   ['storage-not-kept', 'Storage not kept', 'prefs'],
   ['first-sync-interrupted', 'First sync interrupted', 'firstsync'],
   ['update-failed', 'Update failed', 'updates'],
+  ['link-picker', 'Wikilink picker', 'editor'],
 ];
 
 const SCREENS = [
   { id: 'editor', group: 'Writing', label: 'Live preview',
     what: 'The default writing surface. Click any block to see its markdown; click away to see it rendered. The header has a quiet sync dot with copy link, a Live/Reading toggle, the title (tap it, or the overflow menu\'s Rename, to change the title; the title is the filename, G22) and an overflow menu for the rest. The menu\'s Delete note confirms once in a small dialog, then the toast offers Undo. Margin notes (the small numbers), a widget block, a tip callout and suggestion chips above the footer for contacts, bookmarks and related notes. The format bar above the text is the keyboard accessory on a phone. Properties edit in place (pencil on a row, Add property, remove with Undo; only the line you change is rewritten), and a remote image waits behind a Load button until you tap it.',
-    states: ['first-run'],
+    states: ['first-run', 'link-picker'],
     done: ['Margin notes are stored as standard footnotes, [^1] and a [^1]: line (D34).', 'No raw-source mode; Live preview and Reading only (D17).', 'Format bar on desktop and phone; suggestion chips appear only while typing is paused (D65).', 'Deleting a margin note renumbers the rest; properties edit in place; removing a property is Undo; remote images load one tap each (D65).', 'Note menu (D70): Rename from the title or the menu (incoming basename wikilinks are rewritten); Delete confirms once, tombstones the note and offers Undo in the toast. Trash comes with S8b.'],
     ask: [] },
   { id: 'reading', group: 'Writing', label: 'Reading mode',

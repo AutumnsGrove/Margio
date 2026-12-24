@@ -11,6 +11,7 @@ import {
   ImageWidget,
   MathWidget,
   MermaidWidget,
+  NoteEmbedWidget,
   RemoteImageWidget,
   TableWidget,
   TaskWidget,
@@ -94,6 +95,28 @@ describe('live preview decorations', () => {
     const embed = seen.find((s) => s.widget instanceof EmbedWidget)?.widget as EmbedWidget;
     expect(embed.target).toBe('trail.png');
     expect(embed.width).toBe(300);
+  });
+
+  it('renders a note embed as a card and marks a dangling wikilink', () => {
+    const doc = '![[Slow software]] and [[Missing]]\n\n';
+    let state = EditorState.create({ doc, extensions: livePreviewExtensions() });
+    state = state.update({ selection: EditorSelection.cursor(doc.length) }).state;
+    ensureSyntaxTree(state, state.doc.length, 5000);
+    const set = buildDecorations(state, [{ from: 0, to: state.doc.length }], {
+      renderMermaid: () => {},
+      isDangling: (target) => target === 'Missing',
+    });
+    const widgets: unknown[] = [];
+    set.between(0, state.doc.length, (_from, _to, value) => {
+      const spec = value.spec as { widget?: unknown };
+      if (spec.widget) widgets.push(spec.widget);
+    });
+    const embed = widgets.find((w) => w instanceof NoteEmbedWidget) as NoteEmbedWidget;
+    expect(embed.target).toBe('Slow software');
+    expect(embed.dangling).toBe(false);
+    const wiki = widgets.find((w) => w instanceof WikiLinkWidget) as WikiLinkWidget;
+    expect(wiki.target).toBe('Missing');
+    expect(wiki.dangling).toBe(true);
   });
 
   it('leaves a wikilink as source on the active line and inside code', () => {

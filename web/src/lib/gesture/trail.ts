@@ -1,4 +1,4 @@
-/** Where the person has been, so a swipe can go back (D89). Held in memory only; a reload starts fresh. */
+/** Where the person has been, so a swipe can go back (D94). Held in memory only; a reload starts fresh. */
 
 export interface Place {
   screen: string;

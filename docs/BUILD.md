@@ -88,7 +88,7 @@ SQL); `web/src/lib/sync` imports no Svelte/DOM module.
 ## 3. Data model (sketch — final columns at S3, rules stay)
 
 SQLite, `modernc.org/sqlite`, WAL, file mode `0600`, foreign keys on, `busy_timeout=5000`. Migrations are
-embedded (`internal/store/migrations/0001_init.sql`, …), append-only and positional; a typo in `0001` is
+embedded (`internal/store/migrations/0001_init.sql`, `0002_aliases.sql`, …), append-only and positional; a typo in `0001` is
 fixed before S3 lands, and after that only a new migration.
 
 ```sql
@@ -135,6 +135,10 @@ CREATE TABLE blobs (
   media_type TEXT NOT NULL,
   path       TEXT NOT NULL                   -- canonical on-disk path for GET /api/blobs/{hash}
 );
+
+-- Migration 0002 (S5, D89) adds frontmatter aliases as indexed link targets:
+--   CREATE TABLE note_aliases (path, alias, alias_fold, PRIMARY KEY (path, alias_fold));
+-- and backfills it for an existing vault.
 
 -- Markdown index: rebuildable, derived from note content, never the truth.
 CREATE TABLE links (
@@ -263,6 +267,7 @@ vault-relative with `/` separators, each segment URL-escaped.
 | `GET /api/tags` | identity | `{tags:[{tag, count}]}` |
 | `GET /api/links/{path}` | identity | `{outgoing:[{dst_raw, dst_path, kind}], backlinks:[{path, kind}]}` |
 | `GET /api/graph` | identity | `{nodes:[{path, title, folder, tags}], edges:[{source, target, kind}]}` — resolved links only. |
+| `GET /api/index/links` | identity | `{notes:[{path, aliases:[...], links:[{dst_raw, kind}]}]}` — every live note's raw links and aliases for the device-side link index (S5, D89); no-store, gzip-able. |
 | `GET /api/versions/{path}` | identity | `{versions:[{id, hash, size, ts, device, kind, parent_hash}]}`, newest first. |
 | `GET /api/contents/{hash}` | identity | Raw bytes of any stored note version (`text/markdown; charset=utf-8`) — the merge base/head/incoming. |
 | `POST /api/contents/batch` | identity + Origin | `{hashes:[...]}` (at most 100) → `{contents:[{hash, content}], missing:[hash]}`. Many note bodies in one gzipped response, for first sync and the phone's catch-up. A malformed hash is `invalid`; the response is capped at 8 MiB and a request that would exceed it returns what fits, with the rest in `missing`. Read-only. |
@@ -322,7 +327,7 @@ nicety and must not change the sync contract.
 
 ## 5. The sync client (DOM-free TS, `web/src/lib/sync`)
 
-- **Replica** in IndexedDB: `notes` (path, hash, content, updated_at, deleted), `blobs` (Blob by hash),
+- **Replica** in IndexedDB: `notes` (path, hash, content, updated_at, deleted), `blobs` (Blob by hash), `links` (D89),
   `outbox` (`seq` autoIncrement, `mutation_id`, kind, path, base_hash, content/blob, `status:
   pending|conflict`, conflict detail), `meta` (`deviceId`, `deviceName`, `lastMutationId`, `cursor`,
   `lastSyncedAt`). One module (`web/src/lib/store/`) owns the database name, version and migrations; the
@@ -691,6 +696,16 @@ land in. "Done when" is the gate — a slice is not done because the code exists
   chosen note or attachment, offers create-new when nothing matches, is fully keyboard-operable, and
   never traps the editor; tapping a dangling link creates and opens its note exactly once (including
   offline); Playwright states green.
+- **Landed 2026-12-24** (D89, D90): migration `0002` (`note_aliases`) and the in-memory `LinkResolver`
+  with shared Go/TS conformance fixtures (parse, tags, aliases, resolve, rewrite); incremental link
+  resolution and general move/rename rewriting (wikilinks, embeds and internal markdown links); device
+  link index sync (`GET /api/index/links`, replica v4 `links` store, local writes parsed in the same
+  transaction) with offline backlinks/links out; the `[[`/`![[` picker (local title/path + FTS5 body
+  search, attachment filenames for `![[`, create-new for `[[`, keyboard/touch/ARIA, viewport clamped),
+  `#` tag autocomplete, dangling-link visual affordance and tap-to-create in both modes, Reading-mode
+  `![[Note]]` transclusion with cycle/unheld guards and a live-preview embed card, heading anchors,
+  and the Drawer tag filter. 15 new Playwright cases across Chromium, WebKit and the phone (axe clean);
+  Go parser/store/sync tests and Vitest cover the rest.
 
 ### S6b — Search, quick switcher, command palette
 

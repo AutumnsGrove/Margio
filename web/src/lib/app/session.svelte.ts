@@ -19,6 +19,7 @@ import {
 } from './conflict';
 import { parseFrontmatter, removeProperty, setProperty, tidyFrontmatter } from '../frontmatter';
 import { deleteFootnote } from '../markdown/footnotes';
+import { createLinkResolver, type LinkFile, type LinkResolver } from '../markdown/resolve';
 import {
   appendBlock,
   captureBody,
@@ -38,14 +39,29 @@ import {
   type TodayInfo,
 } from './daily';
 import { foldPath, previewText, renameTarget, todayISO } from './paths';
+import {
+  createTargetFromLink,
+  localAttachmentOptions,
+  localNoteOptions,
+  finalPickerOptions,
+  type LinkFileLike,
+  type PickerOption,
+  type RemoteResult,
+} from './wiki';
 import { addTag, FLEETING_TAG, isFleeting, noteTags, removeTag } from './tags';
 import { Trail, type Place } from '../gesture/trail';
+import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 import { hashContent } from '../store/hash';
 import { IdbReplica, newDeviceId } from '../store/replica';
-import { SyncClient, type ClientSyncReport, type ResolutionChoice } from '../sync/client';
+import {
+  SyncClient,
+  touchedPaths,
+  type ClientSyncReport,
+  type ResolutionChoice,
+} from '../sync/client';
 import { SyncLoop, originLock } from '../sync/loop';
 import { recentPaths, textBytes, type SizingMode } from '../sync/sizing';
-import type { OutboxEntry, VersionRow } from '../sync/types';
+import type { AttachmentRecord, LinkIndexRecord, OutboxEntry, VersionRow } from '../sync/types';
 import { describeSyncFailure } from './syncstatus';
 import { canAutoUpdate, claimAutoUpdate, stillSafeToReload } from './updates';
 import { buildZip, exportName } from './zip';
@@ -132,6 +148,14 @@ export class InkSession {
   private loop: SyncLoop | null = null;
   private afterSyncWork: Promise<void> = Promise.resolve();
   private failureWork: Promise<void> = Promise.resolve();
+  private linkIndexSynced = false;
+  private pendingCreates = new SvelteMap<
+    string,
+    Promise<{ ok: true; path: string } | { ok: false; error: string }>
+  >();
+  private aliasesByPath = new SvelteMap<string, string[]>();
+  private resolverEpoch = 0;
+  private resolverCache: { epoch: number; resolver: LinkResolver } | null = null;
   private passSeq = 0;
   private saveTimer: ReturnType<typeof setTimeout> | null = null;
   private updateTimer: ReturnType<typeof setTimeout> | null = null;
@@ -160,6 +184,8 @@ export class InkSession {
   screen = $state<ScreenName>('note');
   moreOpen = $state(false);
   drawer = $state<false | { kind: 'notes' | 'links' }>(false);
+  /** Tag filter from the note list's Tags tab (D89); null when showing every note. */
+  tagFilter = $state<string | null>(null);
   noteTab = $state<NoteTab>('notes');
   syncDot = $state<SyncDot>('saved');
   /** Why the last sync failed, in words safe for Settings > Sync (issue #35). */
@@ -647,6 +673,9 @@ export class InkSession {
   private async afterSync(report: ClientSyncReport): Promise<void> {
     this.syncReason = null;
     this.syncRetryable = true;
+    if (!this.linkIndexSynced || report.pulled > 0 || report.pushed > 0 || report.resynced) {
+      await this.refreshLinkIndex();
+    }
     if (report.pulled > 0 || report.pushed > 0 || report.resynced) {
       await this.hydrateWanted();
       await this.refreshTags();
@@ -712,6 +741,44 @@ export class InkSession {
     }
   }
 
+  /**
+   * Restocks the device link index from GET /api/index/links (D89). Paths with pending outbox entries
+   * keep their locally parsed rows until they resolve; every other path follows the server.
+   */
+  private async refreshLinkIndex(): Promise<void> {
+    if (!this.api || !this.replica) return;
+    try {
+      const res = await this.api.linkIndex();
+      const replica = this.replica;
+      await replica.transaction(async (tx) => {
+        const pending = touchedPaths(await tx.outbox());
+        const server = new SvelteMap(res.notes.map((n) => [n.path, n]));
+        for (const rec of await tx.allLinkIndex()) {
+          if (!pending.has(rec.path) && !server.has(rec.path)) await tx.deleteLinkIndex(rec.path);
+        }
+        for (const n of res.notes) {
+          if (pending.has(n.path)) continue;
+          await tx.putLinkIndex({
+            path: n.path,
+            aliases: Array.isArray(n.aliases) ? n.aliases : [],
+            links: (Array.isArray(n.links) ? n.links : []) as LinkIndexRecord['links'],
+          });
+        }
+      });
+      this.linkIndexSynced = true;
+      await this.loadAliasesFromReplica();
+    } catch {
+      // offline or the server is down: the replica's index stays what this device has
+    }
+  }
+
+  private async loadAliasesFromReplica(): Promise<void> {
+    if (!this.replica) return;
+    const rows = await this.replica.read((tx) => tx.allLinkIndex());
+    this.aliasesByPath = new SvelteMap(rows.map((r) => [r.path, r.aliases ?? []]));
+    this.resolverEpoch++;
+  }
+
   /** Reads the outbox: unresolved conflicts for the banners, and the oldest wait for the warning (D79). */
   async refreshOutbox(): Promise<void> {
     if (!this.replica) return;
@@ -742,6 +809,9 @@ export class InkSession {
     if (!this.replica) return;
     const local = await this.replica.read((tx) => tx.allNotes());
     const attachments = await this.replica.read((tx) => tx.allAttachments());
+    const linkIndex = await this.replica.read((tx) => tx.allLinkIndex());
+    this.aliasesByPath = new SvelteMap(linkIndex.map((r) => [r.path, r.aliases ?? []]));
+    this.resolverEpoch++;
     const live = local.filter((n) => !n.deleted && !n.path.startsWith('_ink/'));
     this.notes = live
       .map((n) => ({
@@ -750,7 +820,7 @@ export class InkSession {
         size: n.hasBody === false ? 0 : n.content.length,
         updated_at: n.updatedAt,
         title: titleOf(n.path),
-        tags: n.tags ?? noteTags(n.content),
+        tags: n.hasBody === false ? (n.tags ?? []) : noteTags(n.content),
       }))
       .sort((a, b) => b.updated_at - a.updated_at);
     const heldPaths = live.filter((n) => n.hasBody !== false).map((n) => n.path);
@@ -854,26 +924,314 @@ export class InkSession {
     await this.loadLinks(path);
   }
 
-  /** Follows a wikilink target: a path or a note title, by path or basename (D10). */
-  async openTarget(target: string): Promise<void> {
-    const wanted = target.replace(/\.md$/i, '').toLowerCase();
-    const match = this.notes.find(
-      (n) => n.path.toLowerCase() === `${wanted}.md` || n.title.toLowerCase() === wanted,
-    );
-    if (!match) {
-      this.toast = { message: `No note called ${target} yet` };
+  /** A cached resolver over the replica's live notes and their aliases (D89). */
+  private noteResolver(): LinkResolver {
+    if (this.resolverCache && this.resolverCache.epoch === this.resolverEpoch) {
+      return this.resolverCache.resolver;
+    }
+    const files: LinkFile[] = this.notes
+      .filter((n) => !n.path.startsWith('_ink/'))
+      .map((n) => ({ path: n.path, kind: 'note', aliases: this.aliasesByPath.get(n.path) ?? [] }));
+    const resolver = createLinkResolver(files);
+    this.resolverCache = { epoch: this.resolverEpoch, resolver };
+    return resolver;
+  }
+
+  /** Resolves a wikilink target among live notes (path, basename or alias) without touching the network. */
+  resolveTargetPath(target: string, sourcePath = this.currentPath ?? ''): string | undefined {
+    return this.noteResolver().resolve(sourcePath, target);
+  }
+
+  /** True when a wikilink target has no live note: shown as dangling and creates on tap (D89). */
+  isDanglingTarget(target: string, sourcePath = this.currentPath ?? ''): boolean {
+    return this.resolveTargetPath(target, sourcePath) === undefined;
+  }
+
+  /** Follows a wikilink target; a dangling one creates and opens the note (D88, D89). */
+  async openTarget(target: string, heading?: string, sourcePath?: string): Promise<void> {
+    const raw = target.trim();
+    const source = sourcePath ?? this.currentPath ?? '';
+    const match = this.resolveTargetPath(raw, source);
+    if (match) {
+      await this.openNote(match);
+      if (heading) this.requestHeadingScroll(heading);
       return;
     }
-    await this.openNote(match.path);
+    if (!this.client) {
+      this.toast = { message: 'Notes cannot be created yet.' };
+      return;
+    }
+    const create = createTargetFromLink(raw, source);
+    if (!create.ok) {
+      this.toast = { message: create.error };
+      return;
+    }
+    const existing = this.notes.find((n) => foldPath(n.path) === foldPath(create.path));
+    if (existing) {
+      await this.openNote(existing.path);
+      if (heading) this.requestHeadingScroll(heading);
+      return;
+    }
+    const result = await this.createNoteForLink(raw, source);
+    if (!result.ok) {
+      this.toast = { message: result.error };
+      return;
+    }
+    await this.openNote(result.path);
+    if (heading) this.requestHeadingScroll(heading);
+  }
+
+  /**
+   * Creates the note a dangling link or the picker's create row names, deduped per target (D89): a
+   * second tap while the first is in flight awaits the same create, then opens it.
+   */
+  private createNoteForLink(
+    rawTarget: string,
+    sourcePath?: string,
+  ): Promise<{ ok: true; path: string } | { ok: false; error: string }> {
+    if (!this.client) return Promise.resolve({ ok: false, error: 'Notes cannot be created yet.' });
+    const create = createTargetFromLink(rawTarget, sourcePath ?? this.currentPath ?? '');
+    if (!create.ok) return Promise.resolve(create);
+    const existing = this.notes.find((n) => foldPath(n.path) === foldPath(create.path));
+    if (existing) return Promise.resolve({ ok: true as const, path: existing.path });
+    const key = foldPath(create.path);
+    const pending = this.pendingCreates.get(key);
+    if (pending) return pending;
+    const work = (async (): Promise<{ ok: true; path: string } | { ok: false; error: string }> => {
+      try {
+        const row = this.replica
+          ? await this.replica.read((tx) => tx.getNote(create.path))
+          : undefined;
+        if (!row || row.deleted) await this.client!.create(create.path, '');
+      } catch {
+        return { ok: false as const, error: `"${create.title}" could not be created.` };
+      }
+      await this.refreshNotes();
+      const online = typeof navigator === 'undefined' || navigator.onLine;
+      this.toast = {
+        message: online
+          ? `Created "${create.title}"`
+          : 'Saved on this device, will send when online',
+      };
+      this.pushSoon();
+      return { ok: true as const, path: create.path };
+    })();
+    this.pendingCreates.set(key, work);
+    void work.finally(() => this.pendingCreates.delete(key));
+    return work;
+  }
+
+  /** Creates the note named by the picker's create row without navigating (D89). */
+  async createLinkedNote(
+    rawTarget: string,
+  ): Promise<{ ok: true; path: string } | { ok: false; error: string }> {
+    return this.createNoteForLink(rawTarget);
+  }
+
+  private async pickerData(): Promise<{
+    notes: NoteSummary[];
+    attachments: AttachmentRecord[];
+    files: LinkFileLike[];
+    resolver: LinkResolver;
+  }> {
+    const notes = this.notes.filter((n) => !n.path.startsWith('_ink/'));
+    let attachments: AttachmentRecord[] = [];
+    if (this.replica) {
+      try {
+        attachments = (await this.replica.read((tx) => tx.allAttachments())).filter(
+          (a) => !a.deleted,
+        );
+      } catch {
+        attachments = [];
+      }
+    }
+    const files: LinkFileLike[] = [
+      ...notes.map((n) => ({ path: n.path, kind: 'note' })),
+      ...attachments.map((a) => ({ path: a.path, kind: 'attachment' })),
+    ];
+    const resolver = createLinkResolver(
+      files.map((f) => ({
+        ...f,
+        aliases: f.kind === 'note' ? (this.aliasesByPath.get(f.path) ?? []) : [],
+      })),
+    );
+    return { notes, attachments, files, resolver };
+  }
+
+  /** Immediate local picker matches by title/path (and attachment filenames for ![[), plus a create row. */
+  async pickerLocal(
+    query: string,
+    embed: boolean,
+    sourcePath: string | null,
+  ): Promise<{ local: PickerOption[]; create?: PickerOption; files: LinkFileLike[] }> {
+    const data = await this.pickerData();
+    const local = localNoteOptions(query, data.notes, data.files, embed ? 8 : 12);
+    if (embed) {
+      const atts = localAttachmentOptions(query, data.attachments, data.files, 8);
+      const seen = new SvelteSet(local.map((o) => o.path));
+      for (const a of atts) if (!seen.has(a.path)) local.push(a);
+    }
+    const trimmed = query.trim();
+    let create: PickerOption | undefined;
+    if (!embed && trimmed !== '') {
+      const src = sourcePath ?? this.currentPath ?? '';
+      const target = createTargetFromLink(trimmed, src);
+      if (target.ok && data.resolver.resolve(src, trimmed) === undefined) {
+        create = {
+          type: 'create',
+          title: `Create note "${trimmed}"`,
+          path: target.path,
+          insert: target.target,
+        };
+      }
+    }
+    return { local, create, files: data.files };
+  }
+
+  /** FTS5 body matches from the server for the picker (online only; local matching is instant). */
+  async pickerRemote(query: string): Promise<RemoteResult[]> {
+    const q = query.trim();
+    if (!q || !this.api) return [];
+    try {
+      const res = await this.api.search({ q, limit: 8 });
+      return res.results.map((r) => ({ path: r.path, title: r.title, snippet: r.snippet }));
+    } catch {
+      return [];
+    }
+  }
+
+  /** Combines local + remote picker options and pins a create row at the tail (D89). */
+  pickerMerge(
+    local: readonly PickerOption[],
+    remote: readonly RemoteResult[],
+    files: readonly LinkFileLike[],
+    create: PickerOption | undefined,
+  ): PickerOption[] {
+    return finalPickerOptions(local, remote, files, create);
+  }
+
+  /** Tag autocomplete options from the replica's tag rows and the open note's current words. */
+  async pickerTags(query: string, currentContent: string): Promise<PickerOption[]> {
+    const q = query.trim().toLowerCase();
+    const counts = new SvelteMap<string, number>();
+    const add = (tag: string) => counts.set(tag, (counts.get(tag) ?? 0) + 1);
+    for (const n of this.notes) for (const t of n.tags) add(t);
+    for (const t of noteTags(currentContent)) add(t);
+    const tags = [...counts.keys()].filter(
+      (t) =>
+        t.toLowerCase() !== q &&
+        (q === '' || t.toLowerCase().startsWith(q) || t.toLowerCase().includes(q)),
+    );
+    tags.sort((a, b) => {
+      const aPrefix = q !== '' && a.toLowerCase().startsWith(q) ? 0 : 1;
+      const bPrefix = q !== '' && b.toLowerCase().startsWith(q) ? 0 : 1;
+      return aPrefix - bPrefix || (counts.get(b) ?? 0) - (counts.get(a) ?? 0) || a.localeCompare(b);
+    });
+    return tags.slice(0, 12).map((tag) => ({
+      type: 'tag' as const,
+      title: `#${tag}`,
+      insert: tag,
+    }));
+  }
+
+  /** Renders one `![[Note]]` transclusion: resolves the target and reads its body if held (D89). */
+  async embedNote(
+    target: string,
+    sourcePath?: string,
+  ): Promise<{ path: string; title: string; content: string | null } | undefined> {
+    const path = this.resolveTargetPath(target, sourcePath ?? this.currentPath ?? '');
+    if (!path) return undefined;
+    let content: string | null = null;
+    if (this.replica) {
+      const row = await this.replica.read((tx) => tx.getNote(path));
+      if (row && !row.deleted) {
+        if (row.hasBody !== false) content = row.content;
+        else if (this.client) {
+          try {
+            content = await this.client.openBody(path);
+          } catch {
+            content = null;
+          }
+        }
+      }
+    }
+    return { path, title: titleOf(path), content };
+  }
+
+  /** Filters the Notes list to one tag; selecting the same tag again clears it (D89). */
+  selectTag(tag: string): void {
+    const next = tag.toLowerCase();
+    this.tagFilter = this.tagFilter === next ? null : next;
+    this.noteTab = 'notes';
+  }
+
+  clearTagFilter(): void {
+    this.tagFilter = null;
+  }
+
+  /** Heading anchor requests from a `[[Note#Heading]]` link; the editor/reading pane scrolls on change. */
+  headingJump = $state<{ heading: string; nonce: number } | null>(null);
+
+  requestHeadingScroll(heading: string): void {
+    const clean = heading.trim();
+    if (clean === '') return;
+    this.headingJump = { heading: clean, nonce: (this.headingJump?.nonce ?? 0) + 1 };
   }
 
   async loadLinks(path: string): Promise<void> {
+    if (this.replica) {
+      try {
+        this.links = await this.localLinks(path);
+        return;
+      } catch {
+        // fall back to the server when the replica read failed
+      }
+    }
     if (!this.api) return;
     try {
       this.links = await this.api.links(path);
     } catch {
       this.links = null;
     }
+  }
+
+  /** Backlinks and links out computed from the replica's synced link index, so they work offline (D89). */
+  private async localLinks(path: string): Promise<LinkInfo> {
+    const replica = this.replica;
+    if (!replica) throw new Error('no replica');
+    const data = await replica.read(async (tx) => ({
+      notes: await tx.allNotes(),
+      attachments: await tx.allAttachments(),
+      index: await tx.allLinkIndex(),
+    }));
+    const byPath = new SvelteMap(data.index.map((r) => [r.path, r]));
+    const live = new SvelteSet<string>();
+    const files: LinkFile[] = [];
+    for (const n of data.notes) {
+      if (n.deleted) continue;
+      live.add(n.path);
+      files.push({ path: n.path, kind: 'note', aliases: byPath.get(n.path)?.aliases ?? [] });
+    }
+    for (const a of data.attachments) {
+      if (!a.deleted) files.push({ path: a.path, kind: 'attachment' });
+    }
+    const resolver = createLinkResolver(files);
+    const outgoing = (byPath.get(path)?.links ?? []).map((l) => ({
+      dst_raw: l.dst_raw,
+      dst_path: resolver.resolve(path, l.dst_raw) ?? null,
+      kind: l.kind,
+    }));
+    const back = new SvelteMap<string, { path: string; kind: string }>();
+    for (const rec of data.index) {
+      if (!live.has(rec.path)) continue;
+      for (const l of rec.links) {
+        if (resolver.resolve(rec.path, l.dst_raw) === path) {
+          // One backlink row per source note (the UI lists a note once even if it links several ways).
+          if (!back.has(rec.path)) back.set(rec.path, { path: rec.path, kind: l.kind });
+        }
+      }
+    }
+    return { outgoing, backlinks: [...back.values()].sort((a, b) => a.path.localeCompare(b.path)) };
   }
 
   /** Called on every editor change: shows a chip after a pause, saves 500 ms after the last keystroke. */
@@ -1233,6 +1591,8 @@ export class InkSession {
     } catch {
       return 'That note could not be moved.';
     }
+    // A filed note keeps its place in the history under its new path (D94).
+    if (moves) this.trail.rename(path, target);
     const now = Date.now();
     this.notes = this.notes
       .map((n) =>
@@ -1280,6 +1640,8 @@ export class InkSession {
     } catch {
       return 'That note could not be moved.';
     }
+    // A filed note keeps its place in the history under its new path (D94).
+    if (moves) this.trail.rename(path, target);
     const now = Date.now();
     this.notes = this.notes
       .map((n) =>
@@ -1946,7 +2308,7 @@ export class InkSession {
     this.moreOpen = false;
   }
 
-  // --- going back (D89) ---------------------------------------------------------------------------------
+  // --- going back (D94) ---------------------------------------------------------------------------------
 
   /** What is on the main column now, as a place a swipe can return to. */
   place(): Place {

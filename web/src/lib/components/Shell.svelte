@@ -41,7 +41,7 @@
   /** How close to the left edge a swipe must start to mean "back" from a note. */
   const EDGE = 28;
 
-  // Every place the main column shows is remembered, however it was reached (D89).
+  // Every place the main column shows is remembered, however it was reached (D94).
   $effect(() => {
     if (session.booting) return;
     const place = session.place();
@@ -49,7 +49,7 @@
   });
 
   /**
-   * Swipes on the page itself (D89). Right goes back: from anywhere on a side screen, from the left edge
+   * Swipes on the page itself (D94). Right goes back: from anywhere on a side screen, from the left edge
    * on a note or a day. Otherwise right opens the note list and left opens the note's links.
    */
   function navigate(target: Element, x: number): Gesture | null {

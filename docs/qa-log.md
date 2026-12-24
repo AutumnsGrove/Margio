@@ -611,11 +611,23 @@ Her note while planning what comes next:
 command-palette overlay under the cursor searching notes/files via FTS5 (and the replica offline), with a
 create-new row when nothing matches. Planned into S5/S6b in PLAN.md and docs/BUILD.md.
 
-## Round 23 — 2026-12-24 — swipes on the phone
+## Round 23 — 2026-12-24 — the S5 plan review
+
+Asked after PR #38 merged, before S5 code:
+
+- **Scope:** "Full S5 slice" — everything in the reviewed plan, ahead of S3b import.
+- **Offline backlinks on a medium phone:** "Sync full link index" — complete backlinks offline, accepting
+  the replica/sync work; not the partial-held-bodies option.
+- **`![[Note]]` transclusion:** "Inline in Reading, card in editor" — Reading renders the body inline;
+  live preview shows a compact embed card.
+
+→ D89.
+
+## Round 24 — 2026-12-24 — swipes on the phone
 
 Her note while going around the app:
 
 > "there's no way to swipe to go to the previous panel. I feel like that's a super standard feature in Obsidian. ... Being able to swipe to bring in menus, that sort of thing. Swipe down to close things. And yet, I can't do any of that on the app. Let's see if we can add as much of this as we can."
 
-→ D89: swipe right goes back, swipes open and close the note list and links panels, and swipe down closes the
+→ D94: swipe right goes back, swipes open and close the note list and links panels, and swipe down closes the
 capture sheet without ever dropping typed words.
