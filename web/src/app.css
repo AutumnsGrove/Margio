@@ -980,6 +980,57 @@ pre.mermaid {
   color: var(--ink-faint);
 }
 
+/* The Folders tab: an expandable row per folder with its notes beneath (D96). */
+.folder-line {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding-right: 6px;
+  border-bottom: 1px solid var(--rule);
+}
+.folder-line:hover {
+  background: var(--hover);
+}
+.folder-row {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 4px;
+  text-align: left;
+  color: var(--ink);
+}
+.folder-row .t {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.folder-row .n {
+  margin-left: auto;
+  padding-left: 8px;
+  color: var(--ink-dim);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.folder-add {
+  flex: none;
+  min-width: 44px;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--ink-dim);
+}
+.folder-add:hover {
+  color: var(--ink);
+}
+.folder-notes .note-item {
+  border-bottom: none;
+}
+
 /* The footer: backlinks strip and the note menu */
 .foot {
   flex: none;
