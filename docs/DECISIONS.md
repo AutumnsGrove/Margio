@@ -1783,6 +1783,8 @@ Settled 2026-12-24, S3b plan reviewed and approved with the skip rule ("all hidd
 - **One write path.** Notes are written through `sync.Engine.ApplyLocal` with the `import` device: one
   create version and one log row each, identical content is a no-op so a rerun writes no versions, a
   failure stops the run, and a rerun picks up what is missing. `-mode attachments` is refused until S3c.
+- **Dataview blocks counted include `dataviewjs`.** The counter matches a fence whose info word is
+  `dataview` or `dataviewjs` (her vault's blocks are the JS kind); the fences are left verbatim.
 - **The report covers every non-colliding source note**, including ones already identical in the vault,
   so a rerun still names its unresolved links and dataview blocks. Unresolved links resolve against the
   source notes, the vault's existing note paths and the existing notes' frontmatter aliases.

@@ -314,8 +314,8 @@ func looksAttachment(dst string) bool {
 	return ext != "" && !strings.EqualFold(ext, ".md")
 }
 
-// countDataviewBlocks counts fenced `dataview` blocks in a note; the importer leaves them as fences
-// and only reports how many there are.
+// countDataviewBlocks counts fenced `dataview` and `dataviewjs` blocks in a note; the importer leaves
+// them as fences and only reports how many there are.
 func countDataviewBlocks(content string) int {
 	lines := strings.Split(content, "\n")
 	var fenceChar byte
@@ -332,8 +332,8 @@ func countDataviewBlocks(content string) int {
 				continue
 			}
 			fenceChar, fenceLen = ch, n
-			info := strings.ToLower(strings.TrimSpace(trimmed[n:]))
-			if info == "dataview" || strings.HasPrefix(info, "dataview ") {
+			fields := strings.Fields(strings.ToLower(trimmed[n:]))
+			if len(fields) > 0 && (fields[0] == "dataview" || fields[0] == "dataviewjs") {
 				blocks++
 			}
 			continue
