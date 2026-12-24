@@ -1675,3 +1675,20 @@ Settled 2026-12-24 from pi-review on PR #39:
   and removes the previous view's scroll/resize listeners, so a stale trigger cannot insert into a new note.
 - **Path-qualified create targets ending in `.md` work.** `createTargetFromLink` strips `.md` before splitting
   segments, so `[[Projects/Ink/Sync.md]]` creates `Projects/Ink/Sync.md` like the extensionless spelling.
+
+## D92 — S5 review follow-up: self-links, batched edits and async picker accepts
+
+Settled 2026-12-24 from pi-review's second pass on PR #39:
+
+- **Self-link rewrite resolves from both sides of the move.** `vault.RewriteMovedLinksFrom` takes a pre
+  and post source path; the moved note uses `oldPath` before and `newPath` after, so a rename whose old
+  folder holds another note with the new title still rewrites the self-link, and a folder move that keeps
+  the title does not rewrite a still-valid basename link.
+- **The move result names the post-rewrite head, and queued ops in the same push batch are rebased.** A
+  `Push` call carries a per-batch map of destination rewrites; a later `note.update` on that destination
+  with the pre-rewrite `base_hash` has its mechanical self-link rewrite applied to the edited content and
+  is accepted against the rewritten head (delete/move ops just remap the base hash). The move result's
+  `HeadHash` is the rewritten head so clients see the server's real state.
+- **An in-flight create acceptance is tied to its view.** `EditorPane.accept` captures the `EditorView` and
+  picker token; if a note switch or dismissal changes either before `createLinkedNote` resolves, the old
+  trigger is not inserted into the new note.

@@ -58,6 +58,10 @@ func TestMoveRewritesIncomingBasenameLinks(t *testing.T) {
 	if res.Result != ResultOK || res.ToPath != "Projects/New ideas.md" {
 		t.Fatalf("move = %+v", res)
 	}
+	selfHash := Hash("The note itself links [[New ideas]] and stays as written.\n")
+	if res.HeadHash != selfHash {
+		t.Errorf("move result head = %s, want the rewritten self-link hash %s", res.HeadHash, selfHash)
+	}
 
 	// The moved note's own self-link is rewritten to its new title, and the source is a tombstone.
 	if got := f.liveContent("Projects/New ideas.md"); got != "The note itself links [[New ideas]] and stays as written.\n" {
@@ -329,5 +333,56 @@ func TestMoveRewritesPathQualifiedAndMarkdownLinks(t *testing.T) {
 	}
 	if got := len(f.sinceAll()[headBefore:]); got != 2 {
 		t.Errorf("log rows after move + one rewrite = %d, want 2", got)
+	}
+}
+
+func TestMoveSelfLinkRewritesAtDestinationRanking(t *testing.T) {
+	f := newFixture(t, "epoch-1")
+	a := f.device("dev-a", "Mac")
+	h := a.create("a/Old.md", "Self [[Old]] and [[Old|shown]].\n")
+	a.create("a/New.md", "other new\n")
+	res := a.push(a.op(Op{Kind: KindMove, Path: "a/Old.md", ToPath: "b/New.md", BaseHash: h}))[0]
+	if res.Result != ResultOK || res.HeadHash != Hash("Self [[New]] and [[New|shown]].\n") {
+		t.Fatalf("move across a colliding old folder = %+v", res)
+	}
+	if got := f.liveContent("b/New.md"); got != "Self [[New]] and [[New|shown]].\n" {
+		t.Errorf("moved note = %q, want the self-link rewritten from the new folder", got)
+	}
+
+	// A folder move that keeps the title leaves a still-valid basename self-link alone even when the old
+	// folder has a same-named note elsewhere whose shorter path would win from the old source path.
+	h2 := a.create("a/Keep.md", "Self [[Keep]].\n")
+	a.create("a2/Keep.md", "shorter same-title note\n")
+	res = a.push(a.op(Op{Kind: KindMove, Path: "a/Keep.md", ToPath: "Projects/Keep.md", BaseHash: h2}))[0]
+	if res.Result != ResultOK {
+		t.Fatalf("folder move = %+v", res)
+	}
+	if got := f.liveContent("Projects/Keep.md"); got != "Self [[Keep]].\n" {
+		t.Errorf("folder-moved self-link rewritten: %q", got)
+	}
+}
+
+func TestMoveReconcilesQueuedUpdateOnRewrittenDestination(t *testing.T) {
+	f := newFixture(t, "epoch-1")
+	a := f.device("dev-a", "Mac")
+	h := a.create("a/Old.md", "Original [[Old]].\n")
+	// The device moved offline, then edited the destination based on the pre-rewrite destination hash.
+	edited := "Edited offline [[Old]] and more.\n"
+	res := a.push(
+		a.op(Op{Kind: KindMove, Path: "a/Old.md", ToPath: "b/New.md", BaseHash: h}),
+		a.op(Op{Kind: KindUpdate, Path: "b/New.md", BaseHash: h, Content: edited}),
+	)
+	if res[0].Result != ResultOK || res[1].Result != ResultOK {
+		t.Fatalf("move + queued edit = %+v, want both ok", res)
+	}
+	want := "Edited offline [[New]] and more.\n"
+	if got := f.liveContent("b/New.md"); got != want {
+		t.Errorf("destination = %q, want %q", got, want)
+	}
+	if res[1].HeadHash != Hash(want) {
+		t.Errorf("update result head = %s, want %s", res[1].HeadHash, Hash(want))
+	}
+	if got := f.versions("b/New.md"); len(got) < 3 {
+		t.Errorf("destination versions = %+v, want move + self rewrite + edit", got)
 	}
 }

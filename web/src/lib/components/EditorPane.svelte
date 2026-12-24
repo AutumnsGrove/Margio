@@ -194,12 +194,19 @@
     const trigger = pickerTrigger;
     if (!option || !trigger || !view) return;
     if (option.type === 'create') {
+      // A create round-trip is async: the editor may be remounted on another note before it resolves,
+      // so only insert into the view/token that accepted this row.
+      const acceptedView = view;
+      const acceptedToken = pickerToken;
       void session.createLinkedNote(option.insert).then((res) => {
         if (!res.ok) {
-          session.toast = { message: res.error };
-          closePicker();
+          if (pickerToken === acceptedToken) {
+            session.toast = { message: res.error };
+            closePicker();
+          }
           return;
         }
+        if (view !== acceptedView || pickerToken !== acceptedToken) return;
         insertAccept(trigger, option.insert);
       });
       return;

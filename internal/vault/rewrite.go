@@ -161,6 +161,13 @@ func rewriteBrackets(inner, oldTitle, newTitle string) (string, bool) {
 // including aliases, headings, embed widths and markdown link titles. Frontmatter, fenced code and inline
 // code are skipped.
 func RewriteMovedLinks(content, srcPath, oldPath, newPath string, pre, post *LinkResolver) string {
+	return RewriteMovedLinksFrom(content, srcPath, srcPath, oldPath, newPath, pre, post)
+}
+
+// RewriteMovedLinksFrom is RewriteMovedLinks for a note that itself moved: its links resolved from
+// preSrcPath before the move and are checked from postSrcPath afterwards (D91). For a moved note's own
+// content the two are oldPath and newPath; for another note they are both its unchanged path.
+func RewriteMovedLinksFrom(content, preSrcPath, postSrcPath, oldPath, newPath string, pre, post *LinkResolver) string {
 	if content == "" || pre == nil || post == nil || oldPath == newPath {
 		return content
 	}
@@ -194,14 +201,14 @@ func RewriteMovedLinks(content, srcPath, oldPath, newPath string, pre, post *Lin
 			i = rawEnd
 			continue
 		}
-		b.WriteString(rewriteMovedLine(text, srcPath, oldPath, newPath, pre, post))
+		b.WriteString(rewriteMovedLine(text, preSrcPath, postSrcPath, oldPath, newPath, pre, post))
 		b.WriteString(eol)
 		i = rawEnd
 	}
 	return b.String()
 }
 
-func rewriteMovedLine(line, srcPath, oldPath, newPath string, pre, post *LinkResolver) string {
+func rewriteMovedLine(line, preSrcPath, postSrcPath, oldPath, newPath string, pre, post *LinkResolver) string {
 	var b strings.Builder
 	b.Grow(len(line))
 	for i := 0; i < len(line); {
@@ -217,7 +224,7 @@ func rewriteMovedLine(line, srcPath, oldPath, newPath string, pre, post *LinkRes
 			i += run
 		case strings.HasPrefix(line[i:], "![["):
 			if inner, end, ok := bracketInner(line, i+3); ok {
-				out, changed := rewriteWikiTarget(inner, srcPath, oldPath, newPath, pre, post)
+				out, changed := rewriteWikiTarget(inner, preSrcPath, postSrcPath, oldPath, newPath, pre, post)
 				if changed {
 					b.WriteString("![[")
 					b.WriteString(out)
@@ -232,7 +239,7 @@ func rewriteMovedLine(line, srcPath, oldPath, newPath string, pre, post *LinkRes
 			i += 3
 		case strings.HasPrefix(line[i:], "[["):
 			if inner, end, ok := bracketInner(line, i+2); ok {
-				out, changed := rewriteWikiTarget(inner, srcPath, oldPath, newPath, pre, post)
+				out, changed := rewriteWikiTarget(inner, preSrcPath, postSrcPath, oldPath, newPath, pre, post)
 				if changed {
 					b.WriteString("[[")
 					b.WriteString(out)
@@ -246,7 +253,7 @@ func rewriteMovedLine(line, srcPath, oldPath, newPath string, pre, post *LinkRes
 			b.WriteString("[[")
 			i += 2
 		case line[i] == '[':
-			if rep, end, ok := rewriteMdAt(line, i, srcPath, oldPath, newPath, pre, post); ok {
+			if rep, end, ok := rewriteMdAt(line, i, preSrcPath, postSrcPath, oldPath, newPath, pre, post); ok {
 				b.WriteString(rep)
 				i = end
 				continue
@@ -270,16 +277,16 @@ func bracketInner(line string, from int) (inner string, end int, ok bool) {
 	return line[from:closeStart], closeStart + 2, true
 }
 
-func rewriteWikiTarget(inner, srcPath, oldPath, newPath string, pre, post *LinkResolver) (string, bool) {
+func rewriteWikiTarget(inner, preSrcPath, postSrcPath, oldPath, newPath string, pre, post *LinkResolver) (string, bool) {
 	head, tail := inner, ""
 	if cut := strings.IndexAny(inner, "|#^"); cut >= 0 {
 		head, tail = inner[:cut], inner[cut:]
 	}
 	trimmed := strings.TrimSpace(head)
-	if trimmed == "" || pre.Resolve(srcPath, trimmed) != oldPath {
+	if trimmed == "" || pre.Resolve(preSrcPath, trimmed) != oldPath {
 		return inner, false
 	}
-	candidate, changed := movedLinkTarget(trimmed, srcPath, oldPath, newPath, post)
+	candidate, changed := movedLinkTarget(trimmed, postSrcPath, oldPath, newPath, post)
 	if !changed || candidate == trimmed {
 		return inner, false
 	}
@@ -289,7 +296,7 @@ func rewriteWikiTarget(inner, srcPath, oldPath, newPath string, pre, post *LinkR
 
 // movedLinkTarget computes the replacement target for a raw LOCK that resolved to oldPath, or returns the
 // unchanged raw with changed=false when no rewrite is needed or the replacement would resolve elsewhere.
-func movedLinkTarget(raw, srcPath, oldPath, newPath string, post *LinkResolver) (string, bool) {
+func movedLinkTarget(raw, postSrcPath, oldPath, newPath string, post *LinkResolver) (string, bool) {
 	oldTitle, newTitle := Title(oldPath), Title(newPath)
 	suffix := ""
 	if strings.HasSuffix(strings.ToLower(raw), ".md") {
@@ -297,17 +304,17 @@ func movedLinkTarget(raw, srcPath, oldPath, newPath string, post *LinkResolver) 
 	}
 	if strings.Contains(raw, "/") {
 		candidate := strings.TrimSuffix(newPath, ".md") + suffix
-		if post.Resolve(srcPath, candidate) != newPath {
+		if post.Resolve(postSrcPath, candidate) != newPath {
 			return raw, false
 		}
 		return candidate, candidate != raw
 	}
 	if oldTitle == newTitle {
-		if post.Resolve(srcPath, raw) == newPath {
+		if post.Resolve(postSrcPath, raw) == newPath {
 			return raw, false
 		}
 		candidate := strings.TrimSuffix(newPath, ".md") + suffix
-		if post.Resolve(srcPath, candidate) != newPath {
+		if post.Resolve(postSrcPath, candidate) != newPath {
 			return raw, false
 		}
 		return candidate, candidate != raw
@@ -318,11 +325,11 @@ func movedLinkTarget(raw, srcPath, oldPath, newPath string, post *LinkResolver) 
 	}
 	// An alias target that still resolves to the moved note needs no rewrite; only a basename spelling
 	// of the old title is rewritten (renames and case-only renames).
-	if !strings.EqualFold(rawTitle, oldTitle) && post.Resolve(srcPath, raw) == newPath {
+	if !strings.EqualFold(rawTitle, oldTitle) && post.Resolve(postSrcPath, raw) == newPath {
 		return raw, false
 	}
 	candidate := newTitle + suffix
-	if post.Resolve(srcPath, candidate) != newPath {
+	if post.Resolve(postSrcPath, candidate) != newPath {
 		return raw, false
 	}
 	return candidate, candidate != raw
@@ -330,7 +337,7 @@ func movedLinkTarget(raw, srcPath, oldPath, newPath string, post *LinkResolver) 
 
 // rewriteMdAt rewrites one markdown link `[text](dest "title")` at i when its destination resolved to
 // oldPath. It returns the (possibly unchanged) segment and the index after `)`.
-func rewriteMdAt(line string, i int, srcPath, oldPath, newPath string, pre, post *LinkResolver) (string, int, bool) {
+func rewriteMdAt(line string, i int, preSrcPath, postSrcPath, oldPath, newPath string, pre, post *LinkResolver) (string, int, bool) {
 	closeTextRel := strings.IndexByte(line[i+1:], ']')
 	if closeTextRel < 0 {
 		return "", 0, false
@@ -382,10 +389,10 @@ func rewriteMdAt(line string, i int, srcPath, oldPath, newPath string, pre, post
 	if d, err := url.PathUnescape(destRaw); err == nil && !hasControl(d) {
 		decoded = d
 	}
-	if pre.Resolve(srcPath, decoded) != oldPath {
+	if pre.Resolve(preSrcPath, decoded) != oldPath {
 		return line[i:end], end, true
 	}
-	candidate, changed := movedLinkTarget(decoded, srcPath, oldPath, newPath, post)
+	candidate, changed := movedLinkTarget(decoded, postSrcPath, oldPath, newPath, post)
 	if !changed || candidate == decoded {
 		return line[i:end], end, true
 	}
