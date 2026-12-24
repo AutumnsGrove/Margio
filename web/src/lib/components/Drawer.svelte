@@ -1,7 +1,7 @@
 <script lang="ts">
   import { ChevronDown, ChevronRight, Folder, FolderOpen, Plus, X } from '@lucide/svelte';
 
-  import { folderGroups, folderIndent, TOP_LEVEL } from '../app/folders';
+  import { folderGroups, folderIndent } from '../app/folders';
   import { folderOf, titleOf } from '../app/paths';
   import { isPhoneLayout, type InkSession, type NoteTab } from '../app/session.svelte';
   import { dismissal, swipeable } from '../gesture/touch';
@@ -124,8 +124,8 @@
           <p class="empty">No notes carry #{session.tagFilter} yet.</p>
         {/each}
       {:else if session.noteTab === 'folders'}
-        {#each folders as folder, i (folder.name)}
-          {@const open = openFolders[folder.name] === true}
+        {#each folders as folder, i (folder.path)}
+          {@const open = openFolders[folder.path] === true}
           {@const countLabel = `${folder.notes.length} ${folder.notes.length === 1 ? 'note' : 'notes'}`}
           <div class="folder-line" style="padding-left: {folderIndent(folder.depth)}px">
             <button
@@ -133,8 +133,8 @@
               type="button"
               aria-expanded={open}
               aria-controls={`folder-notes-${i}`}
-              aria-label={`${folder.name}, ${countLabel}`}
-              onclick={() => (openFolders[folder.name] = !open)}
+              aria-label={`${folder.label}, ${countLabel}`}
+              onclick={() => (openFolders[folder.path] = !open)}
             >
               {#if open}
                 <ChevronDown size={16} aria-hidden="true" />
@@ -143,14 +143,14 @@
                 <ChevronRight size={16} aria-hidden="true" />
                 <Folder size={16} aria-hidden="true" />
               {/if}
-              <span class="t">{folder.name}</span>
+              <span class="t">{folder.label}</span>
               <span class="n">{countLabel}</span>
             </button>
             <button
               class="folder-add"
               type="button"
-              aria-label={`New note in ${folder.name}`}
-              onclick={() => session.openCaptureIn(folder.name === TOP_LEVEL ? '' : folder.name)}
+              aria-label={`New note in ${folder.label}`}
+              onclick={() => session.openCaptureIn(folder.path)}
             >
               <Plus size={16} aria-hidden="true" />
             </button>
@@ -159,7 +159,7 @@
             id={`folder-notes-${i}`}
             class="folder-notes"
             role="group"
-            aria-label={`Notes in ${folder.name}`}
+            aria-label={`Notes in ${folder.label}`}
             hidden={!open}
           >
             {#each folder.notes as path (path)}

@@ -218,7 +218,12 @@ test.describe('the shell', () => {
     await panel.getByRole('button', { name: 'New note in Projects' }).click();
     const sheet = page.getByRole('dialog', { name: 'Quick capture' });
     await expect(sheet).toBeVisible();
-    await expect(sheet.getByRole('button', { name: 'Folder: Projects' })).toBeVisible();
+    const folderPick = sheet.getByRole('button', { name: 'Folder: Projects' });
+    await expect(folderPick).toBeVisible();
+    // The vault root is pickable and named, not a blank chip (D96).
+    await folderPick.click();
+    await sheet.getByRole('option', { name: '(top level)' }).click();
+    await expect(sheet.getByRole('button', { name: 'Folder: (top level)' })).toBeVisible();
   });
 
   test('the backlinks footer strip lists what links here and the drawer shows both directions', async ({

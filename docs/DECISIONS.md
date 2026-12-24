@@ -1752,10 +1752,12 @@ tab listed folder counts but no way to see or open the notes inside a folder on 
   notes in place, as note rows indented under it; tapping a note opens it and closes the drawer. Several
   folders can be open at once, and the open set lives only while the drawer is open.
 - **Flat, indented rows.** One row per folder path (`Journal` and `Journal/2026` are separate rows), the
-  root row `(top level)` first, the rest sorted by name, nested paths indented 18 px per level. The count
-  is the folder's own notes, as before, not its descendants.
+  root row `(top level)` first, the rest sorted by name, nested paths indented 18 px per level. Groups are
+  keyed by the real folder path (`''` for the root) so a real folder named `(top level)` stays separate; the
+  label is display only. The count is the folder's own notes, as before, not its descendants.
 - **The plus makes a note there.** Each row's `+` opens the capture sheet as a new note in that folder
   (`session.openCaptureIn`) without changing the remembered destination (D74); a kept draft still keeps
-  its own folder (D95). The root row's plus passes `''`.
+  its own folder (D95). The root row's plus passes `''`, and the capture sheet names the empty folder
+  `(top level)` everywhere and always offers it in the folder list.
 - **Count in `--ink-dim`.** The count text sits on the row's hover fill in axe, where `--ink-faint` falls
   below 4.5:1.

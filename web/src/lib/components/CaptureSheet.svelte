@@ -5,6 +5,7 @@
   import type { InkSession } from '../app/session.svelte';
   import { CAPTURE_DESTS, type CaptureDest } from '../app/capture';
   import type { Draft } from '../app/draft';
+  import { folderCrumb } from '../app/folders';
   import { dismissal, swipeable } from '../gesture/touch';
 
   let { session }: { session: InkSession } = $props();
@@ -64,7 +65,8 @@
   };
 
   const folders = $derived.by(() => {
-    const all: string[] = ['Inbox'];
+    // The vault root is always offered, under its visible name (D96).
+    const all: string[] = ['', 'Inbox'];
     const add = (value: string): void => {
       if (!all.includes(value)) all.push(value);
     };
@@ -75,7 +77,10 @@
       for (let i = 1; i <= parts.length; i++) add(parts.slice(0, i).join('/'));
     }
     if (folder.trim() !== '') add(folder.replace(/^\/+|\/+$/g, ''));
-    return all.sort((a, b) => a.localeCompare(b));
+    return all.sort((a, b) => {
+      if (a === '' || b === '') return a === b ? 0 : a === '' ? -1 : 1;
+      return a.localeCompare(b);
+    });
   });
 
   onMount(() => {
@@ -231,11 +236,11 @@
             type="button"
             aria-haspopup="listbox"
             aria-expanded={folderOpen}
-            aria-label={`Folder: ${folder}`}
+            aria-label={`Folder: ${folderCrumb(folder)}`}
             onclick={() => (folderOpen = !folderOpen)}
           >
             <Folder size={15} aria-hidden="true" />
-            <span>{folder.split('/').join(' / ')}</span>
+            <span>{folderCrumb(folder)}</span>
             <ChevronDown size={14} aria-hidden="true" />
           </button>
           {#if folderOpen}
@@ -252,7 +257,7 @@
                   {:else}
                     <Folder size={15} aria-hidden="true" />
                   {/if}
-                  <span>{f.split('/').join(' / ')}</span>
+                  <span>{folderCrumb(f)}</span>
                 </button>
               {/each}
               <p class="faint">New folders: type a path in the title, such as Ideas/Drafts/Name.</p>
