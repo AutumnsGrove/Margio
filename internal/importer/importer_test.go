@@ -307,6 +307,7 @@ func TestDataviewBlocks(t *testing.T) {
 		{"none", "# Plain\n\nNo blocks.", 0},
 		{"one", "```dataview\nLIST\n```\n", 1},
 		{"two and tilde fence", "```dataview\nA\n```\n~~~dataview\nB\n~~~\n", 2},
+		{"dataviewjs", "```dataviewjs\ndv.list()\n```\n", 1},
 		{"not dataview", "```go\nfmt.Println()\n```\n", 0},
 		{"inline mention", "The word dataview in prose.\n", 0},
 	}

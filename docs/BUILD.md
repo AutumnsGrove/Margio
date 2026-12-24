@@ -674,7 +674,7 @@ land in. "Done when" is the gate — a slice is not done because the code exists
 - **Landed 2026-12-24** (D97): `internal/importer` (pure `Scan`/`Build`/`Plan` + `Apply`), including hidden-tree
   and `thumbnails/` skipping, NFC mapping reported as renames, source and existing collision blocking,
   invalid/over-size reporting, unresolved link split note/attachment, dataview block count and a path
-  mapping fuzz target; `ink import` flags, report, apply loop through `ApplyLocal` with device `import`,
+  mapping fuzz target (dataview and dataviewjs fences counted); `ink import` flags, report, apply loop through `ApplyLocal` with device `import`,
   exit codes and CLI tests; coverage floor 90% for `internal/importer`; cutover runbook in
   `docs/INSTALL.md`. The test-folder check with her, the small real folder copy, the real pass and the
   `v0.1.0` tag follow the gates above.
