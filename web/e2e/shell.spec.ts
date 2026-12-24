@@ -308,8 +308,8 @@ test.describe('the shell', () => {
   test('the placeholder screens are reachable and say what is coming', async ({ page }) => {
     await openApp(page);
     await openNote(page, 'Slow software');
+    // Search is a real screen since S6b (e2e/search.spec.ts); Literature and Graph still say what is coming.
     for (const [label, heading] of [
-      ['Search', 'Search'],
       ['Literature', 'Literature'],
       ['Graph', 'Graph'],
     ] as const) {
