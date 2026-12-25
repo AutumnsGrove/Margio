@@ -47,10 +47,12 @@ conflict action against the authoritative base.
   file. we have rich formatters and live visuals and stuff. we use d3 force for a graph like thing like
   polaris has. and we will likely bring some AI into the flow with this." "we could integrate with all of
   our apps. sepia. pixelsort go. harbor. outpost. everything. we can unify all the docs into one flow."
+
 ## Round 2 — pending
 
 See `PLAN.md` "Open questions (Q&A round 2)": identity lock, vault layout (flat vs folders), importing an
 existing vault, attachments, AI first feature, integrations, desktop app shape, phone capture default.
+
 ## Round 2 — 2026-12-18 — import, integrations, desktop, capture, taste
 
 **Q: Which vault? (three `.obsidian` folders found on disk)**
@@ -73,6 +75,7 @@ Journal/2026. AmberSync Test Vault on Desktop has 1 note.) → D11.
 **Q: Phone default?**
 > "Quick capture box, appends to today's note". Note: "this is alos open ended - im not quite SURE YET but
 > this is our chance tpo make a really nice gesture to ingest stuff into" → D16.
+
 ## Round 3 — 2026-12-18 — identity, layout, attachments, AI, and the taste calls
 
 (Questions 1–5 of round 2 of the Q&A tool; listed here in the order asked.)
@@ -106,11 +109,13 @@ Journal/2026. AmberSync Test Vault on Desktop has 1 note.) → D11.
 
 **Q: Quick capture gesture?** (composer sheet / share target / voice-first / sheet + share)
 > "A composer sheet: type, send, it's in today's note" → D16; the gesture stays open-ended.
+
 ## Remaining, deliberately open
 
 See `PLAN.md` "Remaining questions (deliberately open)": capture gesture beyond the composer sheet, desktop
 toolkit (not Tauri), ingest order among the four services, daily-note folder default, attachments second-pass
 sizing.
+
 ## Round 4 — 2026-12-19 — the name, again
 
 Margio "sucks" as a name; she wants something better. Four rounds of candidates were offered (page and
@@ -126,6 +131,7 @@ margin words, growing things and domestic words; then dreamy and sleep words; th
 
 Read: the atmosphere she wants is dreamy and soft; the mouthfeel she wants is Obsidian's (firm, mineral,
 rhythmic, a material that suits taking notes). → D21 (working name only).
+
 ## Round 5 — 2026-12-19 — the mockups, first feedback
 
 She went through the interactive mockups (`mockups/`, PR #4) and answered in prose. Working name for now: "the
@@ -163,6 +169,7 @@ pack." A desktop app (MacBooks, Mac mini) that syncs files for faster reads is a
 
 She said she would sleep on it and send more tomorrow. → D22 to D26 (all proposals; she has not said yes to
 the specifics, only to the direction), mockups and plan docs updated. The name stays open (D21).
+
 ## Round 5b — 2026-12-19 — a command palette
 
 > "what about a command palette like obsidian and vscode have?... maybe we swipe down from the top bar area?
@@ -170,6 +177,7 @@ the specifics, only to the direction), mockups and plan docs updated. The name s
 > ... that's where we can put a little bit of everything. it'll be nice to add features into there"
 
 → D27. The mockup shows the palette open (Command palette tab, or the handle on the phone top bar).
+
 ## Round 5c — 2026-12-19 — palette details
 
 > "it doesnt need the 'commands' pill in there. we could have it be plus on the plus button as well! im ok with
@@ -180,12 +188,14 @@ the specifics, only to the direction), mockups and plan docs updated. The name s
 Read: the + button also opens the palette (read here as a hold; tap still captures). Pinned and Recent sit at
 the top; holding a command pins it. AI tasks (compose, summarize, turn into tasks) are commands. Rule: every
 new function in the app registers a command. → D27 updated by D28.
+
 ## Round 5d — 2026-12-19 — settings navigation
 
 > "i dont like the settings menu. i'd rather it be nested menus with a bac button than a weird pill thing at the top"
 
 → Settings is now a grouped list of sections; each opens its own page with a back button, on phone and desktop.
 No decision needed (layout only); noted here so the pill row is not brought back.
+
 ## Round 5e — 2026-12-19 — the slip box, Literature, Harbor and Glimmer
 
 > "it dosent need ot be a dialy nudge sort of thing. i dont want this to feel like a chore. and let it go is an
@@ -207,6 +217,7 @@ Literature is a shelf for what she reads and listens to.
 
 → D29 (Literature and the Listen player). The slip box loses its counts, banner and daily framing; the rail shows
 a quiet dot, not a number.
+
 ## Round 5f — 2026-12-19 — SQLite or markdown as the truth
 
 > "see just about every app i use is basically a sqlite DB that carrys all the info. makes backing up super
@@ -215,6 +226,7 @@ a quiet dot, not a number.
 > will it be RIGHT for the goal of this app."
 
 → Answered in conversation; D30 (proposed) keeps D8 and adds a one-file backup bundle. Open for her to confirm.
+
 ## Round 5g — 2026-12-19 — reachability, books, two storage modes
 
 > "how do u get to the literature panel.... we need to make sure every panel has a way to actually GET TO IT. ...
@@ -233,6 +245,7 @@ if any screen cannot be reached from visible controls.
 
 → Answered in conversation. D32 (proposed): books stay in Glimmer for now. D30 is not changed: a storage
 interface is kept narrow so a second backend is possible later, but only the files backend is built first.
+
 ## Round 5h — 2026-12-19 — storage settled
 
 > "oh yeah omg i totally forgot about the entirety of the sync engine when it comes to supporting file changes and
@@ -240,6 +253,7 @@ interface is kept narrow so a second backend is possible later, but only the fil
 > sync with our engine as well. but maybe yeah that d1 business can stay super super far out of the way. and thats ok."
 
 → D30 confirmed by her; D33 records what stays out of scope.
+
 ## Round 5i — 2026-12-19 — open questions answered
 
 > "for 1 the standard approach. the goal here is the editor feels so nice that i never need to type that syntax
@@ -264,6 +278,7 @@ interface is kept narrow so a second backend is possible later, but only the fil
 
 → D35 (ingest order, embeddings and models, automatic frontmatter, EST daily notes, templates deferred, link audit,
 phone storage open). Next topic she chose: the desktop app.
+
 ## Round 5j — 2026-12-19 — desktop, phone storage, a capture door
 
 > "we can do option a, with option d as a future target. i do want to try development in swift again. ... selective
@@ -286,6 +301,7 @@ phone storage open). Next topic she chose: the desktop app.
 > folders"
 
 → D38 settled on both points (below); the slip box gets a folder picker.
+
 ## Round 5k — 2026-12-19 — the shared export shape
 
 She asked for the shared export shape to be drafted, with questions. Answers (all recommended options):
@@ -296,12 +312,14 @@ She asked for the shared export shape to be drafted, with questions. Answers (al
 - Attachments: text first, files later.
 
 → D41 and `docs/EXPORT.md`.
+
 ## Round 5l — 2026-12-19 — the day boundary
 
 > "lets do the day boundary. im in atlanta ga. make sure its configurable so if i move i can change it"
 
 Answers: the new day starts at midnight (3 am and 4 am are choices in settings); one home time zone for every
 device; stored in the vault. → D42.
+
 ## Round 5m — 2026-12-19 — highlights made while listening
 
 She asked to settle where a highlight made while listening goes. Answers (all recommended options):
@@ -310,6 +328,7 @@ She asked to settle where a highlight made while listening goes. Answers (all re
 - Feedback is a tiny toast with Undo; playback never pauses.
 
 → D43.
+
 ## Round 5n — 2026-12-19 — phone cache and the transit path
 
 > "we can use gzip. i think the phone keeps maybe a medium amount of stuff by default. things like note text
@@ -320,12 +339,14 @@ She asked to settle where a highlight made while listening goes. Answers (all re
 > support later ... having a great transit endpoint makes things better when its needed."
 
 → D44.
+
 ## Round 5o — 2026-12-19 — pi-review on PR #4
 
 pi-review found that D36 to D40 contradicted settled docs (D4, BUILD invariants 10 and 12, the PLAN intake sheet),
 that three places in the mockups still showed the day boundary as open, that filing from the slip box left a
 duplicate, that a repeat highlight corrupted markdown, and that `Saved/<kind>/` used free text in a path. All were
 fixed; D45 is the superseding entry. No new answers from her.
+
 ## Round 6 — 2026-12-19 — the buildout phases
 
 > "i want to start using this project as soon as possible with very clear buildout phases in a well written
@@ -343,6 +364,7 @@ Answers:
 - Phone capture in the first cut: **the composer sheet plus the slip box**; the Worker capture door waits.
 
 → D46, the seven phases in `PLAN.md`, and `docs/BUILD.md` §8 regrouped under them.
+
 ## Round 7 — 2026-12-20 — the name, settled: Inky Letters
 
 She wanted to hold off building until the name was right, and asked for a fresh round: paper writing, recording
@@ -371,6 +393,7 @@ She settled on Inky Letters with a short internal name:
 > complex naming for our internal mechanisms"
 
 → D47 (supersedes D1, closes D21).
+
 ## Round 8 — 2026-12-20 — the three sync gates (G5, G11, G12)
 
 Asked with previews before the sync spike froze the contract; she chose the recommended option on all three:
@@ -382,6 +405,7 @@ Asked with previews before the sync spike froze the contract; she chose the reco
 - **G12 — server restored from an older backup**: **epoch + cursor check** (an instance id minted with
   `ink.db`, sent as `X-Ink-Epoch`; a cursor above the server's `head_seq` counts as the same signal; the
   client diffs and re-pushes, never wipes). → D58.
+
 ## Round 9 — 2026-12-21 — the S4 gates and the mockup questions
 
 Asked after PR #17 merged the design agent's S4 states. The mockup captions' `ask` questions for screens
@@ -408,6 +432,7 @@ graph, conflict, trash, first sync, links-and-history wording).
   homelab `bd2c986`; live on `r95.94674d0`).
 
 → D65, the G6 rules in `docs/BUILD.md` §3, and the log rule in `CLAUDE.md` / `docs/STANDARDS.md`.
+
 ## Round 10 — 2026-12-21 — using S4 live
 
 Her report after opening the deployed S4 (`r110.adcc2a7`) and creating notes in `Inbox/`:
@@ -430,6 +455,7 @@ Her report after opening the deployed S4 (`r110.adcc2a7`) and creating notes in 
   with S8b (G3).
 
 → D70.
+
 ## Round 11 — 2026-12-21 — the S6a capture and slip box gate
 
 Asked with previews before any S6a code, the gate questions the mockups left open:
@@ -445,6 +471,7 @@ Asked with previews before any S6a code, the gate questions the mockups left ope
 - **Potato:** leave the box where it is for now (no deploy of the merged scroll fix or note menu yet).
 
 → D74.
+
 ## Round 12 — 2026-12-21 — S6a plan review and taste calls
 
 Asked with previews after the S6a plan review, before any S6a code:
@@ -458,6 +485,7 @@ Asked with previews after the S6a plan review, before any S6a code:
 - **Go:** start building S6a.
 
 → D75.
+
 ## Round 13 — 2026-12-22 — the S8a conflict calls and the potato refresh
 
 Asked with previews after S6a landed, before any S8a code:
@@ -474,6 +502,7 @@ Asked with previews after S6a landed, before any S8a code:
   digest updated in the same pass.
 
 → D77.
+
 ## Round 14 — 2026-12-22 — the S8a plan review
 
 Asked after the handoff read and the S8a plan review, before any code:
@@ -483,6 +512,7 @@ Asked after the handoff read and the S8a plan review, before any code:
 - **Go:** "Go: build S8a".
 
 → D78.
+
 ## Round 15 — 2026-12-22 — the S8b plan review
 
 Asked after the handoff read and the S8b plan review, before any code:
@@ -492,6 +522,7 @@ Asked after the handoff read and the S8b plan review, before any code:
   D79.
 
 → D79.
+
 ## Round 16 — 2026-12-22 — the S8b taste calls
 
 Asked with previews during the S8b build:
@@ -503,6 +534,7 @@ Asked with previews during the S8b build:
   data afterwards.
 
 → D81.
+
 ## Round 17 — 2026-12-23 — the S10 backups go-ahead
 
 Asked after the handoff read and the S10 plan review, while she was under the weather and wanted easy steps:
@@ -513,6 +545,7 @@ Asked after the handoff read and the S10 plan review, while she was under the we
 → The `ink-backups` bucket, its scoped token and the rclone remotes were created with the `cf` CLI; the
 S10 calls (crypt remote and key custody, bundle layout, 04:10 + jitter, `backup_age` tile vital, drill
 shape) are D83.
+
 ## Round 18 — 2026-12-23 — the phone PWA frame (issue #30)
 
 Her report after S10 went live, when asked what the next slice should be:
@@ -526,6 +559,7 @@ Her report after S10 went live, when asked what the next slice should be:
 → Filed as issue #30 and taken as the next slice before the S3b import: safe-area insets now grow the phone
 chrome (top bar, tab bar, toast, note menu) instead of squeezing it, every screen pads its own top and
 bottom, the body no longer bounces, and inputs are 16 px so iOS does not zoom on focus (D84).
+
 ## Round 19 — 2026-12-23 — the iOS bottom band on the installed app
 
 After the r177 deploy and the stale PWA was reloaded:
@@ -538,6 +572,7 @@ After the r177 deploy and the stale PWA was reloaded:
 bar meta plus `100dvh` at launch). D85 switches the status bar style to `default` and sizes the installed
 app with `100vh` in standalone mode, so the bottom sits flush; existing Home Screen icons keep the old meta
 until re-added, so the CSS carries them.
+
 ## Round 20 — 2026-12-23 — the small PWA update fix
 
 > "lets do the small pwa update please."
@@ -547,6 +582,7 @@ sessionStorage), a visible "A new version is ready" update bar with an Update bu
 screen whenever the shell is stale, reloading flushes any pending save first, and the Settings > Sync
 banner and Reload stay. Two things she noticed while testing go on the list: folders in the drawer cannot
 be expanded to see their notes, and the app claimed offline with no way to force a reconnect.
+
 ## Round 21 — 2026-12-23 — the phone says Offline and the notes will not sync
 
 Her words while testing the installed PWA:
@@ -564,6 +600,7 @@ at 21:17 UTC. The real bug was in the server's JSON: a sync pass with nothing ne
 instead of `[]`, which crashed the client's `pull()` with a TypeError that the loop reported as Offline.
 D87 fixes the empty arrays in the stores/engine, gives Settings > Sync honest reasons (offline vs server
 refused vs server error), a **Waiting to send** count and **Sync now** / **Try again** buttons.
+
 ## Round 22 — 2026-12-23 — the wikilink picker and dangling links
 
 Her note while planning what comes next:
@@ -573,6 +610,7 @@ Her note while planning what comes next:
 → D88: tapping a dangling `[[Note]]` creates and opens it; typing `[[` (or `![[`) opens a mini
 command-palette overlay under the cursor searching notes/files via FTS5 (and the replica offline), with a
 create-new row when nothing matches. Planned into S5/S6b in PLAN.md and docs/BUILD.md.
+
 ## Round 23 — 2026-12-24 — the S5 plan review
 
 Asked after PR #38 merged, before S5 code:
@@ -584,6 +622,7 @@ Asked after PR #38 merged, before S5 code:
   live preview shows a compact embed card.
 
 → D89.
+
 ## Round 24 — 2026-12-24 — swipes on the phone
 
 Her note while going around the app:
@@ -598,6 +637,7 @@ Later the same day, told that Close dropped typed words:
 > "yes, fix the capture sheet so Close doesn't discard typed words"
 
 → D95.
+
 ## Round 25 — 2026-12-24 — #34 folders, and the S3b test folder
 
 Asked via the question tool after verifying the r223 deploy:
@@ -609,6 +649,7 @@ Asked via the question tool after verifying the r223 deploy:
   small real folder copy she picks before the real AutumnsGarden pass.
 
 → D96.
+
 ## Round 26 — 2026-12-24 — S3b plan review
 
 Asked via the question tool after #41 was released green:
@@ -621,6 +662,7 @@ Asked via the question tool after #41 was released green:
   bit sparse right now."
 
 → D97.
+
 ## Round 27 — 2026-12-24 — what comes after v0.1.0, and the S6b plan review
 
 Asked via the question tool after v0.1.0 and the handoff:
@@ -646,6 +688,7 @@ Then, on the revised plan and the meaning index:
   changelog line; she adds `OPENROUTER_KEY` to `~/ink/.env` and triggers the real backfill.
 
 → D98.
+
 ## Round 28 — 2026-12-25 — deploying S6b and the meaning index backfill
 
 Asked via the question tool after #45 and #46 merged:
@@ -658,6 +701,7 @@ Asked via the question tool after #45 and #46 merged:
   rerun was a free no-op.
 
 → D100; deployed `r265.45c07ff`, schema 3, 7,419 chunks embedded for $0.0130.
+
 ## Round 29 — 2026-12-25 — the S3c gates and the nightly backup's shape
 
 Asked via the qna tool before the S3c attachments pass and the backup rework began: the handoff's four
@@ -677,6 +721,7 @@ S3c gates, plus the backup question that came up once ~1.7 GB of attachments mad
   bundle nightly would be ~14 min of uploading).
 
 → D101 (the S3c calls), D102 (the backup shape).
+
 ## Round 30 — 2026-12-25 — the Folders tab in the real vault
 
 Seen in her screenshot of the synced vault and said directly:
