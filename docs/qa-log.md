@@ -695,8 +695,9 @@ Asked via the question tool after #45 and #46 merged:
 
 - **Deploy S6b now?** "Deploy it now" — trigger the watcher on the potato, verify `/healthz` and
   `/api/status`, and record the deploy in the homelab docs.
-- **The backfill:** "You add the key, I run the backfill" — she put `OPENROUTER_KEY` on the box through the
-  paste-window workflow (file → file, never in the transcript); the agent ran `ink embed` (dry run), then
-  `-apply`, then verified the rerun was a free no-op.
+- **The backfill:** the option asked as "You add the key, I run the backfill" (Autumn adds the key, the
+  agent runs the command) — she put `OPENROUTER_KEY` on the box through the paste-window workflow (file →
+  file, never in the transcript); the agent ran `ink embed` (dry run), then `-apply`, then verified the
+  rerun was a free no-op.
 
 → D100; deployed `r265.45c07ff`, schema 3, 7,419 chunks embedded for $0.0130.
