@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -89,14 +90,15 @@ func (w importWriter) ApplyLocal(ctx context.Context, p string, content []byte) 
 	return w.eng.ApplyLocal(ctx, sync.DeviceImport, p, content, true)
 }
 
-// runImport is `ink import`: a dry run of a markdown folder unless -apply is passed (S3b, D97).
+// runImport is `ink import`: a dry run of a source folder unless -apply is passed — notes (S3b, D97)
+// or attachments (S3c, D101).
 func runImport(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("import", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	dataDir := fs.String("data", dataDirFromEnv(), "data directory (default from INK_DATA_DIR or ./data)")
-	from := fs.String("from", "", "folder of markdown files to import")
-	mode := fs.String("mode", "notes", "what to import: notes")
-	apply := fs.Bool("apply", false, "write the notes; without it this is a dry run")
+	from := fs.String("from", "", "folder to import from")
+	mode := fs.String("mode", "notes", "what to import: notes or attachments")
+	apply := fs.Bool("apply", false, "write the import; without it this is a dry run")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -104,32 +106,40 @@ func runImport(ctx context.Context, args []string, stdout, stderr io.Writer) int
 		fmt.Fprintln(stderr, "ink: import: -from DIR is required")
 		return 2
 	}
-	if *mode != "notes" {
-		fmt.Fprintf(stderr, "ink: import: mode %q is not available yet (attachments arrive with S3c)\n", *mode)
+	switch *mode {
+	case "notes":
+		return runNotesImport(ctx, *from, *dataDir, *apply, stdout, stderr)
+	case "attachments":
+		return runAttachmentsImport(ctx, *from, *dataDir, *apply, stdout, stderr)
+	default:
+		fmt.Fprintf(stderr, "ink: import: mode %q is not available (notes or attachments)\n", *mode)
 		return 2
 	}
+}
 
-	// The plan reads the vault directory (the truth), never the store: a dry run opens nothing (D97).
-	existing, existErr := importer.ExistingFromVault(store.VaultDir(*dataDir))
+// runNotesImport is the markdown pass: the plan reads the vault directory (the truth), never the store,
+// so a dry run opens nothing (D97).
+func runNotesImport(ctx context.Context, from, dataDir string, apply bool, stdout, stderr io.Writer) int {
+	existing, existErr := importer.ExistingFromVault(store.VaultDir(dataDir))
 	if existErr != nil {
 		fmt.Fprintf(stderr, "ink: import: %v\n", existErr)
 		return 1
 	}
-	rep, err := importer.Plan(*from, existing)
+	rep, err := importer.Plan(from, existing)
 	if err != nil {
 		fmt.Fprintf(stderr, "ink: import: %v\n", err)
 		return 1
 	}
-	printImportReport(stdout, rep, *apply)
+	printImportReport(stdout, rep, apply)
 
-	if !*apply {
+	if !apply {
 		return 0
 	}
 	if rep.Blocking() {
 		fmt.Fprintln(stdout, "import: blocked: collisions above; nothing was written")
 		return 1
 	}
-	st, err := store.Open(ctx, *dataDir)
+	st, err := store.Open(ctx, dataDir)
 	if err != nil {
 		fmt.Fprintf(stderr, "ink: import: %v\n", err)
 		return 1
@@ -143,6 +153,140 @@ func runImport(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	}
 	fmt.Fprintf(stdout, "import: wrote %d notes\n", len(rep.Notes))
 	return 0
+}
+
+// attachmentWriter binds the attachments pass to the blob store and the sync engine's own local blob
+// apply, attributed to "import" (D101). Bytes go in by content hash (idempotent, deduping identical
+// files), then the vault path is registered through the log, so a rerun writes nothing.
+type attachmentWriter struct {
+	st  *store.Store
+	eng *sync.Engine
+}
+
+func (w attachmentWriter) ApplyAttachment(ctx context.Context, path, mediaType, hash string, size int64, data []byte) error {
+	blob, err := w.st.PutBlob(ctx, mediaType, data)
+	if err != nil {
+		return err
+	}
+	if blob.Hash != hash {
+		return fmt.Errorf("blob hash %s, planned %s", blob.Hash, hash)
+	}
+	return w.eng.ApplyLocalBlob(ctx, sync.DeviceImport, path, blob.Hash, blob.Size, blob.MediaType)
+}
+
+// runAttachmentsImport is the attachments pass (S3c, D101): the dry run reads the live file index
+// read-only and writes nothing; -apply stores the bytes by hash and registers each path through the log.
+func runAttachmentsImport(ctx context.Context, from, dataDir string, apply bool, stdout, stderr io.Writer) int {
+	live, err := store.LiveFilesReadOnly(ctx, dataDir)
+	if err != nil {
+		fmt.Fprintf(stderr, "ink: import: %v\n", err)
+		return 1
+	}
+	existing := make([]importer.ExistingFile, 0, len(live))
+	for _, f := range live {
+		existing = append(existing, importer.ExistingFile{Path: f.Path, Kind: f.Kind, Hash: f.Hash})
+	}
+	rep, err := importer.PlanAttachments(from, existing)
+	if err != nil {
+		fmt.Fprintf(stderr, "ink: import: %v\n", err)
+		return 1
+	}
+	printAttachmentReport(stdout, rep, apply)
+	if !apply {
+		return 0
+	}
+	if rep.Blocking() {
+		fmt.Fprintln(stdout, "import: blocked: collisions above; nothing was written")
+		return 1
+	}
+	st, err := store.Open(ctx, dataDir)
+	if err != nil {
+		fmt.Fprintf(stderr, "ink: import: %v\n", err)
+		return 1
+	}
+	defer func() { _ = st.Close() }()
+	eng := sync.New(st)
+	if applyErr := importer.ApplyAttachments(ctx, rep, attachmentWriter{st: st, eng: eng}); applyErr != nil {
+		fmt.Fprintf(stderr, "ink: import: %v\n", applyErr)
+		return 1
+	}
+	fmt.Fprintf(stdout, "import: wrote %d attachments (%s)\n", len(rep.ToImport), humanBytes(rep.Bytes))
+	return 0
+}
+
+func humanBytes(n int64) string {
+	switch {
+	case n >= 1<<20:
+		return fmt.Sprintf("%.1f MiB", float64(n)/(1<<20))
+	case n >= 1<<10:
+		return fmt.Sprintf("%.1f KiB", float64(n)/(1<<10))
+	default:
+		return fmt.Sprintf("%d B", n)
+	}
+}
+
+// printAttachmentReport is the attachments dry-run answer: counts and bytes by type, what stays behind
+// (over the cap or unsupported) named by type, and the usual collision and rename lists.
+func printAttachmentReport(w io.Writer, rep importer.AttachmentReport, apply bool) {
+	kind := "dry run"
+	if apply {
+		kind = "apply"
+	}
+	fmt.Fprintf(w, "import attachments (%s) of %s\n", kind, rep.From)
+	fmt.Fprintf(w, "  non-markdown files found: %d\n", rep.Found)
+	fmt.Fprintf(w, "  to import: %d (%s)\n", len(rep.ToImport), humanBytes(rep.Bytes))
+	type tally struct {
+		count int
+		bytes int64
+	}
+	byType := map[string]*tally{}
+	for _, a := range rep.ToImport {
+		t := byType[a.MediaType]
+		if t == nil {
+			t = &tally{}
+			byType[a.MediaType] = t
+		}
+		t.count++
+		t.bytes += a.Size
+	}
+	types := make([]string, 0, len(byType))
+	for m := range byType {
+		types = append(types, m)
+	}
+	sort.Strings(types)
+	for _, m := range types {
+		t := byType[m]
+		fmt.Fprintf(w, "    %s: %d (%s)\n", m, t.count, humanBytes(t.bytes))
+	}
+	fmt.Fprintf(w, "  already identical: %d\n", len(rep.Identical))
+	fmt.Fprintf(w, "  over the %s limit: %d\n", humanBytes(sync.MaxBlobBytes), len(rep.OverLimit))
+	for _, o := range rep.OverLimit {
+		fmt.Fprintf(w, "    %s (%s, %s)\n", o.Path, o.MediaType, humanBytes(o.Size))
+	}
+	fmt.Fprintf(w, "  unsupported, left behind: %d\n", len(rep.Unsupported))
+	for _, u := range rep.Unsupported {
+		fmt.Fprintf(w, "    %s: %d (%s)\n", u.Ext, u.Count, humanBytes(u.Bytes))
+	}
+	fmt.Fprintf(w, "  collisions: %d\n", len(rep.Collisions))
+	for _, c := range rep.Collisions {
+		fmt.Fprintf(w, "    %s (%s with %s)\n", c.Path, c.Reason, c.Other)
+	}
+	fmt.Fprintf(w, "  invalid: %d\n", len(rep.Invalid))
+	for _, inv := range rep.Invalid {
+		fmt.Fprintf(w, "    %s (%s)\n", inv.Path, inv.Reason)
+	}
+	if len(rep.Renamed) > 0 {
+		fmt.Fprintf(w, "  renamed to NFC: %d\n", len(rep.Renamed))
+		for _, r := range rep.Renamed {
+			fmt.Fprintf(w, "    %s -> %s\n", r.From, r.To)
+		}
+	}
+	if len(rep.SkippedTrees) > 0 {
+		fmt.Fprintf(w, "  skipped trees: %s\n", strings.Join(rep.SkippedTrees, ", "))
+	}
+	if rep.Skipped > 0 {
+		fmt.Fprintf(w, "  dot files and non-regular files skipped: %d\n", rep.Skipped)
+	}
 }
 
 func printImportReport(w io.Writer, rep importer.Report, apply bool) {
