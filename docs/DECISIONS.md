@@ -1921,4 +1921,6 @@ Settled 2026-12-24 with D98 (her answers: include the embedding index, through O
   The job drops stale paths first, packs pending chunks into batches by note (a note is only split when it
   alone exceeds a batch), and after every batch writes every chunk it has a vector for — a note straddling
   a batch boundary gets the chunks it has so far and is completed on a later pass — so a provider failure
-  part-way through keeps (and never re-bills) the vectors the earlier batches returned.
+  part-way through keeps (and never re-bills) the vectors the earlier batches returned. A partial write
+  carries **no head hash**: rows of a half-embedded note are reused by chunk hash but never match a live
+  head in `Related`; only a complete write stamps the note's head.
