@@ -24,6 +24,7 @@ The S0 and S1 frontend rows below are already in `web/package.json`; everything 
 | Module | Slice | Licence | Why | Cost |
 |---|---|---|---|---|
 | `github.com/sergi/go-diff` (or an in-tree Myers diff) | X1/S8a | MIT | Line-granularity diffs for the explicit three-way merge action and version-history diff stats. Decide at the spike: if only line diffs are needed, a small in-tree Myers implementation may beat the dependency | Small, pure Go |
+| `github.com/AutumnsGrove/nova` (`embed`, `embed/openrouter`) v0.5.0 | S6b | MIT | The house contract for embeddings, pulled forward from S11 (D98): `embed` is the text-in-vectors-out door with batching and response validation, and `embed/openrouter` is the provider preset over OpenRouter's OpenAI-compatible endpoint. Hand-writing an embeddings client, its batching, dimension checks and key scrubbing would be a second implementation of rules Nova already tests | Pure Go for the packages imported (`embed`, `embed/openrouter`, `embed/openai`, `provider`, `message`, `roles`); pinned to a tag and moved only on purpose |
 | `github.com/AutumnsGrove/nova` (`decide`) | S11 | MIT | The house contract for "ask a model, validate the response" that Sepia, Ivy and Polaris already share, if AI lands | Pure Go; pinned to a tag and moved only on purpose |
 
 ## Frontend — present (S0) and planned

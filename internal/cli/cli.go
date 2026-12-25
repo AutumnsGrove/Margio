@@ -50,6 +50,8 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return runReindex(ctx, args[1:], stdout, stderr)
 	case "import":
 		return runImport(ctx, args[1:], stdout, stderr)
+	case "embed":
+		return runEmbed(ctx, args[1:], stdout, stderr)
 	case "version", "--version", "-version":
 		fmt.Fprintln(stdout, version.Version)
 		return 0
@@ -73,6 +75,7 @@ Usage:
   ink doctor [-data DIR] [-env FILE] check binding, data dir, .env, database and backup heartbeat
   ink reindex [-data DIR]            rebuild the index and heads from the vault directory
   ink import -from DIR [-data DIR] [-apply]  dry-run a markdown folder import (add -apply to write)
+  ink embed [-data DIR] [-env FILE] [-apply]  dry-run the meaning index (add -apply to embed note chunks)
   ink version                        print the build string
   ink help                           show this text
 `)

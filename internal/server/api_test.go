@@ -117,7 +117,7 @@ func TestAPIHappyPath(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &status); err != nil {
 		t.Fatalf("status body: %v", err)
 	}
-	if status.Version != "r99.abc1234" || status.Notes != 2 || status.HeadSeq != 2 || status.SchemaVersion != 2 {
+	if status.Version != "r99.abc1234" || status.Notes != 2 || status.HeadSeq != 2 || status.SchemaVersion != 3 {
 		t.Errorf("status = %+v", status)
 	}
 

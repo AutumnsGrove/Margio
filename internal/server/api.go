@@ -234,6 +234,29 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"results": results})
 }
 
+// handleRelated is GET /api/related?path=&limit= (S6b, D99): the live notes closest in meaning to the
+// note at path, by max chunk cosine over the index `ink embed` built. An empty index, a note that was
+// never embedded, or a note that changed since it was embedded is an empty list, never an error: there
+// is simply nothing to relate it to yet.
+func (s *Server) handleRelated(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	limit, ok := parseLimit(w, q.Get("limit"))
+	if !ok {
+		return
+	}
+	path := q.Get("path")
+	if problem := vault.PathProblem(path, true); problem != "" {
+		writeError(w, http.StatusBadRequest, "invalid", problem)
+		return
+	}
+	related, err := s.data.Related(r.Context(), path, limit)
+	if err != nil {
+		writeStoreError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"related": related})
+}
+
 func (s *Server) handleTags(w http.ResponseWriter, r *http.Request) {
 	tags, err := s.data.Tags(r.Context())
 	if err != nil {
