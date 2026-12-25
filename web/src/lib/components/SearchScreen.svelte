@@ -1,8 +1,10 @@
 <script lang="ts">
   import { Folder, Search, Tag, X } from '@lucide/svelte';
 
-  import { markParts, parseQuery } from '../app/search';
+  import { filterRelated, markParts, parseQuery } from '../app/search';
   import type { InkSession } from '../app/session.svelte';
+  import { folderOf, titleOf } from '../app/paths';
+  import type { RelatedNote } from '../api/client';
 
   let { session }: { session: InkSession } = $props();
 
@@ -23,6 +25,34 @@
   }
 
   /** Escape in the box clears it, then a second Escape leaves the screen alone. */
+  // Related by meaning (D100): the anchors are the top word result; the server's meaning index names
+  // notes that do not contain the words but sit close to it. Hidden offline, or with no index built yet.
+  let related = $state<RelatedNote[]>([]);
+  let relatedAnchor = $state<string | null>(null);
+  const topPath = $derived(active && hits.length > 0 ? hits[0].path : null);
+
+  $effect(() => {
+    const anchor = topPath;
+    const shown = hits.map((h) => ({ path: h.path }));
+    related = [];
+    relatedAnchor = null;
+    if (!anchor) return;
+    let live = true;
+    const timer = setTimeout(() => {
+      void session.relatedFor(anchor).then((notes) => {
+        if (!live) return;
+        const kept = filterRelated(shown, notes, 3);
+        if (kept.length === 0) return;
+        relatedAnchor = anchor;
+        related = kept;
+      });
+    }, 250);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  });
+
   function onKeydown(event: KeyboardEvent): void {
     if (event.key === 'Escape' && session.searchBox !== '') {
       event.preventDefault();
@@ -137,6 +167,20 @@
           {/if}
         </button>
       {/each}
+    {/if}
+    {#if related.length > 0 && relatedAnchor}
+      <section class="related" aria-label="Related by meaning">
+        <p class="related-head">Related by meaning</p>
+        <p class="faint">
+          These do not contain your words but sit close to "{titleOf(relatedAnchor)}".
+        </p>
+        {#each related as note (note.path)}
+          <button class="srow" type="button" onclick={() => void session.openNote(note.path)}>
+            <span class="srow-title">{titleOf(note.path)}</span>
+            <span class="srow-path">{folderOf(note.path)}</span>
+          </button>
+        {/each}
+      </section>
     {/if}
   </div>
   <p class="note">

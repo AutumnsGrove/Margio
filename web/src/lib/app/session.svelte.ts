@@ -9,6 +9,7 @@ import {
   type InkApi,
   type LinkInfo,
   type NoteSummary,
+  type RelatedNote,
   type UpdateState,
 } from '../api/client';
 import {
@@ -1406,6 +1407,21 @@ export class InkSession {
       changed = true;
     }
     if (changed) this.searchEpoch++;
+  }
+
+  /**
+   * The notes closest in meaning to the note at path, from the server's meaning index (D100). Empty with
+   * no connection, no API or no index built yet: the Search screen's Related section stays hidden.
+   */
+  async relatedFor(path: string, limit = 3): Promise<RelatedNote[]> {
+    if (!this.api || path === '') return [];
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return [];
+    try {
+      const res = await this.api.related(path, limit);
+      return res.related;
+    } catch {
+      return [];
+    }
   }
 
   /** The Search screen's hits for the box text and chips, searched on this device (G1). */

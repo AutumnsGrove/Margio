@@ -97,6 +97,39 @@ describe('the device search index in the session', () => {
   });
 });
 
+describe('related by meaning in the session', () => {
+  it('asks the server for the neighbours of a note and hides the failure as an empty list', async () => {
+    const session = await sessionWith('related', []);
+    type Api = {
+      related(
+        path: string,
+        limit?: number,
+      ): Promise<{ related: { path: string; score: number }[] }>;
+    };
+    const calls: [string, number | undefined][] = [];
+    (session as unknown as { api: Api }).api = {
+      related: async (path, limit) => {
+        calls.push([path, limit]);
+        return { related: [{ path: 'Notes/Other.md', score: 0.8 }] };
+      },
+    };
+    const got = await session.relatedFor('Notes/Anchor.md', 4);
+    expect(calls).toEqual([['Notes/Anchor.md', 4]]);
+    expect(got).toEqual([{ path: 'Notes/Other.md', score: 0.8 }]);
+    // No path or no api: nothing is asked and nothing is returned.
+    expect(await session.relatedFor('')).toEqual([]);
+    (session as unknown as { api: Api | null }).api = null;
+    expect(await session.relatedFor('Notes/Anchor.md')).toEqual([]);
+    // A failing request is hidden, never thrown at the screen.
+    (session as unknown as { api: Api }).api = {
+      related: async () => {
+        throw new Error('offline');
+      },
+    };
+    expect(await session.relatedFor('Notes/Anchor.md')).toEqual([]);
+  });
+});
+
 describe('the command palette and the switcher in the session', () => {
   it('lists only the commands that exist and hides the note commands with no note open', async () => {
     const session = await sessionWith('palette-list', []);

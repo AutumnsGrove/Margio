@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
-import { DeviceSearchIndex, markParts, parseQuery, plainText, type SearchDoc } from './search';
+import {
+  DeviceSearchIndex,
+  filterRelated,
+  markParts,
+  parseQuery,
+  plainText,
+  type SearchDoc,
+} from './search';
 
 function doc(over: Partial<SearchDoc> & { path: string }): SearchDoc {
   return {
@@ -191,5 +198,29 @@ describe('DeviceSearchIndex', () => {
     idx.set(doc({ path: 'B.md', title: 'Lamplit', body: 'nothing here' }));
     expect(idx.bodyMatches('lamplit').map((h) => h.path)).toEqual(['A.md']);
     expect(idx.bodyMatches('   ')).toEqual([]);
+  });
+});
+
+describe('filterRelated', () => {
+  it('drops notes the word results already show, dedupes, and keeps the server order up to the limit', () => {
+    const hits = [{ path: 'Notes/a.md' }];
+    const related = [
+      { path: 'Notes/a.md' },
+      { path: 'Notes/b.md' },
+      { path: 'Notes/b.md' },
+      { path: 'Notes/c.md' },
+      { path: 'Notes/d.md' },
+    ];
+    expect(filterRelated(hits, related, 2).map((r) => r.path)).toEqual([
+      'Notes/b.md',
+      'Notes/c.md',
+    ]);
+    expect(filterRelated([], related, 10).map((r) => r.path)).toEqual([
+      'Notes/a.md',
+      'Notes/b.md',
+      'Notes/c.md',
+      'Notes/d.md',
+    ]);
+    expect(filterRelated(hits, [], 3)).toEqual([]);
   });
 });
