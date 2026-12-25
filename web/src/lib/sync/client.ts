@@ -954,27 +954,40 @@ export class SyncClient {
     return got;
   }
 
-  /** One attachment's bytes: from the replica, or fetched once into it (never the HTTP cache, D79). */
+  /**
+   * One attachment's bytes: from the replica, or fetched once into it (never the HTTP cache, D79).
+   * WebKit refuses to store a fetch-backed Blob in IndexedDB ("Error preparing Blob/File data to be
+   * stored in object store"), so the bytes are materialised into a fresh in-memory Blob first (S3c).
+   * If the replica write still fails the bytes are still returned for display; the next open fetches
+   * them again.
+   */
   async fetchBlob(hash: string): Promise<Blob | null> {
     const have = await this.replica.read((tx) => tx.getBlob(hash));
     if (have) return have;
     let blob: Blob;
+    let bytes: ArrayBuffer;
     try {
-      blob = await this.transport.blob(hash);
+      const fetched = await this.transport.blob(hash);
+      bytes = await fetched.arrayBuffer();
+      blob = new Blob([bytes], { type: fetched.type });
     } catch {
       return null;
     }
-    await this.replica.transaction(async (tx) => {
-      await tx.putBlob(hash, blob);
-      const att = (await tx.allAttachments()).find((a) => a.hash === hash);
-      if (att) {
-        await tx.putAttachment({
-          ...att,
-          size: blob.size,
-          mediaType: att.mediaType ?? blob.type,
-        });
-      }
-    });
+    try {
+      await this.replica.transaction(async (tx) => {
+        await tx.putBlob(hash, bytes, blob.type);
+        const att = (await tx.allAttachments()).find((a) => a.hash === hash);
+        if (att) {
+          await tx.putAttachment({
+            ...att,
+            size: blob.size,
+            mediaType: att.mediaType ?? blob.type,
+          });
+        }
+      });
+    } catch {
+      // The replica is a cache of attachment bytes (D79): a failed write must not hide the bytes.
+    }
     return blob;
   }
 
@@ -983,13 +996,10 @@ export class SyncClient {
    * outbox (D79). The bytes upload by hash before the op is pushed. Returns the content hash.
    */
   async saveAttachment(path: string, bytes: Uint8Array | Blob, mediaType: string): Promise<string> {
-    const blob =
-      bytes instanceof Blob
-        ? bytes.type === mediaType
-          ? bytes
-          : new Blob([new Uint8Array(await bytes.arrayBuffer())], { type: mediaType })
-        : new Blob([new Uint8Array(bytes)], { type: mediaType });
-    const hash = sha256Bytes(new Uint8Array(await blob.arrayBuffer()));
+    const raw = bytes instanceof Blob ? new Uint8Array(await bytes.arrayBuffer()) : bytes;
+    const blob = new Blob([new Uint8Array(raw)], { type: mediaType });
+    const hash = sha256Bytes(raw);
+    const buffer = raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength) as ArrayBuffer;
     await this.replica.transaction(async (tx) => {
       const meta = this.requireMeta(await tx.getMeta());
       const op = await this.assignId(tx, meta, {
@@ -999,7 +1009,7 @@ export class SyncClient {
         size: blob.size,
         media_type: mediaType,
       });
-      await tx.putBlob(hash, blob);
+      await tx.putBlob(hash, buffer, mediaType);
       await tx.putAttachment({
         path,
         hash,

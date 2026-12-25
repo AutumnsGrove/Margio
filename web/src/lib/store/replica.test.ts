@@ -266,6 +266,34 @@ describe('the replica migration (G10)', () => {
     const replica = await freshReplica();
     expect(await replica.getBlob('never-stored')).toBeUndefined();
   });
+
+  it('stores attachment bytes as an ArrayBuffer record and reads a legacy stored Blob back (S3c)', async () => {
+    const name = 'ink-blob-rec-' + Math.random().toString(36).slice(2);
+    const factory = new IDBFactory();
+    const replica = await IdbReplica.open(name, factory);
+    await replica.putBlob('hash-c', new Blob(['bytes'], { type: 'audio/mp4' }));
+    // WebKit cannot put a Blob object into an object store, so the raw record is bytes + type.
+    const db = (replica as unknown as { db: IDBDatabase }).db;
+    const raw = await new Promise<unknown>((resolve, reject) => {
+      const req = db.transaction('blobs', 'readonly').objectStore('blobs').get('hash-c');
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+    expect(raw instanceof Blob).toBe(false);
+    expect(raw).toMatchObject({ type: 'audio/mp4' });
+    expect((raw as { bytes: ArrayBuffer }).bytes.byteLength).toBe(5);
+    // A v2/v3 install stored the Blob itself; getBlob still hands back a Blob.
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction('blobs', 'readwrite');
+      tx.objectStore('blobs').put(new Blob(['old'], { type: 'image/png' }), 'legacy');
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    const legacy = await replica.getBlob('legacy');
+    expect(await legacy?.text()).toBe('old');
+    expect(legacy?.type).toBe('image/png');
+    replica.close();
+  });
 });
 
 describe('replica version 3 (S8b, D79)', () => {
