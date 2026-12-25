@@ -207,6 +207,58 @@ func TestRun_StopsOnAProviderFailureAndWritesNothingForTheFailedBatch(t *testing
 	}
 }
 
+func TestRun_PersistsEveryBatchSoALaterFailureKeepsTheVectorsAlreadyPaidFor(t *testing.T) {
+	ms := newMemStore(
+		store.EmbedNote{Path: "Notes/a.md", Hash: "ha", Content: "alpha one"},
+		store.EmbedNote{Path: "Notes/b.md", Hash: "hb", Content: "alpha two"},
+		store.EmbedNote{Path: "Notes/c.md", Hash: "hc", Content: "alpha three"},
+	)
+	emb := keywordEmbedder("alpha")
+	emb.FailAfter = 1 // the first batch of 2 succeeds, the second fails
+	rep, err := run(context.Background(), ms, emb, Options{Apply: true}, 2)
+	if err == nil {
+		t.Fatal("Run succeeded while the second batch failed, want an error")
+	}
+	if rep.Embedded != 2 || rep.NotesWritten != 2 {
+		t.Errorf("report = %+v, want the first batch's 2 chunks written", rep)
+	}
+	if _, ok := ms.rows["Notes/a.md"]; !ok {
+		t.Error("a.md's rows were lost when the later batch failed")
+	}
+	if _, ok := ms.rows["Notes/b.md"]; !ok {
+		t.Error("b.md's rows were lost when the later batch failed")
+	}
+	if _, ok := ms.rows["Notes/c.md"]; ok {
+		t.Error("c.md was written without vectors")
+	}
+	// The rerun embeds only what is missing: c.md's chunk, one call.
+	again := keywordEmbedder("alpha")
+	rep, err = run(context.Background(), ms, again, Options{Apply: true}, 2)
+	if err != nil {
+		t.Fatalf("rerun: %v", err)
+	}
+	if again.Calls != 1 || len(again.Batches[0]) != 1 || rep.Embedded != 1 {
+		t.Errorf("rerun = %d call(s), batches %v, embedded %d; want one call with the one missing chunk", again.Calls, again.Batches, rep.Embedded)
+	}
+	if _, ok := ms.rows["Notes/c.md"]; !ok {
+		t.Error("c.md was not written by the rerun")
+	}
+}
+
+func TestRun_AStaleRowIsDroppedEvenWhenTheFirstBatchFails(t *testing.T) {
+	ms := newMemStore(store.EmbedNote{Path: "Notes/a.md", Hash: "ha", Content: "alpha"})
+	ms.heads["Notes/gone.md"] = "hx"
+	emb := keywordEmbedder("alpha")
+	emb.Err = errors.New("provider is down")
+	rep, err := Run(context.Background(), ms, emb, Options{Apply: true})
+	if err == nil {
+		t.Fatal("Run succeeded while the provider failed")
+	}
+	if rep.Removed != 1 || len(ms.writes) != 1 || ms.writes[0] != "delete:Notes/gone.md" {
+		t.Errorf("removed = %d, writes = %v; want the gone note's rows dropped before the call", rep.Removed, ms.writes)
+	}
+}
+
 func TestRun_DropsRowsForNotesThatAreGone(t *testing.T) {
 	ms := newMemStore(store.EmbedNote{Path: "Notes/a.md", Hash: "h1", Content: "alpha\n"})
 	ms.heads["Notes/gone.md"] = "hx"

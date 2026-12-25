@@ -8,6 +8,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"math"
 	"net/http"
@@ -97,6 +98,9 @@ type Fake struct {
 	Err error
 	// Vector, when set, builds one vector for one text; its length should match Dims.
 	Vector func(text string) []float32
+	// FailAfter, when positive, makes the call that would be number FailAfter+1 fail: a provider going
+	// down part-way through a backfill.
+	FailAfter int
 	// Calls counts the batches asked of the fake and Batches keeps them, for assertions on batching.
 	Calls   int
 	Batches [][]string
@@ -113,6 +117,9 @@ func (f *Fake) Embed(_ context.Context, texts []string) (Result, error) {
 	f.Batches = append(f.Batches, append([]string(nil), texts...))
 	if f.Err != nil {
 		return Result{}, f.Err
+	}
+	if f.FailAfter > 0 && f.Calls > f.FailAfter {
+		return Result{}, errors.New("fake: provider is down")
 	}
 	dims := f.Dims
 	if dims <= 0 {

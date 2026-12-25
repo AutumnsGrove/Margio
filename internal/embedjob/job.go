@@ -137,10 +137,70 @@ func run(ctx context.Context, st Store, emb Embedder, opts Options, batchSize in
 		return rep, nil
 	}
 
-	// Embed the pending chunks in batches. A failed batch returns with no rows written for it: what was
-	// written by earlier batches is already consistent (each note's rows are replaced whole).
+	// Drop rows for paths that are no longer live notes, before any call is made.
+	for path := range heads {
+		if live[path] {
+			continue
+		}
+		if err := st.DeletePathEmbeddings(ctx, path); err != nil {
+			return rep, fmt.Errorf("embedjob: drop stale rows: %w", err)
+		}
+		rep.Removed++
+	}
+
+	// Embed the pending chunks in batches, writing after every batch: a provider failure on a later
+	// batch must never discard (or make us pay again for) the vectors earlier batches returned.
 	fresh := map[string]store.StoredVector{}
 	dims := storedDims
+	written := make(map[string]bool, len(plans))
+	writeReady := func() error {
+		for _, plan := range plans {
+			if len(plan.chunks) == 0 || written[plan.note.Path] {
+				continue
+			}
+			// A note whose head and chunks are unchanged is left alone.
+			if heads[plan.note.Path] == plan.note.Hash && allStored(plan.chunks) {
+				written[plan.note.Path] = true
+				continue
+			}
+			rows := make([]store.EmbeddingRow, 0, len(plan.chunks))
+			for _, c := range plan.chunks {
+				v, ok := stored[c.hash]
+				if !ok {
+					v, ok = fresh[c.hash]
+				}
+				if !ok || len(v.Vector) == 0 {
+					rows = nil // a chunk of this note is still waiting on a batch
+					break
+				}
+				rows = append(rows, store.EmbeddingRow{
+					Path:      plan.note.Path,
+					Chunk:     c.index,
+					ChunkHash: c.hash,
+					HeadHash:  plan.note.Hash,
+					Model:     model,
+					Dims:      v.Dims,
+					Vector:    v.Vector,
+				})
+			}
+			if rows == nil {
+				continue
+			}
+			if err := st.ReplaceNoteEmbeddings(ctx, rows); err != nil {
+				return fmt.Errorf("embedjob: write rows: %w", err)
+			}
+			written[plan.note.Path] = true
+			rep.NotesWritten++
+		}
+		return nil
+	}
+
+	// Notes that need no new vectors (a re-stamp, or chunks all stored already) are written first, so a
+	// failure on the very first batch still leaves the finished work done.
+	if err := writeReady(); err != nil {
+		return rep, err
+	}
+
 	for start := 0; start < len(pendingChunks); start += batchSize {
 		if err := ctx.Err(); err != nil {
 			return rep, err
@@ -171,51 +231,9 @@ func run(ctx context.Context, st Store, emb Embedder, opts Options, batchSize in
 		rep.Embedded += len(batch)
 		rep.Tokens += res.Tokens
 		rep.CostUSD += res.CostUSD
-	}
-
-	// Drop rows for paths that are no longer live notes.
-	for path := range heads {
-		if live[path] {
-			continue
+		if err := writeReady(); err != nil {
+			return rep, err
 		}
-		if err := st.DeletePathEmbeddings(ctx, path); err != nil {
-			return rep, fmt.Errorf("embedjob: drop stale rows: %w", err)
-		}
-		rep.Removed++
-	}
-
-	// Write every note whose head moved or that has a new chunk; a note whose head and chunks are
-	// unchanged is left alone.
-	for _, plan := range plans {
-		if len(plan.chunks) == 0 {
-			continue
-		}
-		if heads[plan.note.Path] == plan.note.Hash && allStored(plan.chunks) {
-			continue
-		}
-		rows := make([]store.EmbeddingRow, 0, len(plan.chunks))
-		for _, c := range plan.chunks {
-			v, ok := stored[c.hash]
-			if !ok {
-				v = fresh[c.hash]
-			}
-			if len(v.Vector) == 0 {
-				return rep, fmt.Errorf("embedjob: no vector for a chunk of %s", plan.note.Path)
-			}
-			rows = append(rows, store.EmbeddingRow{
-				Path:      plan.note.Path,
-				Chunk:     c.index,
-				ChunkHash: c.hash,
-				HeadHash:  plan.note.Hash,
-				Model:     model,
-				Dims:      v.Dims,
-				Vector:    v.Vector,
-			})
-		}
-		if err := st.ReplaceNoteEmbeddings(ctx, rows); err != nil {
-			return rep, fmt.Errorf("embedjob: write rows: %w", err)
-		}
-		rep.NotesWritten++
 	}
 	return rep, nil
 }
