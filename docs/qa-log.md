@@ -701,3 +701,12 @@ Asked via the question tool after #45 and #46 merged:
   rerun was a free no-op.
 
 → D100; deployed `r265.45c07ff`, schema 3, 7,419 chunks embedded for $0.0130.
+
+## Round 30 — 2026-12-25 — the Folders tab in the real vault
+
+Seen in her screenshot of the synced vault and said directly:
+
+> "those folders aren't hiding behind a collapse properly! it should feel like a top view only until i
+> open things up."
+
+→ D103: the Folders tab is a real nested tree, closed to the top level until a folder is opened.
