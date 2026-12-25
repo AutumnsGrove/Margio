@@ -14,8 +14,10 @@
   import NoteColumn from './NoteColumn.svelte';
   import Placeholder from './Placeholder.svelte';
   import Rail from './Rail.svelte';
+  import SearchScreen from './SearchScreen.svelte';
   import Settings from './Settings.svelte';
   import SlipBox from './SlipBox.svelte';
+  import Switcher from './Switcher.svelte';
   import TrashScreen from './TrashScreen.svelte';
   import TabBar from './TabBar.svelte';
   import Toast from './Toast.svelte';
@@ -24,10 +26,6 @@
   let { session }: { session: InkSession } = $props();
 
   const placeholders: Partial<Record<ScreenName, { title: string; body: string }>> = {
-    search: {
-      title: 'Search',
-      body: 'Search arrives with its slice: full-text search over the vault, filters and the quick switcher.',
-    },
     literature: {
       title: 'Literature',
       body: 'Literature arrives later: a shelf of what you read and listened to.',
@@ -70,22 +68,65 @@
     };
   }
 
-  /** `n` opens the capture sheet when focus is not in a field (D75). */
+  /**
+   * The keyboard map (D98): Cmd/Ctrl+K the switcher, Cmd/Ctrl+Shift+P the palette and Cmd/Ctrl+Shift+F
+   * search from anywhere (not while typing, which the box itself handles); `n`, `d`, `e` and `g` when
+   * focus is not in a field (D75, the mockup's hints).
+   */
   function onKeydown(event: KeyboardEvent): void {
-    if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
-    if (event.key.toLowerCase() !== 'n') return;
+    if (event.defaultPrevented) return;
+    const key = event.key.toLowerCase();
+    if ((event.metaKey || event.ctrlKey) && !event.altKey) {
+      if (key === 'k' && !event.shiftKey) {
+        event.preventDefault();
+        session.openSwitcher('switcher');
+        return;
+      }
+      if (key === 'p' && event.shiftKey) {
+        event.preventDefault();
+        session.openSwitcher('palette');
+        return;
+      }
+      if (key === 'f' && event.shiftKey) {
+        event.preventDefault();
+        session.closeOverlay();
+        session.go('search');
+      }
+      return;
+    }
+    if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
     const el = event.target as HTMLElement | null;
     if (el) {
       const tag = el.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable) return;
     }
-    if (session.captureOpen) return;
-    event.preventDefault();
-    session.openCapture();
+    if (session.captureOpen || session.overlay !== null) return;
+    if (key === 'n') {
+      event.preventDefault();
+      session.openCapture();
+      return;
+    }
+    if (key === 'd') {
+      event.preventDefault();
+      session.go('daily');
+      return;
+    }
+    if (key === 'e') {
+      if (!session.currentPath) return;
+      event.preventDefault();
+      session.reading = !session.reading;
+      return;
+    }
+    if (key === 'g') {
+      event.preventDefault();
+      session.go('graph');
+    }
   }
 </script>
 
-<svelte:window onkeydown={onKeydown} />
+<!-- Capture phase: the editor's own Emacs-style Ctrl+K/Ctrl+F bindings must not swallow the switcher and
+     the palette keys (D27, D98). -->
+<svelte:window onkeydowncapture={onKeydown} />
 
 {#if session.booting}
   <div class="app">
@@ -100,6 +141,15 @@
   <div class="app" data-ready={session.ready} use:swipeable={navigate}>
     <Rail {session} />
     <main class="main">
+      <button
+        class="pull-handle"
+        type="button"
+        aria-label="Open the command palette"
+        title="Commands"
+        onclick={() => session.openSwitcher('palette')}
+      >
+        <i></i>
+      </button>
       {#if session.screen === 'note'}
         <NoteColumn {session} />
       {:else if session.screen === 'prefs'}
@@ -108,6 +158,8 @@
         <Updates {session} />
       {:else if session.screen === 'more'}
         <More {session} />
+      {:else if session.screen === 'search'}
+        <SearchScreen {session} />
       {:else if session.screen === 'daily'}
         <DailyScreen {session} />
       {:else if session.screen === 'inbox'}
@@ -128,6 +180,11 @@
     <TabBar {session} />
     {#if session.drawer !== false}
       <Drawer {session} />
+    {/if}
+    {#if session.overlay !== null}
+      {#key session.overlay}
+        <Switcher {session} />
+      {/key}
     {/if}
     {#if session.captureOpen}
       <CaptureSheet {session} />

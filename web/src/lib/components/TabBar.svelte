@@ -6,6 +6,33 @@
 
   let { session }: { session: InkSession } = $props();
 
+  // Tap the + to capture; hold it for the command palette (D28, D98).
+  let holdTimer: ReturnType<typeof setTimeout> | null = null;
+  let held = false;
+  function pressPlus(): void {
+    releasePlus();
+    held = false;
+    holdTimer = setTimeout(() => {
+      holdTimer = null;
+      held = true;
+      session.openSwitcher('palette');
+    }, 550);
+  }
+  function releasePlus(): void {
+    if (holdTimer) {
+      clearTimeout(holdTimer);
+      holdTimer = null;
+    }
+  }
+  function tapPlus(): void {
+    releasePlus();
+    if (held) {
+      held = false;
+      return;
+    }
+    session.openCapture();
+  }
+
   const places: { id: ScreenName; label: string; icon: typeof Notebook }[] = [
     { id: 'notes', label: 'Notes', icon: Notebook },
     { id: 'search', label: 'Search', icon: Search },
@@ -21,7 +48,11 @@
         class="tb cap"
         aria-label="Capture"
         title="Capture"
-        onclick={() => session.openCapture()}
+        onclick={tapPlus}
+        onpointerdown={pressPlus}
+        onpointerup={releasePlus}
+        onpointercancel={releasePlus}
+        onpointerleave={releasePlus}
       >
         <span class="circ"><Plus size={22} aria-hidden="true" /></span>
       </button>

@@ -1793,3 +1793,77 @@ Settled 2026-12-24, S3b plan reviewed and approved with the skip rule ("all hidd
   with the running server's writer. Only `-apply` opens the store, to write through `ApplyLocal`.
 - **Exit codes.** 0 for a dry run or a successful apply; 1 for blocked or failed; 2 for usage.
 - **Coverage floor** 90% for `internal/importer` (it sits with the highest bars; the pure core carries it).
+
+## D98 — The S6b calls: device search, the one box, and the meaning index through Nova
+
+Settled 2026-12-24 from the S6b plan review and her answers (qa round 27). S3c follows S6b.
+
+- **S6b runs first, then S3c**, and the meaning index (the embedding vector of PLAN remaining question 6)
+  ships inside S6b rather than waiting for S11. It is two PRs: `feat/search-switcher-palette` (the device
+  side, nothing leaves the box) and `feat/the-meaning-index` (Go, a migration, a CLI and one outbound
+  call). S3c follows with its own gates.
+- **The device search index is in-tree TS over the replica** (D79's call, now real). A note's title, path
+  and tags are indexed for every note; body words are indexed only for the notes this device holds, so a
+  medium phone honestly covers the bodies it keeps and the screen says so. A query is the AND of its
+  words, with the last word a prefix so live results keep up with typing. Ranking: a word in the title
+  scores 3 and a word anywhere else 1, then the more recently updated note, then the path, so one vault
+  always lists the same way. A snippet is the collapsed body window from 4 words before the first hit to
+  8 after, with the hits marked.
+- **Typed operators: `tag:` and `path:`** (her pick over chips only). `tag:` matches a whole tag exactly,
+  as the drawer's tag filter does (nested tags are their own tags); `path:` matches anywhere in the path.
+  The Folder and Tag chips are the same filters clicked, built from the vault most-used first; the
+  Folder chip covers the folder and everything under it.
+- **The switcher and the palette are one box** (her pick, as D27 drew it): Cmd/Ctrl+K is notes by fuzzy
+  title (whole title, start, word start, substring, subsequence; ties to the recent and then the
+  alphabetical) plus the short command list; a leading `>` is the full palette. Cmd/Ctrl+Shift+P opens
+  the palette directly. The keys are handled in the capture phase so the editor's own Emacs-style
+  Ctrl+K/Ctrl+F bindings cannot swallow them; the capture sheet keeps the keyboard and the switcher stays
+  shut while it is open.
+- **Commands are registered once** (`session.commands()`), grouped Capture, This note, Go to, View, Sync,
+  Settings, and only what exists today is listed; a command that cannot run (no note open, no conflict) is
+  hidden. Delete stays out of the palette: destructive actions keep their confirmation dialog. Pinned,
+  Recent, then the full list (D28); pins and recents are per device in `localStorage`, read back with
+  validation and a refused store loses only the pins. Pin/Unpin is a footer button on the highlighted
+  command, and a long press or right click on a row does the same.
+- **Every screen is reachable from the palette's commands**, and the Settings > Shortcuts page lists only
+  keys that really work: Cmd/Ctrl+K, Cmd/Ctrl+Shift+P, Cmd/Ctrl+Shift+F (search), n (capture), d (today),
+  e (reading), g (graph), Cmd/Ctrl+Enter (send capture), `/` (commands in an empty capture sheet).
+- **The capture sheet's command mode is a leading `/`** (her pick): the list replaces the sheet's fields
+  under the same textarea, which keeps editing the filter; arrows move, Enter runs, Escape returns to
+  writing, and the slash text is a query, never a draft.
+- **The phone's ways in**: the handle above the content opens the palette, a tap on `+` still captures
+  and a held `+` opens the palette (rail and tab bar), and More carries a Command palette row.
+- **The meaning index goes through Nova's `embed` contract on OpenRouter** (her call, superseding PLAN's
+  local Ollama line): `github.com/AutumnsGrove/nova` (`embed`, `embed/openrouter`), pinned to a tag, model
+  `perplexity/pplx-embed-v1-0.6b` (her approval), key name `OPENROUTER_KEY` in `~/ink/.env`. Vectors live
+  in SQLite as a rebuildable index, never the truth; the boundary is written in `homelab/docs/ink.md`
+  before the first call, and she adds the key and triggers the real backfill.
+
+## D99 — S6b review fixes: the picker's body index, slash mode's edges, the palette's keys
+
+Settled 2026-12-24 from pi-review's six findings on #45; each fix carries a regression test.
+
+- **The `[[`/`![[` picker now reads the device index for body matches.** `pickerLocal` appends the index's
+  `bodyMatches` after the title/path matches (deduped, snippet included), so body words in the notes this
+  device holds match with no server at all; online the server's FTS5 results still merge in on top
+  (`pickerRemote`). Offline therefore gives the same matches as online for the bodies the device holds,
+  which is what S6b's done-when asked for.
+- **The device index refreshes after every replica mutation**, not only on `pushSoon` and a sync pass: a
+  local save, an offline rename (`client.move`), an append, a body hydrated on open and a note seeded
+  from the server all re-read the replica, so an offline rename is searchable at its new title at once.
+- **`/` command mode is entered only from an empty sheet** (nothing typed in the box, no title) and left
+  when the slash goes: a typed title or a draft is never hidden or thrown away by it. The slash text is a
+  query and never reaches the kept draft, so closing in command mode reopens empty. Escape in the textarea
+  stops propagation and returns to writing instead of also closing the sheet, and Cmd/Ctrl+Enter is
+  swallowed in command mode rather than saving the slash query as a note.
+- **The switcher's keys belong to the dialog, not the input**: Escape, the arrows and Enter keep working
+  after the footer's Pin/Unpin button takes focus (Enter on a focused button stays that button's click),
+  and pinning from the footer refocuses the box.
+- **Holding a palette row to pin does not also run it**: once the 550 ms hold has fired, the click that
+  follows the release is swallowed, and only the primary button starts a hold (right click still opens
+  the context-menu pin).
+- **Second round**: the sheet's `lastText` starts from the text it mounted with, so a kept draft that
+  happens to begin with `/` (a path, its title since cleared) reopens as a draft and is never mistaken for
+  a slash typed into an empty box (nothing overwrites it); and the index refreshes after every body
+  hydration a device performs, not only openNote's: `loadNoteIntoReplica` (Today and the slip box),
+  `embedNote` and the hydration in `flushSave`.
