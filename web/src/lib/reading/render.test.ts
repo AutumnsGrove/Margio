@@ -90,8 +90,18 @@ describe('renderReading: wikilinks and embeds', () => {
     const el = await render('![[trail.png|300]]');
     const fig = el.querySelector('figure.embed')!;
     expect(fig.getAttribute('data-embed')).toBe('trail.png');
+    expect(fig.getAttribute('data-media')).toBe('image');
     expect(fig.getAttribute('data-width')).toBe('300');
     expect(fig.querySelector('img')).toBeNull();
+  });
+
+  it('renders an audio embed as a placeholder figure the shell fills, not a transclusion (S3c)', async () => {
+    const el = await render('![[Recording 1.m4a]]');
+    const fig = el.querySelector('figure.embed')!;
+    expect(fig.getAttribute('data-embed')).toBe('Recording 1.m4a');
+    expect(fig.getAttribute('data-media')).toBe('audio');
+    expect(fig.querySelector('audio')).toBeNull();
+    expect(el.querySelector('a.wikilink')).toBeNull();
   });
 
   it('renders a note transclusion as a link when no embed resolver is given', async () => {

@@ -7,7 +7,8 @@
  *   each, no same-site memory (D65).
  * - Mermaid fences are emitted as `<pre class="mermaid">` for the shell to render lazily with
  *   `securityLevel: 'strict'`; KaTeX renders with `trust: false`.
- * - Wikilinks become links to the note; embeds become placeholders until the attachments pass.
+ * - Wikilinks become links to the note; image and audio embeds become placeholder figures the shell
+ *   fills from the replica on demand (S3c, D101); `![[Note]]` transcludes.
  * - Task checkboxes are real inputs with `data-task-line` (the 0-based line in the note) so the shell can
  *   flip the source line.
  */
@@ -52,7 +53,10 @@ function wikilinkHtml(
   if (link.embed) {
     if (link.image) {
       const width = link.width ? ` data-width="${link.width}"` : '';
-      return `<figure class="embed" data-embed="${target}"${width}><figcaption>${target}</figcaption></figure>`;
+      return `<figure class="embed" data-embed="${target}" data-media="image"${width}><figcaption>${target}</figcaption></figure>`;
+    }
+    if (link.audio) {
+      return `<figure class="embed embed-audio" data-embed="${target}" data-media="audio"><figcaption>${target}</figcaption></figure>`;
     }
     if (embedToken) return embedToken;
   }
@@ -131,7 +135,7 @@ function buildRenderer(
   });
   md.renderer.rules.wikilink = (tokens, idx) => {
     const link = tokens[idx].meta as Omit<WikiLink, 'start' | 'end'>;
-    if (link.embed && !link.image && embeds) {
+    if (link.embed && !link.image && !link.audio && embeds) {
       const id = embeds.length;
       embeds.push(link.target);
       return `\u0000INKEMBED${id}\u0000`;

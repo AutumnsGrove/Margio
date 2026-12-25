@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fillEmbed } from '../attachments';
   import { renderReading } from '../reading/render';
   import type { InkSession } from '../app/session.svelte';
 
@@ -72,6 +73,18 @@
           pre.textContent = 'Mermaid diagram could not be drawn';
         }
       });
+    }
+    // Attachment embeds (S3c, D101): images and audio load on demand from the replica; the figure keeps
+    // its name until the bytes are at hand, or names why they are not.
+    const sourcePath = session.currentPath ?? '';
+    for (const fig of Array.from(host.querySelectorAll<HTMLElement>('figure.embed[data-embed]'))) {
+      if (fig.dataset.loadState) continue;
+      fig.dataset.loadState = 'loading';
+      const target = fig.dataset.embed ?? '';
+      void session
+        .loadAttachment(target, sourcePath)
+        .then((att) => fillEmbed(fig, target, att))
+        .catch(() => fillEmbed(fig, target, null));
     }
   });
 

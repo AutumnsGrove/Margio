@@ -7,6 +7,7 @@ import { WidgetType } from '@codemirror/view';
 import type { EditorView } from '@codemirror/view';
 import katex from 'katex';
 
+import { fillEmbed, type AttachmentLoader } from '../attachments';
 import { remoteImageHost } from '../markdown/links';
 
 /** An interactive task checkbox over the `[ ]`/`[x]` marker at `pos`. */
@@ -109,29 +110,65 @@ export class NoteEmbedWidget extends WidgetType {
   }
 }
 
+/** A placeholder figure for an attachment embed (`![[image.png|300]]`, `![[voice.m4a]]`): it carries
+ *  the name until the loader resolves, then fillEmbed draws the image inline (honoring the width) or an
+ *  audio player (S3c, D101). */
+function embedFigure(
+  target: string,
+  media: 'image' | 'audio',
+  width: number | undefined,
+  load: AttachmentLoader | undefined,
+): HTMLElement {
+  const fig = document.createElement('figure');
+  fig.className = `cm-embed embed${media === 'audio' ? ' embed-audio' : ''}`;
+  fig.dataset.embed = target;
+  fig.dataset.media = media;
+  if (width) {
+    fig.dataset.width = String(width);
+    fig.style.width = `${width}px`;
+  }
+  const cap = document.createElement('figcaption');
+  cap.textContent = target;
+  fig.append(cap);
+  if (load) {
+    fig.dataset.loadState = 'loading';
+    void load(target)
+      .then((att) => fillEmbed(fig, target, att))
+      .catch(() => fillEmbed(fig, target, null));
+  }
+  return fig;
+}
+
 /** A `![[image.png|300]]` embed placeholder, sized when a width was given. */
 export class EmbedWidget extends WidgetType {
   constructor(
     readonly target: string,
     readonly width?: number,
+    readonly load?: AttachmentLoader,
   ) {
     super();
   }
   eq(other: EmbedWidget): boolean {
-    return other.target === this.target && other.width === this.width;
+    return other.target === this.target && other.width === this.width && other.load === this.load;
   }
   toDOM(): HTMLElement {
-    const fig = document.createElement('figure');
-    fig.className = 'cm-embed embed';
-    fig.dataset.embed = this.target;
-    if (this.width) {
-      fig.dataset.width = String(this.width);
-      fig.style.width = `${this.width}px`;
-    }
-    const cap = document.createElement('figcaption');
-    cap.textContent = this.target;
-    fig.append(cap);
-    return fig;
+    return embedFigure(this.target, 'image', this.width, this.load);
+  }
+}
+
+/** A `![[voice.m4a]]` audio embed (S3c): an audio player filled on demand from the replica. */
+export class AudioEmbedWidget extends WidgetType {
+  constructor(
+    readonly target: string,
+    readonly load?: AttachmentLoader,
+  ) {
+    super();
+  }
+  eq(other: AudioEmbedWidget): boolean {
+    return other.target === this.target && other.load === this.load;
+  }
+  toDOM(): HTMLElement {
+    return embedFigure(this.target, 'audio', undefined, this.load);
   }
 }
 

@@ -14,8 +14,10 @@ import {
 } from '@codemirror/state';
 import { Decoration, type DecorationSet, EditorView } from '@codemirror/view';
 
+import type { AttachmentLoader } from '../attachments';
 import { remoteImageHost, scanWikiLinks } from '../markdown/links';
 import {
+  AudioEmbedWidget,
   CalloutTitleWidget,
   EmbedWidget,
   FrontmatterWidget,
@@ -34,6 +36,8 @@ export interface LivePreviewOptions {
   renderMermaid: MermaidRender;
   /** True when a wikilink target has no live note (D89): renders the dangling affordance. */
   isDangling?: (target: string) => boolean;
+  /** Loads an attachment embed's bytes on demand from the replica (S3c, D101). */
+  loadAttachment?: AttachmentLoader;
 }
 
 interface Span {
@@ -270,7 +274,9 @@ export function buildDecorations(
       let widget;
       const dangling = options.isDangling?.(link.target) ?? false;
       if (link.embed && link.image) {
-        widget = new EmbedWidget(link.target, link.width);
+        widget = new EmbedWidget(link.target, link.width, options.loadAttachment);
+      } else if (link.embed && link.audio) {
+        widget = new AudioEmbedWidget(link.target, options.loadAttachment);
       } else if (link.embed) {
         widget = new NoteEmbedWidget(link.target, link.display, dangling);
       } else {

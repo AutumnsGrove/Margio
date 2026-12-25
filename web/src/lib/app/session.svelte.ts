@@ -18,6 +18,7 @@ import {
   type ConflictView,
   type MergeChoice,
 } from './conflict';
+import type { LoadedAttachment } from '../attachments';
 import { parseFrontmatter, removeProperty, setProperty, tidyFrontmatter } from '../frontmatter';
 import { deleteFootnote } from '../markdown/footnotes';
 import { createLinkResolver, type LinkFile, type LinkResolver } from '../markdown/resolve';
@@ -1212,6 +1213,49 @@ export class InkSession {
       title: `#${tag}`,
       insert: tag,
     }));
+  }
+
+  /** Object URLs (and the media type known with them) for attachment bytes fetched into this session,
+   *  keyed by content hash (S3c). */
+  private attachmentUrls = new SvelteMap<string, { url: string; mediaType: string }>();
+
+  /**
+   * One attachment embed's bytes on demand (S3c, D101; D79): the target resolves among the replica's
+   * live attachments with the wikilink ranking (bare name first, same folder preferred), then
+   * `fetchBlob` reads the replica or fetches once into IndexedDB (never the HTTP cache). Returns null
+   * when no attachment matches; `url` is null when the bytes are neither held nor fetchable.
+   */
+  async loadAttachment(target: string, sourcePath = ''): Promise<LoadedAttachment | null> {
+    if (!this.replica) return null;
+    let rows: AttachmentRecord[];
+    try {
+      const all = await this.replica.read((tx) => tx.allAttachments());
+      rows = all.filter((a) => !a.deleted);
+    } catch {
+      return null;
+    }
+    const resolver = createLinkResolver(
+      rows.map((a) => ({ path: a.path, kind: 'attachment' as const })),
+    );
+    const path = resolver.resolve(sourcePath || (this.currentPath ?? ''), target);
+    const att = path ? rows.find((a) => a.path === path) : undefined;
+    if (!att) return null;
+    const mediaType = att.mediaType ?? '';
+    const cached = this.attachmentUrls.get(att.hash);
+    if (cached) return { path: att.path, mediaType: cached.mediaType || mediaType, url: cached.url };
+    let blob: Blob | null = null;
+    try {
+      blob = this.client
+        ? await this.client.fetchBlob(att.hash)
+        : ((await this.replica.read((tx) => tx.getBlob(att.hash))) ?? null);
+    } catch {
+      blob = null;
+    }
+    if (!blob) return { path: att.path, mediaType, url: null };
+    const url = URL.createObjectURL(blob);
+    const known = mediaType || blob.type;
+    this.attachmentUrls.set(att.hash, { url, mediaType: known });
+    return { path: att.path, mediaType: known, url };
   }
 
   /** Renders one `![[Note]]` transclusion: resolves the target and reads its body if held (D89). */

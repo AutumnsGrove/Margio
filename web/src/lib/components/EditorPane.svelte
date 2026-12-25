@@ -256,6 +256,7 @@
             if (!syncing) session.onEdit(text);
           },
           isDangling: (target) => session.isDanglingTarget(target, path),
+          loadAttachment: (target) => session.loadAttachment(target, path),
         }),
         Prec.highest(
           keymap.of([

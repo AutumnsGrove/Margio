@@ -47,6 +47,15 @@ describe('scanWikiLinks', () => {
     expect(doc).toMatchObject({ embed: true, image: false, target: 'Slow software' });
   });
 
+  it('marks an .m4a embed as audio, not an image, and a plain link is neither (S3c)', () => {
+    const [voice] = scanWikiLinks('![[Recording 1.m4a]]');
+    expect(voice).toMatchObject({ embed: true, image: false, audio: true });
+    const [img] = scanWikiLinks('![[trail.png]]');
+    expect(img).toMatchObject({ image: true, audio: false });
+    const [link] = scanWikiLinks('[[voice.m4a]]');
+    expect(link).toMatchObject({ embed: false, image: false, audio: false });
+  });
+
   it('skips an empty target and tolerates a heading-only link', () => {
     expect(parseWikiInner('', false)).toBeUndefined();
     expect(parseWikiInner('#Just a heading', false)?.heading).toBe('Just a heading');

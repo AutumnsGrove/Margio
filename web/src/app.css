@@ -594,6 +594,24 @@ img {
   height: auto;
   border-radius: 6px;
 }
+/* Attachment embeds (S3c, D101): a dashed placeholder until the bytes are at hand, then the image or
+ * an audio player with no box around it. */
+figure.embed img,
+figure.embed audio {
+  max-width: 100%;
+}
+figure.embed audio {
+  width: min(100%, 360px);
+  min-height: 44px;
+}
+.embed[data-load-state='ready'] {
+  border: none;
+  padding: 0;
+}
+.embed-missing {
+  color: var(--ink-dim);
+  font-size: 0.85em;
+}
 .rimg {
   display: inline-flex;
   align-items: center;
