@@ -49,19 +49,40 @@ func Chunk(text string) []string {
 			break
 		}
 		breakAt := boundary(runes, pos, stop)
-		out = append(out, string(runes[pos:breakAt]))
-		// Carry the overlap into the next chunk, starting at a word after the overlap window.
-		next := breakAt - OverlapChars
-		if next <= pos {
-			// The chunk was shorter than the overlap: make sure the loop always advances.
-			next = breakAt
-		}
-		for next < breakAt && unicode.IsSpace(runes[next]) {
-			next++
-		}
-		pos = next
+		out = append(out, strings.TrimRightFunc(string(runes[pos:breakAt]), unicode.IsSpace))
+		pos = nextStart(runes, pos, breakAt)
 	}
 	return out
+}
+
+// nextStart picks where the chunk after the one that ended at breakAt begins: OverlapChars before that
+// end, moved forward to the start of a word so no word is ever cut, then past any whitespace. A
+// whitespace run wider than the overlap is skipped whole, so a chunk is never blank; and when the
+// overlap window holds no word boundary at all (one long unbroken token), there is no boundary to
+// honour and the next chunk starts at the cut. Always returns a position past pos.
+func nextStart(runes []rune, pos, breakAt int) int {
+	next := breakAt - OverlapChars
+	if next <= pos {
+		// The chunk was shorter than the overlap: start the next one at its end so the loop advances.
+		next = breakAt
+	}
+	// Forward to a word boundary inside the overlap window: the rune after it is a word start.
+	word := next
+	for word < breakAt && !unicode.IsSpace(runes[word]) {
+		word++
+	}
+	if word >= breakAt {
+		next = breakAt
+	} else {
+		next = word
+	}
+	for next < len(runes) && unicode.IsSpace(runes[next]) {
+		next++
+	}
+	if next <= pos {
+		return len(runes)
+	}
+	return next
 }
 
 // boundary picks where the chunk that starts at pos ends, given the hard cap at stop: a line break in the

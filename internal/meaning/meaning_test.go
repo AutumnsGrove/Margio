@@ -4,6 +4,7 @@ import (
 	"math"
 	"strings"
 	"testing"
+	"unicode"
 )
 
 func TestChunk_EmptyAndWhitespaceTextHasNoChunks(t *testing.T) {
@@ -102,6 +103,71 @@ func TestChunk_EveryRuneIsCovered(t *testing.T) {
 	}
 }
 
+func TestChunk_LongWhitespaceRunNeverMakesABlankChunk(t *testing.T) {
+	// Thousands of spaces between two paragraphs: wider than a chunk and wider than the overlap.
+	text := "alpha " + strings.Repeat(" ", ChunkChars*2) + "beta"
+	chunks := Chunk(text)
+	if len(chunks) == 0 {
+		t.Fatal("Chunk returned nothing")
+	}
+	for i, c := range chunks {
+		if strings.TrimSpace(c) == "" {
+			t.Errorf("chunk %d is whitespace only", i)
+		}
+	}
+	joined := strings.Join(chunks, " ")
+	for _, word := range []string{"alpha", "beta"} {
+		if !strings.Contains(joined, word) {
+			t.Errorf("word %q was lost around the whitespace run", word)
+		}
+	}
+	// A blank line run of newlines too.
+	text = "one\n" + strings.Repeat("\n", ChunkChars*2) + "two"
+	for i, c := range Chunk(text) {
+		if strings.TrimSpace(c) == "" {
+			t.Errorf("newline run: chunk %d is whitespace only", i)
+		}
+	}
+}
+
+func TestChunk_EveryChunkStartsAtAWord(t *testing.T) {
+	var b strings.Builder
+	for i := 0; i < 300; i++ {
+		b.WriteString("the quick brown fox jumps over a lazy dog ")
+	}
+	text := b.String()
+	chunks := Chunk(text)
+	if len(chunks) < 2 {
+		t.Fatalf("Chunk returned %d chunk(s)", len(chunks))
+	}
+	at := 0
+	for i, c := range chunks {
+		first := []rune(c)[0]
+		if unicode.IsSpace(first) {
+			t.Errorf("chunk %d starts with whitespace", i)
+		}
+		idx := strings.Index(text[at:], c)
+		if idx < 0 {
+			t.Fatalf("chunk %d is not in the text at or after its predecessor", i)
+		}
+		start := at + idx
+		if start > 0 {
+			// The rune before the chunk's first rune in the text is whitespace: it starts at a word.
+			prev := []rune(text[:start])
+			if !unicode.IsSpace(prev[len(prev)-1]) {
+				t.Errorf("chunk %d starts mid-word (after %q)", i, string(prev[len(prev)-5:]))
+			}
+		}
+		at = start
+	}
+	// No chunk ends on whitespace.
+	for i, c := range chunks {
+		if strings.HasSuffix(c, " ") || strings.HasSuffix(c, "\n") {
+			t.Errorf("chunk %d ends with whitespace", i)
+		}
+	}
+}
+
 func TestChunk_MultibyteRunesAreNotSplit(t *testing.T) {
 	text := strings.Repeat("é", ChunkChars+100) + " ✓"
 	chunks := Chunk(text)
@@ -187,8 +253,8 @@ func FuzzChunk(f *testing.F) {
 	f.Fuzz(func(t *testing.T, text string) {
 		chunks := Chunk(text)
 		for i, c := range chunks {
-			if c == "" {
-				t.Fatalf("chunk %d is empty", i)
+			if strings.TrimSpace(c) == "" {
+				t.Fatalf("chunk %d is blank (%q)", i, c)
 			}
 			if n := len([]rune(c)); n > ChunkChars {
 				t.Fatalf("chunk %d has %d runes, over %d", i, n, ChunkChars)
