@@ -1956,9 +1956,10 @@ Settled 2026-12-25 from qa round 29 (her call, after the attachments pass put ~1
 - **The bundle is `ink.db` + `vault/` only** (`ink-<date>.tar.gz`), built in a staging directory and moved
   into `data/backups/` atomically. No blobs: content-addressed bytes are immutable and never deleted (no
   GC), so the one live `data/blobs/` serves every one of the 30 local bundles.
-- **Local retention: 30 bundles** on the potato (`INK_BACKUP_KEEP`). Only files named
-  `ink-YYYY-MM-DD.tar.gz` are counted or deleted; `nightly.db`, the heartbeat, the `pre-*` snapshots and
-  foreign files are never touched.
+- **Local retention: 30 bundles** on the potato (`INK_BACKUP_KEEP`), pruned right after the new bundle is
+  in place and before anything remote, so a multi-night R2 outage or expired token never lets them pile
+  up. Only files named `ink-YYYY-MM-DD.tar.gz` are counted or deleted; `nightly.db`, the heartbeat, the
+  `pre-*` snapshots and foreign files are never touched.
 - **R2: one complete copy offsite.** `rclone copy data/blobs → <remote>:blobs/` (copy, never sync, never
   delete — a hash uploads once and stays), verified by a listing that contains every local blob name; then
   the bundle is `rclone copyto`'d and read back (sha256 compared); only after that is every older

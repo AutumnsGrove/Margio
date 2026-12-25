@@ -251,6 +251,20 @@ check "the summary counts remote removals" contains "$SB/out.log" "3 old remote 
 check "the summary counts local removals" contains "$SB/out.log" "5 old local backup(s) removed"
 teardown
 
+echo "local retention runs even when the remote fails"
+setup
+for d in $(seq -w 1 34); do
+	printf 'old-%s' "$d" >"$DATA/backups/ink-2020-01-$d.tar.gz"
+done
+FAKE_RCLONE_FAIL_UPLOAD=1 run_backup
+check "exits non-zero" test "$RC" -ne 0
+check "the potato still keeps 30 bundles" test "$(ls "$DATA/backups" | grep -c '^ink-[0-9]\{4\}-[0-9]\{2\}-[0-9]\{2\}\.tar\.gz$')" -eq 30
+check "today's bundle is kept locally" test -e "$DATA/backups/ink-$STAMP.tar.gz"
+check "the five oldest local bundles were deleted" bash -c "[ ! -e '$DATA/backups/ink-2020-01-01.tar.gz' ] && [ ! -e '$DATA/backups/ink-2020-01-05.tar.gz' ]"
+check "a newer local bundle was kept" test -e "$DATA/backups/ink-2020-01-06.tar.gz"
+check "no heartbeat" test ! -e "$DATA/backups/heartbeat"
+teardown
+
 echo "the remote bundle is deleted only after the new one is verified"
 setup
 printf 'old' >"$(remote_file "ink-2020-01-01.tar.gz")"

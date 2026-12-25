@@ -118,17 +118,19 @@ live in that user's rclone config. The job:
 2. builds one bundle `ink-YYYY-MM-DD.tar.gz` holding `ink.db` (the snapshot) and `vault/` (every note,
    paths verbatim) — no blobs (D102): build in a staging directory, check that the archive opens and carries
    both halves, then move it into `data/backups/` atomically;
-3. copies the attachment bytes with `rclone copy` (never `sync`, never delete) to `blobs/` on the crypt
+3. keeps the newest 30 bundles in `data/backups/` on the potato and deletes the rest — before anything
+   remote, so an unreachable bucket or an expired token for several nights cannot let local bundles pile
+   up past 30;
+4. copies the attachment bytes with `rclone copy` (never `sync`, never delete) to `blobs/` on the crypt
    remote — content-addressed, so a hash uploads once and stays — and checks that the remote listing
    contains every local blob name; this runs before the bundle so a bundle never lands naming a hash that
    is not offsite yet;
-4. uploads the bundle with `rclone copyto` (never `sync`) through the crypt remote to the `ink-backups`
+5. uploads the bundle with `rclone copyto` (never `sync`) through the crypt remote to the `ink-backups`
    bucket;
-5. reads the bundle back and compares SHA-256 with the local copy;
-6. keeps only the newest `ink-*.tar.gz` bundle on the remote (deleting the older ones only after the new
-   one verified, so there is always one complete copy offsite) and the newest 30 bundles in
-   `data/backups/` on the potato;
-7. writes `data/backups/heartbeat` (UTC timestamp) only on success.
+6. reads the bundle back and compares SHA-256 with the local copy;
+7. keeps only the newest `ink-*.tar.gz` bundle on the remote, deleting the older ones only after the new
+   one verified, so there is always one complete copy offsite;
+8. writes `data/backups/heartbeat` (UTC timestamp) only on success.
 
 The crypt layer means the bucket never sees plaintext notes. The R2 token and the crypt passphrase live in
 `~/.config/rclone/rclone.conf` on the potato (mode `0600`); the passphrase's **recovery copy is kept off the
@@ -160,7 +162,8 @@ hex as the secret. Both go in the deploy user's `~/.config/rclone/rclone.conf` (
 passwords). A bucket-scoped token cannot list buckets (`rclone lsf r2ink:` is 403 by design); every path is
 checked with the bucket name: `rclone lsf r2inkcrypt:` and
 `rclone copyto /tmp/probe r2inkcrypt:probe && rclone deletefile r2inkcrypt:probe`. The backup target is
-`INK_BACKUP_REMOTE=r2inkcrypt:` in `.env` (written by `install.sh` if missing); `INK_BACKUP_KEEP` overrides 30.
+`INK_BACKUP_REMOTE=r2inkcrypt:` in `.env` (written by `install.sh` if missing); `INK_BACKUP_KEEP` overrides the 30
+local bundles kept on the potato.
 
 ### Running and checking it
 
