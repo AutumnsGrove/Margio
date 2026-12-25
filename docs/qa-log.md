@@ -731,7 +731,7 @@ Seen in her screenshot of the synced vault and said directly:
 
 → D103: the Folders tab is a real nested tree, closed to the top level until a folder is opened.
 
-## Round 30 — 2026-12-25 — the real attachments apply on the box
+## Round 31 — 2026-12-25 — the real attachments apply on the box
 
 Asked via the qna tool after the box dry run over `~/ink-import-stage` (rest of the round 29 gates already
 answered):
