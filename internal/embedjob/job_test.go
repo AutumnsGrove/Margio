@@ -3,6 +3,7 @@ package embedjob
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -242,6 +243,51 @@ func TestRun_PersistsEveryBatchSoALaterFailureKeepsTheVectorsAlreadyPaidFor(t *t
 	}
 	if _, ok := ms.rows["Notes/c.md"]; !ok {
 		t.Error("c.md was not written by the rerun")
+	}
+}
+
+func TestRun_ANoteSplitAcrossBatchesKeepsItsEarlierChunks(t *testing.T) {
+	// One long note whose chunks cannot all fit in one batch: the chunker makes several of them, and
+	// each section is numbered so no two chunks are the same text (identical chunks share one hash).
+	var b strings.Builder
+	for i := 0; i < 8; i++ {
+		fmt.Fprintf(&b, "section %02d %s\n", i, strings.Repeat("alpha beta ", 140))
+	}
+	content := b.String()
+	chunks := meaning.Chunk(content)
+	total := len(chunks)
+	if total < 3 {
+		t.Fatalf("fixture chunked into %d chunks, want at least 3", total)
+	}
+	hashes := map[string]bool{}
+	for _, c := range chunks {
+		hashes[meaning.Hash(c)] = true
+	}
+	if len(hashes) != total {
+		t.Fatalf("fixture has %d distinct chunk hashes for %d chunks; want them all distinct", len(hashes), total)
+	}
+	ms := newMemStore(store.EmbedNote{Path: "Notes/big.md", Hash: "hbig", Content: content})
+	emb := keywordEmbedder("alpha")
+	emb.FailAfter = 1 // the first batch of 2 succeeds, a later batch fails
+	rep, err := run(context.Background(), ms, emb, Options{Apply: true}, 2)
+	if err == nil {
+		t.Fatal("Run succeeded while a later batch failed, want an error")
+	}
+	partial := len(ms.rows["Notes/big.md"])
+	if partial < 2 || rep.Embedded != 2 {
+		t.Fatalf("rows persisted = %d, embedded = %d; want the first batch's 2 chunks kept", partial, rep.Embedded)
+	}
+	// The rerun embeds only the chunks that never got a vector.
+	again := keywordEmbedder("alpha")
+	rep, err = run(context.Background(), ms, again, Options{Apply: true}, 2)
+	if err != nil {
+		t.Fatalf("rerun: %v", err)
+	}
+	if want := total - partial; rep.Embedded != want {
+		t.Errorf("rerun embedded %d chunk(s), want %d (only what was missing)", rep.Embedded, want)
+	}
+	if got := len(ms.rows["Notes/big.md"]); got != total {
+		t.Errorf("rows after rerun = %d, want %d", got, total)
 	}
 }
 

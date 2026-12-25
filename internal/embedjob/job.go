@@ -63,6 +63,19 @@ type Report struct {
 	Removed      int
 }
 
+// planned is one note's place in a run: every chunk, and the subset that still needs embedding.
+type planned struct {
+	note    store.EmbedNote
+	chunks  []chunkPlan
+	pending []pending
+}
+
+// pending is one chunk waiting on a provider call.
+type pending struct {
+	hash string
+	text string
+}
+
 // Run plans the meaning index and, with Apply, builds it.
 func Run(ctx context.Context, st Store, emb Embedder, opts Options) (Report, error) {
 	return run(ctx, st, emb, opts, BatchSize)
@@ -92,14 +105,6 @@ func run(ctx context.Context, st Store, emb Embedder, opts Options, batchSize in
 		return rep, fmt.Errorf("embedjob: read model dims: %w", err)
 	}
 
-	type planned struct {
-		note   store.EmbedNote
-		chunks []chunkPlan
-	}
-	type pending struct {
-		hash string
-		text string
-	}
 	plans := make([]planned, 0, len(notes))
 	pendingChunks := make([]pending, 0)
 	pendingByHash := map[string]bool{}
@@ -118,13 +123,14 @@ func run(ctx context.Context, st Store, emb Embedder, opts Options, batchSize in
 				rep.Kept++
 				continue
 			}
+			plan.chunks = append(plan.chunks, chunkPlan{index: i, hash: hash})
 			if pendingByHash[hash] {
-				plan.chunks = append(plan.chunks, chunkPlan{index: i, hash: hash})
 				continue
 			}
 			pendingByHash[hash] = true
-			pendingChunks = append(pendingChunks, pending{hash: hash, text: text})
-			plan.chunks = append(plan.chunks, chunkPlan{index: i, hash: hash})
+			one := pending{hash: hash, text: text}
+			pendingChunks = append(pendingChunks, one)
+			plan.pending = append(plan.pending, one)
 		}
 		plans = append(plans, plan)
 	}
@@ -148,30 +154,59 @@ func run(ctx context.Context, st Store, emb Embedder, opts Options, batchSize in
 		rep.Removed++
 	}
 
+	// Pack the pending chunks into batches by note, so a note is only split across batches when it alone
+	// has more chunks than one batch holds.
+	batches := make([][]pending, 0, 1+len(pendingChunks)/batchSize)
+	current := make([]pending, 0, batchSize)
+	for _, plan := range plans {
+		if len(plan.pending) == 0 {
+			continue
+		}
+		if len(current) > 0 && len(current)+len(plan.pending) > batchSize {
+			batches = append(batches, current)
+			current = make([]pending, 0, batchSize)
+		}
+		for _, p := range plan.pending {
+			if len(current) >= batchSize {
+				batches = append(batches, current)
+				current = make([]pending, 0, batchSize)
+			}
+			current = append(current, p)
+		}
+	}
+	if len(current) > 0 {
+		batches = append(batches, current)
+	}
+
 	// Embed the pending chunks in batches, writing after every batch: a provider failure on a later
 	// batch must never discard (or make us pay again for) the vectors earlier batches returned.
 	fresh := map[string]store.StoredVector{}
 	dims := storedDims
-	written := make(map[string]bool, len(plans))
+	// counted is a note whose rows have been written at least once; complete is a note whose every
+	// chunk now has a row. A note straddling a batch boundary is written as far as it is known after
+	// each batch and finished on a later pass — never rewritten from scratch once failures happen.
+	counted := make(map[string]bool, len(plans))
+	complete := make(map[string]bool, len(plans))
 	writeReady := func() error {
 		for _, plan := range plans {
-			if len(plan.chunks) == 0 || written[plan.note.Path] {
+			if len(plan.chunks) == 0 || complete[plan.note.Path] {
 				continue
 			}
 			// A note whose head and chunks are unchanged is left alone.
 			if heads[plan.note.Path] == plan.note.Hash && allStored(plan.chunks) {
-				written[plan.note.Path] = true
+				complete[plan.note.Path] = true
 				continue
 			}
 			rows := make([]store.EmbeddingRow, 0, len(plan.chunks))
+			missing := false
 			for _, c := range plan.chunks {
 				v, ok := stored[c.hash]
 				if !ok {
 					v, ok = fresh[c.hash]
 				}
 				if !ok || len(v.Vector) == 0 {
-					rows = nil // a chunk of this note is still waiting on a batch
-					break
+					missing = true
+					continue
 				}
 				rows = append(rows, store.EmbeddingRow{
 					Path:      plan.note.Path,
@@ -183,14 +218,19 @@ func run(ctx context.Context, st Store, emb Embedder, opts Options, batchSize in
 					Vector:    v.Vector,
 				})
 			}
-			if rows == nil {
+			if len(rows) == 0 {
 				continue
 			}
 			if err := st.ReplaceNoteEmbeddings(ctx, rows); err != nil {
 				return fmt.Errorf("embedjob: write rows: %w", err)
 			}
-			written[plan.note.Path] = true
-			rep.NotesWritten++
+			if !counted[plan.note.Path] {
+				counted[plan.note.Path] = true
+				rep.NotesWritten++
+			}
+			if !missing {
+				complete[plan.note.Path] = true
+			}
 		}
 		return nil
 	}
@@ -201,12 +241,10 @@ func run(ctx context.Context, st Store, emb Embedder, opts Options, batchSize in
 		return rep, err
 	}
 
-	for start := 0; start < len(pendingChunks); start += batchSize {
+	for _, batch := range batches {
 		if err := ctx.Err(); err != nil {
 			return rep, err
 		}
-		end := min(start+batchSize, len(pendingChunks))
-		batch := pendingChunks[start:end]
 		texts := make([]string, len(batch))
 		for i, p := range batch {
 			texts[i] = p.text
