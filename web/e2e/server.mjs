@@ -105,6 +105,12 @@ note(
   '# Weekend workshop\n\nSaturday session in the studio, with [[Maya Chen]].\n',
 );
 
+note('Archive/2024/Year note.md', '# Year note\n\nOne level down.\n');
+
+note('Archive/2024/Deep/Field log.md', '# Field log\n\nA nested archive note.\n');
+
+note('Archive/Loose note.md', '# Loose note\n\nAt the archive door.\n');
+
 note(
   'People/Maya Chen.md',
   '---\ntags: [person]\n---\n\nRuns the studio. Prefers email in the morning.\n',

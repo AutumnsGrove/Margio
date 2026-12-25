@@ -1967,3 +1967,23 @@ Settled 2026-12-25 from qa round 29 (her call, after the attachments pass put ~1
   lands naming a hash that is not offsite yet.
 - **Restore** is the latest bundle extracted (`ink.db` + `vault/`) with the blobs beside it — copied from
   `<remote>:blobs/` or the local `data/blobs/`; the runbook is in `docs/INSTALL.md`.
+
+## D103 — The Folders tab is a tree: top level first, children behind their parent
+
+Settled 2026-12-25 from her screenshot of the real Journal and her words: "those folders aren't hiding
+behind a collapse properly! it should feel like a top view only until i open things up." Supersedes D96's
+flat, indented rows and its own-notes-only count.
+
+- **Top view first.** A closed Folders tab lists only the top-level folder rows (and `(top level)` when
+  root notes exist). Expanding a folder shows its own notes and its immediate child folder rows, indented;
+  a child folder's notes and children stay hidden until that child is opened. Collapsing a parent hides
+  the whole branch, and any number of folders can be open at once.
+- **A real tree from the paths.** `folderTree` builds the rows from note paths, creating a parent row for
+  an ancestor folder that holds no notes itself (`Journal/2024/3 - March` gives `Journal`, `2024`, then
+  `3 - March`). Rows show their last path segment as the visible name; the full path stays the key, the
+  accessible name and the capture crumb.
+- **The count is the whole branch.** Each row shows every note in that folder and below it, so a closed
+  parent says what is inside instead of reading zero; D96's other clauses stand, including the plus opening
+  the capture sheet in that exact folder path.
+- **Root stays separate.** A real folder named `(top level)` is still its own row apart from the vault root,
+  keyed by the real path as D96 settled.

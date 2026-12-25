@@ -202,6 +202,44 @@ test.describe('the shell', () => {
     await expect(panel).toBeHidden();
   });
 
+  test('nested folders stay behind their parents until opened', async ({ page }) => {
+    await openApp(page);
+    await page.locator('button[aria-label="Notes"]:visible').first().click();
+    const panel = page.getByRole('complementary', { name: 'Note list' });
+    await panel.getByRole('tab', { name: 'Folders' }).click();
+
+    // The top view shows the top-level folder only.
+    const archive = panel.getByRole('button', { name: 'Archive, 3 notes' });
+    await expect(archive).toBeVisible();
+    await expect(archive).toHaveAttribute('aria-expanded', 'false');
+    await expect(panel.getByRole('button', { name: 'Archive/2024, 2 notes' })).toHaveCount(0);
+    await expect(panel.getByRole('button', { name: 'Field log', exact: true })).toHaveCount(0);
+
+    // Opening Archive shows its own note and the next folder down, not the deep notes yet.
+    await archive.click();
+    await expect(archive).toHaveAttribute('aria-expanded', 'true');
+    await expect(panel.getByRole('button', { name: 'Loose note', exact: true })).toBeVisible();
+    const year2024 = panel.getByRole('button', { name: 'Archive/2024, 2 notes' });
+    await expect(year2024).toBeVisible();
+    await expect(year2024).toHaveAttribute('aria-expanded', 'false');
+    await expect(panel.getByRole('button', { name: 'Year note', exact: true })).toHaveCount(0);
+    await expect(panel.getByRole('button', { name: 'Archive/2024/Deep, 1 note' })).toHaveCount(0);
+
+    await year2024.click();
+    await expect(panel.getByRole('button', { name: 'Year note', exact: true })).toBeVisible();
+    const deep = panel.getByRole('button', { name: 'Archive/2024/Deep, 1 note' });
+    await expect(deep).toBeVisible();
+    await expect(panel.getByRole('button', { name: 'Field log', exact: true })).toHaveCount(0);
+
+    await deep.click();
+    await expect(panel.getByRole('button', { name: 'Field log', exact: true })).toBeVisible();
+
+    // Closing a parent puts the whole branch away again.
+    await archive.click();
+    await expect(panel.getByRole('button', { name: 'Archive/2024, 2 notes' })).toHaveCount(0);
+    await expect(panel.getByRole('button', { name: 'Loose note', exact: true })).toHaveCount(0);
+  });
+
   test('a folder toggles with the keyboard and its plus starts a note there', async ({ page }) => {
     await openApp(page);
     await page.locator('button[aria-label="Notes"]:visible').first().click();
