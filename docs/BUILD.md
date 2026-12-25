@@ -381,7 +381,7 @@ nicety and must not change the sync contract.
 | Limit | Value |
 |---|---|
 | Note content | ≤ 1 MiB UTF-8 (`too_large` above) |
-| Attachment blob | ≤ 8 MiB; media types `image/png`, `image/jpeg`, `image/webp`, `image/gif` only (v1) |
+| Attachment blob | ≤ 64 MiB (D101); media types `image/png`, `image/jpeg`, `image/webp`, `image/gif` and `audio/mp4` (v1) |
 | JSON request body | ≤ 4 MiB generally; `POST /api/sync/push` ≤ 16 MiB |
 | Push batch | ≤ 200 ops; one batch in flight per device |
 | Batch bodies | ≤ 100 hashes per request; response ≤ 8 MiB |

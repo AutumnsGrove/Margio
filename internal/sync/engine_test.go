@@ -990,8 +990,12 @@ func TestHashAndValidHash(t *testing.T) {
 			t.Errorf("ValidHash(%q) = true", bad)
 		}
 	}
-	if ValidMediaType("text/plain") || !ValidMediaType("image/webp") {
+	if ValidMediaType("text/plain") || !ValidMediaType("image/webp") || !ValidMediaType("audio/mp4") {
 		t.Error("ValidMediaType")
+	}
+	// S3c (D101): the attachment cap fits the largest file in the real vault (a 47.1 MiB recording).
+	if MaxBlobBytes < 50<<20 {
+		t.Errorf("MaxBlobBytes = %d, want at least 50 MiB", MaxBlobBytes)
 	}
 }
 

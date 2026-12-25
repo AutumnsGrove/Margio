@@ -54,7 +54,7 @@ const (
 // Limits (docs/BUILD.md §6).
 const (
 	MaxNoteBytes  = 1 << 20
-	MaxBlobBytes  = 8 << 20
+	MaxBlobBytes  = 64 << 20 // S3c (D101): fits the largest real attachment, a 47.1 MiB recording
 	MaxPathBytes  = 512
 	MaxBatchOps   = 200
 	DefaultLimit  = 200
@@ -257,10 +257,11 @@ func ValidHash(s string) bool {
 // extension. Case-fold collisions against a live file are a store lookup, not a string rule.
 func PathProblem(p string, note bool) string { return vault.PathProblem(p, note) }
 
-// ValidMediaType reports whether the media type is one of the four image types v1 accepts.
+// ValidMediaType reports whether the media type is one of the four image types v1 accepts, or the one
+// audio type the attachments pass imports (S3c, D101).
 func ValidMediaType(m string) bool {
 	switch m {
-	case "image/png", "image/jpeg", "image/webp", "image/gif":
+	case "image/png", "image/jpeg", "image/webp", "image/gif", "audio/mp4":
 		return true
 	default:
 		return false

@@ -295,6 +295,18 @@ func TestAPIBadRequests(t *testing.T) {
 	if rec.Code != http.StatusRequestEntityTooLarge {
 		t.Errorf("blob too large = %d", rec.Code)
 	}
+	// S3c: audio/mp4 is accepted and served back with its media type.
+	voice := []byte("synthetic m4a bytes")
+	vsum := sha256.Sum256(voice)
+	vhash := hex.EncodeToString(vsum[:])
+	rec = requestBody(t, h, http.MethodPut, "/api/blobs/"+vhash, voice, writeHeaders(map[string]string{"Content-Type": "audio/mp4"}))
+	if rec.Code != http.StatusOK {
+		t.Errorf("audio blob upload = %d: %s", rec.Code, rec.Body.String())
+	}
+	rec = request(t, h, http.MethodGet, "/api/blobs/"+vhash, "example.test", authed())
+	if rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "audio/mp4" || rec.Body.String() != string(voice) {
+		t.Errorf("audio blob read = %d %q %q", rec.Code, rec.Header().Get("Content-Type"), rec.Body.String())
+	}
 	// A push body over the limit → 413.
 	huge := []byte(`{"device":{"id":"x","name":"` + strings.Repeat("a", maxPushBody) + `"},"ops":[]}`)
 	rec = requestBody(t, h, http.MethodPost, "/api/sync/push", huge, writeHeaders(nil))
