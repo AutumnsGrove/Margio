@@ -33,11 +33,28 @@
 
   const dirty = $derived(title.trim() !== '' || text.trim() !== '');
 
-  // A leading `/` in an empty sheet turns it into the command list (D98); deleting the slash goes back
-  // to writing, with the draft untouched.
-  const slash = $derived(text.startsWith('/') && !text.includes('\n'));
-  const commandQuery = $derived(slash ? text.slice(1).trim() : '');
-  const commandSections = $derived(slash ? session.paletteSections(commandQuery) : []);
+  // A slash typed into an EMPTY sheet turns it into the command list (D98). A typed title or a draft in
+  // the box is never hidden or thrown away by it: the mode is entered only from nothing and left as soon
+  // as the slash goes. The slash text is a query, never part of the kept draft.
+  let commandMode = $state(false);
+  // Start from the text the sheet mounted with: a kept draft that happens to begin with `/` (a path, with
+  // its title since cleared) is a draft, not a slash typed into an empty box, and must never be dropped.
+  let lastText = untrack(() => text);
+
+  $effect(() => {
+    const now = text;
+    const was = lastText;
+    lastText = now;
+    if (!commandMode) {
+      const entered = was === '' && now.startsWith('/') && !now.includes('\n') && title === '';
+      if (entered) commandMode = true;
+      return;
+    }
+    if (!now.startsWith('/') || now.includes('\n')) commandMode = false;
+  });
+
+  const commandQuery = $derived(commandMode ? text.slice(1).trim() : '');
+  const commandSections = $derived(commandMode ? session.paletteSections(commandQuery) : []);
   const commandFlat = $derived(commandSections.flatMap((s) => s.commands));
 
   $effect(() => {
@@ -61,7 +78,7 @@
 
   /** In `/` mode the arrows move and Enter runs; the textarea still edits the filter. */
   function onTextKeydown(event: KeyboardEvent): void {
-    if (!slash || event.metaKey || event.ctrlKey || event.altKey) return;
+    if (!commandMode || event.metaKey || event.ctrlKey || event.altKey) return;
     if (event.key === 'ArrowDown') {
       event.preventDefault();
       const n = commandFlat.length;
@@ -74,7 +91,9 @@
       event.preventDefault();
       void runSlashCommand(commandFlat[commandActive]);
     } else if (event.key === 'Escape') {
+      // Back to writing: never the sheet's own Escape, which would close it.
       event.preventDefault();
+      event.stopPropagation();
       text = '';
       textareaEl?.focus();
     }
@@ -158,7 +177,8 @@
   }
 
   function snapshot(): Draft {
-    return { title, text, folder: session.captureFolder, alsoLog };
+    // The slash query is a command filter, not words: it never reaches the kept draft.
+    return { title, text: commandMode ? '' : text, folder: session.captureFolder, alsoLog };
   }
 
   async function save(): Promise<void> {
@@ -192,15 +212,16 @@
     );
 
   function onKeydown(event: KeyboardEvent): void {
-    if (event.key === 'Escape' && !slash) {
+    if (event.key === 'Escape' && !commandMode) {
       event.preventDefault();
       event.stopPropagation();
       session.closeCapture();
       return;
     }
     if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
+      // Sending in command mode would store the slash query as a note: swallow the shortcut instead.
       event.preventDefault();
-      void save();
+      if (!commandMode) void save();
       return;
     }
     if (event.key === 'Tab' && sheetEl) {
@@ -261,8 +282,8 @@
     </button>
   </header>
 
-  <div class="capture-body" class:cap-commands={slash}>
-    {#if dest === 'note' && !slash}
+  <div class="capture-body" class:cap-commands={commandMode}>
+    {#if dest === 'note' && !commandMode}
       <input
         class="capture-title"
         type="text"
@@ -273,13 +294,15 @@
       />
     {/if}
     <textarea
-      aria-label={slash ? 'Command' : 'What do you want to capture?'}
-      placeholder={slash ? 'Type a command' : `Type a thought. It becomes ${destPhrase[dest]}.`}
+      aria-label={commandMode ? 'Command' : 'What do you want to capture?'}
+      placeholder={commandMode
+        ? 'Type a command'
+        : `Type a thought. It becomes ${destPhrase[dest]}.`}
       bind:value={text}
       bind:this={textareaEl}
       onkeydown={onTextKeydown}></textarea>
 
-    {#if slash}
+    {#if commandMode}
       <div class="pal-res cap-pal" role="listbox" aria-label="Commands">
         {#if commandSections.length === 0}
           <p class="note">No command matches. Delete the slash to go back to writing.</p>

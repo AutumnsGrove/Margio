@@ -1,5 +1,5 @@
 import AxeBuilder from '@axe-core/playwright';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 
 import {
   deleteNotes,
@@ -7,9 +7,31 @@ import {
   goTo,
   openApp,
   openCapture,
+  openNote,
   syntheticTitle,
   waitInReplica,
 } from './helpers';
+
+/** Creates a note through the sync API so a picker/rename test has its own scratch note to clean up. */
+async function createNote(
+  request: APIRequestContext,
+  page: Page,
+  path: string,
+  content: string,
+): Promise<void> {
+  const origin = new URL(page.url()).origin;
+  const res = await request.post('/api/sync/push', {
+    headers: { Origin: origin },
+    data: {
+      device: {
+        id: `e2e-create-${Date.now()}-${Math.random().toString(16).slice(2)}`,
+        name: 'e2e create',
+      },
+      ops: [{ mutation_id: 1, kind: 'note.create', path, content }],
+    },
+  });
+  if (!res.ok()) throw new Error(`create push failed: ${res.status()} ${await res.text()}`);
+}
 
 async function axe(page: Page): Promise<void> {
   const results = await new AxeBuilder({ page })
@@ -230,6 +252,111 @@ test.describe('quick switcher and command palette (S6b)', () => {
     );
   });
 
+  test('slash command mode: Escape returns to writing, Cmd/Ctrl+Enter never sends, a typed title keeps the draft', async ({
+    page,
+  }) => {
+    await openApp(page);
+    const sheet = await openCapture(page);
+    const input = sheet.locator('textarea');
+    await input.fill('/');
+    await expect(sheet.getByRole('listbox', { name: 'Commands' })).toBeVisible();
+
+    // Escape leaves command mode for writing; it does not close the sheet.
+    await page.keyboard.press('Escape');
+    await expect(sheet).toBeVisible();
+    await expect(sheet.getByRole('textbox', { name: 'What do you want to capture?' })).toHaveValue(
+      '',
+    );
+    await expect(sheet.getByRole('listbox', { name: 'Commands' })).toHaveCount(0);
+
+    // Cmd/Ctrl+Enter in command mode never stores the slash query as a note.
+    await input.fill('/graph');
+    await expect(sheet.getByRole('listbox', { name: 'Commands' })).toBeVisible();
+    await page.keyboard.press('Control+Enter');
+    await expect(sheet).toBeVisible();
+    await expect(sheet.getByRole('listbox', { name: 'Commands' })).toBeVisible();
+    await page.keyboard.press('Escape');
+
+    // A typed title keeps the sheet a capture sheet, slash and all: nothing is hidden or lost.
+    await sheet.getByRole('textbox', { name: 'Title' }).fill('Slash title');
+    await input.fill('/not a command');
+    await expect(sheet.getByRole('listbox', { name: 'Commands' })).toHaveCount(0);
+    await expect(input).toHaveValue('/not a command');
+    await input.fill('');
+    await sheet.getByRole('textbox', { name: 'Title' }).fill('');
+
+    // Closing with the slash still typed stores no draft and no command mode.
+    await input.fill('/graph');
+    await expect(sheet.getByRole('listbox', { name: 'Commands' })).toBeVisible();
+    await sheet.getByRole('button', { name: 'Close' }).click();
+    await expect(sheet).toBeHidden();
+    const again = await openCapture(page);
+    await expect(again.locator('textarea')).toHaveValue('');
+    await expect(again.getByRole('listbox', { name: 'Commands' })).toHaveCount(0);
+  });
+
+  test('a kept draft that starts with a slash reopens as a draft, not command mode, and is never dropped', async ({
+    page,
+  }) => {
+    await openApp(page);
+    const sheet = await openCapture(page);
+    await sheet.getByRole('textbox', { name: 'Title' }).fill('Slash draft');
+    await sheet.locator('textarea').fill('/etc/hosts is a path');
+    // A typed title means a capture, slash and all.
+    await expect(sheet.getByRole('listbox', { name: 'Commands' })).toHaveCount(0);
+    // Clear the title: still a draft (the slash was not typed into an empty box).
+    await sheet.getByRole('textbox', { name: 'Title' }).fill('');
+    await expect(sheet.getByRole('listbox', { name: 'Commands' })).toHaveCount(0);
+    await sheet.getByRole('button', { name: 'Close' }).click();
+    await expect(sheet).toBeHidden();
+
+    // Reopening shows the kept draft, not a command list.
+    const again = await openCapture(page);
+    await expect(again.locator('textarea')).toHaveValue('/etc/hosts is a path');
+    await expect(again.getByRole('listbox', { name: 'Commands' })).toHaveCount(0);
+    await expect(
+      again.getByRole('textbox', { name: 'What do you want to capture?' }),
+    ).toBeVisible();
+    // Closing again still keeps it: the draft was not overwritten by the mount.
+    await again.getByRole('button', { name: 'Close' }).click();
+    const third = await openCapture(page);
+    await expect(third.locator('textarea')).toHaveValue('/etc/hosts is a path');
+    // Leave the sheet without words for the tests after this one.
+    await third.locator('textarea').fill('');
+    await third.getByRole('button', { name: 'Close' }).click();
+    await expect(third).toBeHidden();
+  });
+
+  test('a long press pins without running the command, and pinning keeps the keyboard in the box', async ({
+    page,
+  }) => {
+    await openApp(page);
+    await page.keyboard.press('Control+Shift+p');
+    await expect(palette(page)).toBeVisible();
+    await fillPalette(page, 'graph');
+    await expect(palette(page).getByRole('button', { name: 'Pin Graph to the top' })).toBeVisible();
+
+    // Hold the row: the pin fires, and the click on release must not also run Graph.
+    const row = palette(page).getByRole('option', { name: /Graph/ }).first();
+    await row.dispatchEvent('pointerdown', { button: 0 });
+    await expect(palette(page).getByRole('button', { name: 'Unpin Graph' })).toBeVisible({
+      timeout: 2000,
+    });
+    await row.dispatchEvent('pointerup');
+    await row.dispatchEvent('click');
+    await expect(palette(page)).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Graph' })).toHaveCount(0);
+
+    // The pin shows under Pinned, and the footer button leaves focus in the box so Escape still closes.
+    await box(page).fill('>');
+    await expect(
+      palette(page).getByRole('group', { name: 'Pinned' }).getByRole('option', { name: /Graph/ }),
+    ).toBeVisible();
+    await palette(page).getByRole('button', { name: 'Unpin Graph' }).click();
+    await page.keyboard.press('Escape');
+    await expect(palette(page)).toBeHidden();
+  });
+
   test('the settings Shortcuts page lists the real keys', async ({ page }) => {
     await openApp(page);
     await goTo(page, 'Settings');
@@ -267,6 +394,86 @@ test.describe('quick switcher and command palette (S6b)', () => {
     await sheet.getByRole('textbox', { name: 'What do you want to capture?' }).fill('/');
     await expect(sheet.getByRole('listbox', { name: 'Commands' })).toBeVisible();
     await axe(page);
+  });
+
+  test('a rename made offline is searchable at once: the new title is found, the old path is gone', async ({
+    page,
+    context,
+    request,
+  }) => {
+    const title = syntheticTitle('Synthetic rename');
+    const renamed = `${title} moved`;
+    await openApp(page);
+    const sheet = await openCapture(page);
+    await sheet.getByRole('button', { name: 'New note', exact: true }).click();
+    await sheet.getByRole('textbox', { name: 'Title' }).fill(title);
+    await sheet.getByRole('textbox', { name: 'What do you want to capture?' }).fill('body words');
+    await sheet.getByRole('button', { name: 'Save' }).click();
+    await expect(sheet).toBeHidden();
+    await waitInReplica(page, `Inbox/${title}.md`, 'body words');
+
+    await context.setOffline(true);
+    await goTo(page, 'Search');
+    const input = page.getByRole('textbox', { name: 'Search notes' });
+    await input.fill(title);
+    await page
+      .getByRole('button', { name: new RegExp(title) })
+      .first()
+      .click();
+    await page.getByRole('heading', { level: 1 }).getByRole('button').click();
+    const field = page.getByRole('textbox', { name: 'Note title' });
+    await field.fill(renamed);
+    await field.press('Enter');
+    await expect(page.getByRole('heading', { level: 1, name: renamed })).toBeVisible();
+
+    await goTo(page, 'Search');
+    await input.fill(renamed);
+    await expect(page.getByRole('button', { name: new RegExp(renamed) })).toBeVisible();
+    await expect(page.getByText(`Inbox/${title}.md`)).toHaveCount(0);
+
+    const pushed = page.waitForResponse(
+      (r) =>
+        r.url().includes('/api/sync/push') && r.request().method() === 'POST' && r.status() === 200,
+    );
+    await context.setOffline(false);
+    await pushed;
+    await deleteNotes(page, request, [`Inbox/${renamed}.md`]);
+  });
+
+  test('the [[ picker finds a note by its body words offline, from the device index', async ({
+    page,
+    context,
+    request,
+  }) => {
+    const id = Math.random().toString(36).slice(2, 8);
+    const title = `Picker source ${id}`;
+    await openApp(page);
+    // Open Slow software once so its body is held on this device (a phone keeps only what it opened).
+    await openNote(page, 'Slow software');
+    await createNote(request, page, `Notes/${title}.md`, `# ${title}\n\nStart here.\n`);
+    await page.reload();
+    await dismissCapture(page);
+    await expect(page.locator('.app[data-ready="true"]')).toBeAttached();
+    await openNote(page, title);
+
+    await context.setOffline(true);
+    const editor = page.locator('.cm-content');
+    await editor.click();
+    await page.keyboard.press('ControlOrMeta+End');
+    await page.keyboard.type(' [[');
+    const picker = page.locator('.link-picker');
+    await expect(picker).toBeVisible();
+    // "Euler" is in Slow software's body, not its title: offline, only the device index has it.
+    await page.keyboard.type('Euler');
+    await expect(picker.getByRole('option', { name: /Slow software/ })).toBeVisible({
+      timeout: 5000,
+    });
+    await page.keyboard.press('Escape');
+    await expect(picker).toBeHidden();
+    await context.setOffline(false);
+    // Drop the scratch note (its one line of typing with it).
+    await page.waitForTimeout(700);
+    await deleteNotes(page, request, [`Notes/${title}.md`]);
   });
 
   test('the switcher stays shut while the capture sheet is open, and its words are kept', async ({

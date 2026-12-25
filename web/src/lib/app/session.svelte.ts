@@ -42,6 +42,7 @@ import {
 import { foldPath, previewText, renameTarget, todayISO } from './paths';
 import {
   createTargetFromLink,
+  insertTargetFor,
   localAttachmentOptions,
   localNoteOptions,
   finalPickerOptions,
@@ -81,7 +82,7 @@ import {
   type ListStorage,
   type PaletteSection,
 } from './commands';
-import { DeviceSearchIndex, parseQuery, type SearchHit } from './search';
+import { DeviceSearchIndex, parseQuery, plainText, type SearchHit } from './search';
 import { switcherNotes as rankSwitcherNotes, type SwitcherNote } from './switcher';
 import { describeSyncFailure } from './syncstatus';
 import { canAutoUpdate, claimAutoUpdate, stillSafeToReload } from './updates';
@@ -975,6 +976,9 @@ export class InkSession {
     this.content = content;
     this.savedContent = this.content;
     this.screen = 'note';
+    // Opening a note may have hydrated its body or seeded it from the server: both change what the
+    // device index can find, so it re-reads the replica rather than waiting for the next sync pass.
+    void this.refreshSearchIndex();
     this.drawer = false;
     this.chipsVisible = false;
     await this.loadLinks(path);
@@ -1121,13 +1125,33 @@ export class InkSession {
     sourcePath: string | null,
   ): Promise<{ local: PickerOption[]; create?: PickerOption; files: LinkFileLike[] }> {
     const data = await this.pickerData();
-    const local = localNoteOptions(query, data.notes, data.files, embed ? 8 : 12);
+    const trimmed = query.trim();
+    const limit = embed ? 8 : 12;
+    const local = localNoteOptions(query, data.notes, data.files, limit);
     if (embed) {
       const atts = localAttachmentOptions(query, data.attachments, data.files, 8);
       const seen = new SvelteSet(local.map((o) => o.path));
       for (const a of atts) if (!seen.has(a.path)) local.push(a);
     }
-    const trimmed = query.trim();
+    // Body words from the device index (D98): offline this is the only body search there is, and online
+    // the server's FTS5 results merge in on top. The same index and ranking as the Search screen.
+    if (trimmed !== '') {
+      void this.searchEpoch;
+      const seen = new SvelteSet(local.map((o) => o.path));
+      for (const hit of this.searchIndex.bodyMatches(trimmed, limit)) {
+        if (local.length >= limit) break;
+        if (seen.has(hit.path)) continue;
+        seen.add(hit.path);
+        local.push({
+          type: 'note',
+          title: hit.title,
+          path: hit.path,
+          folder: folderOf(hit.path),
+          snippet: plainText(hit.snippet),
+          insert: insertTargetFor(hit.path, 'note', data.files),
+        });
+      }
+    }
     let create: PickerOption | undefined;
     if (!embed && trimmed !== '') {
       const src = sourcePath ?? this.currentPath ?? '';
@@ -1205,6 +1229,8 @@ export class InkSession {
         else if (this.client) {
           try {
             content = await this.client.openBody(path);
+            // The body landed in the replica (and may have evicted another): keep the index honest.
+            if (content !== null) void this.refreshSearchIndex();
           } catch {
             content = null;
           }
@@ -1326,6 +1352,7 @@ export class InkSession {
         // The body never reached this device: hydrate it rather than overwrite the server with a blank base.
         try {
           await this.client.openBody(path);
+          void this.refreshSearchIndex();
         } catch {
           this.toast = { message: 'Connect once to bring this note here before editing it.' };
           if (this.syncDot !== 'syncing') this.syncDot = 'offline';
@@ -1778,7 +1805,10 @@ export class InkSession {
         if (note.hasBody !== false) return note.content;
         if (this.client) {
           try {
-            return await this.client.openBody(path);
+            const body = await this.client.openBody(path);
+            // Today's note and the slip box read through here: a hydrated body must be searchable at once.
+            if (body !== null) void this.refreshSearchIndex();
+            return body;
           } catch {
             return null;
           }
@@ -1800,6 +1830,7 @@ export class InkSession {
           hasBody: true,
         });
       });
+      void this.refreshSearchIndex();
       return head.content;
     } catch {
       return null;
@@ -1811,6 +1842,7 @@ export class InkSession {
     if (!this.client) throw new Error('sync: no client');
     const existing = await this.loadNoteIntoReplica(path);
     await this.client.append(path, appendBlock(existing, entry), true);
+    void this.refreshSearchIndex();
     if (this.currentPath === path && this.content === this.savedContent) {
       await this.reloadFromReplica();
     }
@@ -2167,6 +2199,8 @@ export class InkSession {
     } catch {
       return 'That note could not be renamed.';
     }
+    // The replica now holds the new path: re-read it so search knows the new title at once, offline too.
+    void this.refreshSearchIndex();
     const now = Date.now();
     this.trail.rename(from, target.path);
     this.currentPath = target.path;
