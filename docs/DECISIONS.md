@@ -1867,3 +1867,60 @@ Settled 2026-12-24 from pi-review's six findings on #45; each fix carries a regr
   a slash typed into an empty box (nothing overwrites it); and the index refreshes after every body
   hydration a device performs, not only openNote's: `loadNoteIntoReplica` (Today and the slip box),
   `embedNote` and the hydration in `flushSave`.
+
+## D100 — The meaning index: OpenRouter through Nova, note text only, a rebuildable table
+
+Settled 2026-12-24 with D98 (her answers: include the embedding index, through OpenRouter via Nova, model
+`perplexity/pplx-embed-v1-0.6b`; boundary in `homelab/docs/ink.md`).
+
+- **One outbound door, operator-run.** `ink embed -apply` is the only thing in Inky Letters that calls a
+  model, and the server never does: `GET /api/related` reads vectors SQLite already holds. What leaves the
+  box is note text only, in chunks, to OpenRouter's embeddings endpoint; the boundary is written in
+  `homelab/docs/ink.md` before the first call, as §7 requires. The key is `OPENROUTER_KEY` in
+  `~/ink/.env`, read by the command from `-env` (default `INK_ENV_FILE`, `/run/ink/env`, `./.env`) with the
+  process environment as fallback; the value is never printed, logged or returned in an error.
+- **The contract is Nova's `embed` package** (`github.com/AutumnsGrove/nova` v0.5.0, `embed` and
+  `embed/openrouter`), pinned to the tag and recorded in `STACK.md`. `internal/embedder` wraps it as the
+  small `Embedder` interface the job and the CLI take, so a test injects a fake and no test can reach a
+  provider. Nova's contract validates a batch before it leaves and refuses a response that does not match
+  the request; the adapter scrubs the key from a provider error.
+- **Chunks, in runes** (`internal/meaning`): up to 2,000 runes (~500 tokens at four characters a token)
+  with 300 runes of overlap, breaking on a line break near the window's end, then a space, then the hard
+  cap, and starting the next chunk at a word so nothing is cut. Blank text has no chunks. Deterministic,
+  fuzzed, every rune covered.
+- **Vectors live in `ink.db`, migration `0003_embeddings`**: one row per chunk (path, chunk index, chunk
+  hash, the note's head hash, model, dims, little-endian float32). Derived data like links and tags,
+  never the truth: dropping the table and re-running loses nothing but the bill. `ink reindex` does not
+  touch it (vectors cannot be rebuilt for free).
+- **A chunk's hash is its identity** (sha256 of the chunk text): a rerun reuses the stored vector for an
+  unchanged chunk and embeds only what is new; a note whose head moved but whose chunks did not gets its
+  rows re-stamped with the new head without a call; a note that changed reuses the vectors of its unchanged
+  chunks. Rows of a note that is gone are dropped. A run whose dimension differs from the stored index's is
+  refused rather than mixing vector sizes.
+- **`ink embed` is a dry run by default** like `ink import`: it opens the store (the schema check runs) and
+  sends nothing; `-apply` embeds and writes. The report is counts only (notes, chunks, kept, planned,
+  estimated tokens; then embedded, calls, tokens, cost, notes written, stale paths removed), never a note
+  title or path. The job returns on the first provider failure with nothing written for that batch; what
+  earlier batches wrote is already consistent because each note's rows are replaced whole.
+- **`GET /api/related?path=&limit=`** (default 3, most 10): for every other live note whose chunks were
+  embedded from its current head hash with the anchor's model, the best cosine between any of its chunks
+  and any of the anchor's; positive similarity only, sorted by score then path. An empty index, an anchor
+  with no vectors or a note that changed since it was embedded gives an empty list, never an error. No
+  vector extension: brute-force cosine in Go, as BUILD §S11 planned.
+- **Related by meaning is under the word results**: anchored on the top result, fetched on this device
+  after the query settles (250 ms), the word hits removed, at most three, hidden offline or with no index.
+  The section says what it is and names its anchor.
+- **`perplexity/pplx-embed-v1-0.6b`** (1024 dims) is the model; `-model` overrides it for an experiment,
+  and another model is a new decision here. This supersedes D13's and PLAN's "embeddings computed locally
+  with the box's Ollama (`nomic-embed-text`)" line: the box runs no embedding model now, and S11's
+  retrieval reads the vectors built here.
+- **Chunk edges and batching (review round)**: every chunk after the first starts at a word (the overlap
+  start, `breakAt - OverlapChars`, moves forward to the first word boundary in the window, or to the cut
+  when the window holds none because it is one unbroken token), and a whitespace run wider than the
+  overlap is skipped whole, so no chunk is ever whitespace-only (`FuzzChunk` rejects blank chunks too).
+  The job drops stale paths first, packs pending chunks into batches by note (a note is only split when it
+  alone exceeds a batch), and after every batch writes every chunk it has a vector for — a note straddling
+  a batch boundary gets the chunks it has so far and is completed on a later pass — so a provider failure
+  part-way through keeps (and never re-bills) the vectors the earlier batches returned. A partial write
+  carries **no head hash**: rows of a half-embedded note are reused by chunk hash but never match a live
+  head in `Related`; only a complete write stamps the note's head.

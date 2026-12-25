@@ -59,6 +59,12 @@ export interface SearchQuery {
   limit?: number;
 }
 
+/** One note the meaning index puts close to another (GET /api/related, S6b, D100). */
+export interface RelatedNote {
+  path: string;
+  score: number;
+}
+
 export interface LinkIndexNote {
   path: string;
   aliases: string[];
@@ -130,6 +136,7 @@ export interface InkApi {
   getNote(path: string): Promise<NoteHead>;
   links(path: string): Promise<LinkInfo>;
   search(q: SearchQuery): Promise<{ results: SearchResult[] }>;
+  related(path: string, limit?: number): Promise<{ related: RelatedNote[] }>;
   linkIndex(): Promise<{ notes: LinkIndexNote[] }>;
   versions(path: string): Promise<{ versions: VersionRow[] }>;
   contentsBatch(hashes: string[]): Promise<BatchContentsResponse>;
@@ -259,6 +266,11 @@ export function createApi(fetchFn: FetchFn = fetch, onBuild?: (build: string) =>
       if (q.tag) params.set('tag', q.tag);
       if (q.limit) params.set('limit', String(q.limit));
       return call<{ results: SearchResult[] }>('GET', `/api/search?${params.toString()}`);
+    },
+    related: (path: string, limit?: number) => {
+      const params = new URLSearchParams({ path });
+      if (limit) params.set('limit', String(limit));
+      return call<{ related: RelatedNote[] }>('GET', `/api/related?${params.toString()}`);
     },
     linkIndex: () => call<{ notes: LinkIndexNote[] }>('GET', '/api/index/links'),
     versions: (path: string) =>

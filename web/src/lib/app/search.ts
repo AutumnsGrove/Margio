@@ -367,3 +367,24 @@ export class DeviceSearchIndex {
     return hits.slice(0, limit);
   }
 }
+
+/**
+ * The meaning index's neighbours for the Search screen (D100): the notes closest to the anchor note,
+ * without any already listed as a word match, capped at `limit`. The server's answer is already ranked;
+ * this only drops what the list above already shows.
+ */
+export function filterRelated<T extends { path: string }>(
+  hits: readonly { path: string }[],
+  related: readonly T[],
+  limit = 3,
+): T[] {
+  const shown = new Set(hits.map((h) => h.path));
+  const out: T[] = [];
+  for (const r of related) {
+    if (shown.has(r.path)) continue;
+    shown.add(r.path);
+    out.push(r);
+    if (out.length >= limit) break;
+  }
+  return out;
+}

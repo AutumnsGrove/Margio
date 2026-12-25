@@ -2522,6 +2522,20 @@ mark {
   justify-items: start;
   padding: 2px 6px;
 }
+.related {
+  display: grid;
+  gap: 2px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--rule);
+}
+.related-head {
+  margin: 0 4px;
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-dim);
+}
 
 /* The capture sheet's `/` command mode (D98). */
 .cap-commands textarea {

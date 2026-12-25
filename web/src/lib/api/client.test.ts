@@ -333,6 +333,23 @@ describe('search and link index client methods', () => {
     expect(url.searchParams.get('limit')).toBe('12');
   });
 
+  it('requests /api/related for a note with the path encoded and the limit passed', async () => {
+    const seen: string[] = [];
+    const fetchFn: FetchFn = async (input) => {
+      seen.push(input);
+      return new Response(JSON.stringify({ related: [{ path: 'Notes/Other.md', score: 0.9 }] }), {
+        status: 200,
+      });
+    };
+    const api = createApi(fetchFn);
+    const res = await api.related('Journal/2026-12-23.md', 3);
+    const url = new URL(seen[0] ?? '', 'https://ink.test');
+    expect(url.pathname).toBe('/api/related');
+    expect(url.searchParams.get('path')).toBe('Journal/2026-12-23.md');
+    expect(url.searchParams.get('limit')).toBe('3');
+    expect(res.related[0]?.path).toBe('Notes/Other.md');
+  });
+
   it('requests the full link index', async () => {
     const seen: string[] = [];
     const fetchFn: FetchFn = async (input) => {
