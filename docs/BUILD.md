@@ -46,7 +46,8 @@ Each one is written so a test or the architecture test can enforce it.
 11. **No dependency without a `STACK.md` row.** Standard library first; pure Go, `CGO_ENABLED=0` except
     `go test -race`; `modernc.org/sqlite`, never `mattn/go-sqlite3`.
 12. **No outbound call in the core.** Two deliberate exceptions, each named in its service doc before the first
-    call: the AI slice (OpenRouter for answers; Ollama on the box for embeddings) and the capture door's poll of
+    call: the meaning index's operator-run backfill (`ink embed -apply`, note chunk text to OpenRouter's
+embeddings endpoint via Nova; D98, D100), the AI slice (OpenRouter for answers and, later, embeddings) and the capture door's poll of
     its own Cloudflare Worker queue (D45). No live model or Worker in a test or CI; both sit behind an interface
     with a hand-written fake.
 13. **Every slice is green, documented and committed.** `make check` passes; docs change in the same commit
@@ -730,8 +731,11 @@ land in. "Done when" is the gate — a slice is not done because the code exists
   and command palette overlay (Cmd/Ctrl+K, Cmd/Ctrl+Shift+P, a leading `>`, capture-phase keys), the
   capture sheet's `/` command mode, the phone handle and held `+`, More's palette row, and Settings >
   Shortcuts. Vitest and Playwright across Chromium, WebKit and the phone, axe and walker green. PR 2, the
-  meaning index (embeddings through Nova's `embed` contract on OpenRouter, `ink embed`, `/api/related`
-  and Related by meaning in Search), follows.
+  meaning index landed in PR 2 as well (D100): `internal/meaning` (chunk, hash, cosine, vector encode, fuzz),
+  `internal/embedder` over Nova's `embed`/`embed/openrouter` (v0.5.0, STACK row), migration
+  `0003_embeddings`, `internal/embedjob`, `ink embed [-apply]` (dry run by default, counts only), `GET
+  /api/related` and Related by meaning under the search results. S6b is done when the real backfill has run
+  on the box (her key and her run; the boundary is in `homelab/docs/ink.md`).
 
 ### S7 — Graph
 
@@ -764,11 +768,12 @@ land in. "Done when" is the gate — a slice is not done because the code exists
 
 ### S11 — AI: ask your notes (optional, open-ended)
 
-- **Lands**: embeddings (`nomic-embed-text` via the box's Ollama; chunk ≈ 500 tokens with overlap; vectors
-  stored in SQLite and searched by brute-force cosine in Go — no vector extension), `ink embed` backfill
-  job; `POST /api/ask` retrieve top-k → OpenRouter (nova `decide`, model approved by her at the time) →
-  answer with `[[note]]` citations; an ask panel in the UI; boundary and provider written in the service doc;
-  an operator-run `make eval` against a fixture corpus.
+- **Lands**: `POST /api/ask` retrieve top-k → OpenRouter (nova `decide`, model approved by her at the time)
+  → answer with `[[note]]` citations; an ask panel in the UI; boundary and provider written in the service
+  doc; an operator-run `make eval` against a fixture corpus. The embeddings this slice retrieves over are
+  already built (S6b, D100: chunk ≈ 500 tokens with overlap, vectors in SQLite, brute-force cosine in Go,
+  `ink embed` backfill, `GET /api/related`) — via OpenRouter through Nova's `embed` contract, model
+  `perplexity/pplx-embed-v1-0.6b`, not the Ollama line this plan first assumed.
 - **Done when**: fake-world tests for retrieval/citations; boundary documented in `homelab/docs/ink.md`;
   no model in tests or CI; one real eval run recorded.
 - **Gates**: she approves provider/model/feature scope at scheduling; the boundary is written before the

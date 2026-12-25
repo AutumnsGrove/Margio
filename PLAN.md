@@ -72,9 +72,10 @@ publishing platform.
 
 **Later slices:**
 
-- **AI (D13, optional):** first feature is **ask your notes** — RAG Q&A that cites `[[notes]]`. Embeddings
-  locally via the box's Ollama (`nomic-embed-text`); generation via OpenRouter following the house `decide`
-  contract. Deliberately open-ended: no fixed model/feature contract yet.
+- **AI (D13, optional):** first feature is **ask your notes** — RAG Q&A that cites `[[notes]]`. The
+  embeddings it retrieves over are already here (S6b, D98/D100: OpenRouter through Nova's `embed` contract,
+  `perplexity/pplx-embed-v1-0.6b`, vectors in SQLite); generation goes through OpenRouter following the
+  house `decide` contract. Deliberately open-ended: no fixed model/feature contract yet.
 - **Integrations (D14):** a `POST /api/ingest` endpoint with a per-service token and structured JSON, writing
   one canonical note per service/doc. The pitch names Sepia, pixelsort-go, Harbor and Outpost; which goes
   first is settled when that slice is scheduled.
@@ -191,8 +192,9 @@ canvases; plugins include dataview, Raindrop highlights, quickadd and daily note
 
 ### AI and integrations (later)
 
-- AI (D13): first feature is ask your notes. Embeddings via Ollama (`nomic-embed-text`, local), generation
-  via OpenRouter with the house `decide` contract where useful; a real model only ever in an operator-run
+- AI (D13): first feature is ask your notes. Embeddings through OpenRouter via Nova's `embed` contract
+  (settled in S6b, D98/D100), generation via OpenRouter with the house `decide` contract where useful; a
+  real model only ever in an operator-run
   eval, never in CI or a test. The boundaries (which content may reach which provider) go in the service doc
   before the first call. Open-ended on purpose.
 - Integrations (D14): `POST /api/ingest` with a per-service token and structured JSON (title, body,
@@ -215,7 +217,7 @@ canvases; plugins include dataview, Raindrop highlights, quickadd and daily note
 - **Secrets**: none required for the core app; ingest tokens (per service) and, if AI lands, `OPENROUTER_KEY`
   live in `~/ink/.env` (mode 0600), names only in docs. Public repo means synthetic notes only in
   fixtures, tests and CI logs.
-- **Outbound calls**: none for the core. Two deliberate exceptions, each with its boundary written in a service doc: the AI slice (OpenRouter, via Nova) and the capture door's poll of its own small Cloudflare Worker queue (D45).
+- **Outbound calls**: none for the server. Deliberate exceptions, each with its boundary written in a service doc: the meaning index's operator-run backfill (`ink embed -apply`, note chunk text to OpenRouter's embeddings endpoint via Nova, D98/D100), the AI slice (OpenRouter, via Nova) and the capture door's poll of its own small Cloudflare Worker queue (D45).
 
 ## Intake sheet (from homelab/docs/project-start.md §4)
 
@@ -231,10 +233,10 @@ canvases; plugins include dataview, Raindrop highlights, quickadd and daily note
 | Backup | Own R2 bucket `ink-backups` (created 2026-12-23), nightly 04:10 + jitter via `ink-backup.timer` to an encrypted rclone crypt remote (`r2inkcrypt` over `r2ink`), read back, 30 days kept, heartbeat in `data/backups/heartbeat`, **restore drilled 2026-12-23** (manifest, head hashes and G12 re-push matched; S10, D83) |
 | Exposure | loopback + `tailscale serve`; no exception, no Funnel, no accounts |
 | Identity lock | `Tailscale-User-Login` on every route except `/healthz` (also exempt from Host and Origin) and `/api/ingest` (service bearer token, allowlisted Host; absent Origin accepted, mismatched refused) (D9, D49) |
-| Outbound calls | none in the core; two named exceptions: the AI slice (OpenRouter) and the capture door poll (D45), each with its boundary in a service doc |
-| Secrets | none core; per-service ingest tokens and `OPENROUTER_KEY` names only if those slices land, in `~/ink/.env` 0600 |
+| Outbound calls | none for the server; named exceptions: the meaning index's operator-run backfill (`ink embed -apply` to OpenRouter's embeddings endpoint via Nova, D98/D100), the AI slice (OpenRouter) and the capture door poll (D45), each with its boundary in a service doc |
+| Secrets | none for the server; `OPENROUTER_KEY` (the meaning index backfill, D100) and per-service ingest tokens: names only in docs, values in `~/ink/.env` 0600 |
 | Config surface | `INK_IMAGE`, `INK_UID`, `INK_GID`, `INK_PORT`, `INK_ADDR`, `INK_DATA_DIR`, `INK_UPDATE_DIR`, `INK_OWNER_LOGIN`, `INK_ALLOWED_HOSTS`, `INK_ALLOWED_ORIGINS`; later token names only (D49) |
-| Models/providers | AI slice: OpenRouter (nova decide) for answers + local Ollama `nomic-embed-text` embeddings; ask-your-notes first (D13) |
+| Models/providers | Embeddings: OpenRouter via Nova's `embed` contract, `perplexity/pplx-embed-v1-0.6b` (S6b, D98/D100); AI slice: OpenRouter (nova decide) for answers; ask-your-notes first (D13) |
 | Irreversible actions in UI | Deleting a note or a version, restore-from-version. Deletes are tombstones (restorable from version history); destructive UI confirms |
 | Limits | request body cap (1 MB notes, 8 MB attachments), batch cap on sync push, deadlines on every network call, cursor page size; container `mem_limit: 256m` and `memswap_limit: 384m` as starting caps, measured baseline recorded in `homelab/docs/ink.md` after deploy (house §2.17, D49). Exact request table lands with the data layer |
 | Mockups | interactive, in `mockups/` (PR #4), reviewed in Q&A rounds 4 and 5; layout/theme direction settled (D17), later features proposed in D22 to D41; the visible-control walker test is still to write (D31) |
@@ -307,7 +309,7 @@ Why the phases are in this order:
 | S10 | 5 | Backups: R2 bucket, nightly timer, restore drill — **before** the import | **done 2026-12-23** — `ink-backups` bucket, its scoped token (`Workers R2 Storage Bucket Item Write`) and the `r2ink`/`r2inkcrypt` rclone remotes created with the `cf` CLI (token and crypt passphrases only in the host's rclone config, recovery copy kept off the potato; D83); `ink snapshot -out` (`VACUUM INTO`, reopened as a database, path confined to the data dir); `deploy/backup/backup.sh` snapshots through the container, bundles `ink-YYYY-MM-DD.tar.gz` (`ink.db` + `vault/` + `blobs/`), checks the tar, uploads with `rclone copyto` (never sync), verifies by read-back SHA-256, prunes to 30, writes `data/backups/heartbeat` on success; `ink-backup.service`/`.timer` at 04:10 + 20 min jitter installed and enabled on the potato (next run 2026-12-24 04:10–04:30 EST); `doctor` and `GET /api/status`'s `backup_age` read the heartbeat, Meridian tile shows `backup: 1m ago`; restore runbook and G12 check in `docs/INSTALL.md`; backup script tests in `make check`. Deployed `r170.c50a4c3` (`sha256:76ed942fbf49…`); first live run 2026-12-23 19:35 UTC printed `backup ok: ink-2026-12-23.tar.gz (8.0K), 3 note(s), 0 old backup(s) removed, remote r2inkcrypt:`; restore drill passed (vault+blobs manifest identical, 3 files / 3 `.md`; restored snapshot head_seq 4, head hashes and epoch matched live; G12 newer-cursor re-push `ok, ok` and both notes present); homelab `docs/ink.md` + README updated |
 | S3b | 5 | Import: test folder first, then AutumnsGarden markdown-only pass, cutover runbook (G17) | **import landed 2026-12-24** — `internal/importer` (pure scan/plan + apply loop), `ink import -from DIR [-data DIR] [-mode notes] [-apply]` (dry run by default; skips hidden trees and `thumbnails/`; NFC paths with bytes untouched; collisions block; invalid/over-size reported and skipped; unresolved links split note/attachment; dataview blocks counted; versions and log rows attributed to `import`; rerun no-op), cutover runbook in `docs/INSTALL.md`; unit, CLI and fuzz tests (D97). The test-folder check, real pass and `v0.1.0` tag follow her gates |
 | S5 | 6 | Links: wikilinks, file-resolved links, backlinks, tags, embed transclusion, `[[`/`![[` picker overlay under the cursor (FTS5-backed, select a note or file, create a missing note), tap a dangling link to create it, general link rewrite/ranking (basename-only rewrite landed with S4b) | **done 2026-12-24** — aliases resolved and indexed (migration 0002), resolver/fast link index, general move rewrite (wikilinks, embeds, mdlinks), synced device link index (replica v4) with offline backlinks/links out, `[[`/`![[` picker (local + FTS5, attachments, create-new, keyboard/touch/axe), `#` tag autocomplete, dangling affordance + tap-to-create, Reading transclusion, heading anchors, tag filter; Playwright across Chromium/WebKit/phone, `make check` green (D89, D90) |
-| S6b | 6 | Search: FTS5 query + snippets, filters, quick switcher, command palette, device-side index (G1) backing the `[[` picker offline, and the meaning index through Nova's embed contract on OpenRouter | in progress 2026-12-24: the device index, Search screen, switcher, palette, capture `/` command mode and Settings > Shortcuts landed (`feat/search-switcher-palette`); the Go meaning index (`feat/the-meaning-index`) is next (D98) |
+| S6b | 6 | Search: FTS5 query + snippets, filters, quick switcher, command palette, device-side index (G1) backing the `[[` picker offline, and the meaning index through Nova's embed contract on OpenRouter | in progress 2026-12-24: the device index, Search screen, switcher, palette, capture `/` command mode and Settings > Shortcuts landed (`feat/search-switcher-palette`); the meaning index (`feat/the-meaning-index`: Nova's `embed` contract on OpenRouter, `ink embed`, `/api/related`, Related by meaning) is in review (D98–D100) |
 | S7 | 6 | Graph: d3-force, full + local | not started |
 | S3c | 6 | Attachments pass: the real vault's images imported under the size/type rules (G15) | not started |
 | S11 | 7 | AI: ask your notes (local embeddings, OpenRouter answers citing `[[notes]]`) — optional, open-ended | not started |

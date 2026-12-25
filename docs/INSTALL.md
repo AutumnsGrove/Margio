@@ -270,6 +270,41 @@ bytes are identical, and no `.obsidian/` or `thumbnails/` path is in the index.
 5. Tag `v0.1.0` on a green `main` with release notes that say what it does not do yet (search, graph,
    attachments).
 
+## The meaning index (S6b, D98, D100)
+
+Search shows "Related by meaning" under its word results from a small embedding index kept in `ink.db`
+(table `embeddings`, schema 3). It is the one place Inky Letters calls a model, and it is **operator-run**:
+the server never calls out; only `ink embed -apply` does, when you run it on the box. The outbound
+boundary (what leaves the box, what never does, where the key lives) is in `homelab/docs/ink.md`.
+
+The model is `perplexity/pplx-embed-v1-0.6b` through OpenRouter via Nova's `embed` contract. The key is
+`OPENROUTER_KEY` in `~/ink/.env` (mode 0600), read by the command from that file (`-env`, default
+`/run/ink/env` inside the container or `-env ~/ink/.env` from the box); it is not in the server's runtime
+environment and is never printed.
+
+A dry run is the default and sends nothing: it prints how many notes and chunks there are, how many are
+already embedded, how many a real run would send and a token estimate.
+
+```bash
+# Dry run: no key needed, no network, nothing written but the migration check.
+docker compose -f ~/ink/docker-compose.yml run --rm --entrypoint /ink \
+  -v ~/ink/.env:/run/ink/env:ro ink embed -data /data
+
+# The real backfill: embeds the pending chunks in batches of up to 128, reuses every unchanged chunk,
+# prints tokens and cost, and drops rows for notes that are gone.
+docker compose -f ~/ink/docker-compose.yml run --rm --entrypoint /ink \
+  -v ~/ink/.env:/run/ink/env:ro ink embed -data /data -apply
+```
+
+- **A second run is a no-op** (and costs nothing): a chunk's sha256 is its identity, so unchanged text is
+  never embedded twice, and a note whose head moved without its text changing just has its rows re-stamped.
+- **After edits, re-run it** whenever Related by meaning matters: a note that changed since it was
+  embedded is left out of `GET /api/related` (never compared by a stale vector) until the next run.
+- **Deleting the rows loses nothing but the bill**: `DELETE FROM embeddings;` (or dropping the table and
+  running `ink reindex` for everything else) leaves the vault, history and search untouched; the Related
+  section simply hides until the next backfill.
+- **`ink reindex` does not touch embeddings** (they cannot be rebuilt for free).
+
 ## Meridian and the homelab
 
 Add the snippets in `deploy/meridian/` to `~/Meridian/config.yaml`, `/etc/meridian/targets.json` and
