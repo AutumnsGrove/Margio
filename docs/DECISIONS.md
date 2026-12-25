@@ -9,7 +9,6 @@ accident.
 Settled 2026-12-18. A blend of **Folio** (a leaf of a book) and **Margins** (where the notes go). Autumn
 narrowed the survey's options to Folio vs Margins, said she liked both but not strongly, and picked Margio
 from five blends. It is the folder, repo, image, service and port-reservation name.
-
 ## D2 — The sync engine is a server-authoritative version log
 
 Settled 2026-12-18. The server is the single writer and keeps an append-only `versions` log plus a monotonic
@@ -37,41 +36,34 @@ Rejected:
 - **Git as the engine**: great history, awkward for a phone PWA and offline queueing.
 
 Full reasoning: `docs/RESEARCH.md` §3 and §6.
-
 ## D3 — Editor is CodeMirror 6 Live Preview
 
 Settled 2026-12-18. The file is plain markdown; decorations render it in place; markers reveal on the active
 line; reading mode is the same surface locked read-only. Obsidian itself uses CodeMirror 6. Alternatives
 rejected: split pane (half the screen), TipTap/ProseMirror WYSIWYG (markdown round-trip risk), plain
 textarea (least capable).
-
 ## D4 — Offline: full offline editing in a PWA now, desktop later
 
 Settled 2026-12-18 (Autumn: "a combo of 1 and 4"). The web app is a PWA with the whole vault cached in
 IndexedDB and a durable outbox, so writing works with no connection. Later a desktop app (Tauri-shaped)
 owns a real local folder and shares the same sync engine. The sync client is written as a plain TS module
 with no DOM/Svelte dependency so the desktop app can reuse it.
-
 ## D5 — v1 core features
 
 Settled 2026-12-18, all five: wikilinks + backlinks, force-directed graph (d3-force), full-text search, daily
 notes, tags.
-
 ## D6 — Go + SvelteKit, the house shape
 
 Settled 2026-12-18 (house default; no reason to depart). One static Go binary with SvelteKit embedded,
 `modernc.org/sqlite`, distroless multi-arch image pinned by digest, host update watcher, Meridian tile.
-
 ## D7 — Port 8901
 
 Reserved 2026-12-18, verified free on the potato (only 8900/Glimmer was listening). Recorded in the homelab
 README port map and `homelab/docs/margio.md`. Next free becomes 8902.
-
 ## D8 — The vault is a directory of markdown files
 
 Settled 2026-12-18 (from the pitch). `~/Margio/data/vault` is the truth; SQLite is an index plus version and
 sync history. Files changed on disk outside the app are picked up by a watcher and attributed to `fs`.
-
 ## D9 — Identity lock: `Tailscale-User-Login` on everything except `/healthz`
 
 Settled 2026-12-18 (Q&A round 2). Every route except `/healthz` refuses a request whose `Tailscale-User-Login`
@@ -79,14 +71,12 @@ header is missing or is not her tailnet identity — the header `tailscale serve
 stay as the floor beneath it, and `/healthz` is the single exemption so Meridian and the post-boot check can
 poll it (the loopback probe is allowed by the Host allowlist). Warbler, Harbor and Glimmer already run this
 lock; notes are the most personal data on the box.
-
 ## D10 — Vault layout: folders allowed, Obsidian-compatible
 
 Settled 2026-12-18 (Q&A round 2). Notes may live in folders, nested freely; new notes land at the vault root
 by default. `[[Note]]` resolves by filename regardless of path and rewrites on move; the sidebar shows the
 folder tree; graph clustering can use folders. An Obsidian vault drops in as-is. Costs accepted: a move is a
 real sync event (`kind: move`), and filename collisions need a rule written with the schema.
-
 ## D11 — Import: AutumnsGarden, test folder first, markdown-only first
 
 Settled 2026-12-18 (Q&A round 2). The vault to import is `~/AutumnsGarden` (2,110 notes, 2.6 GB, Journal
@@ -95,27 +85,23 @@ with `![[embeds]]`, no canvases). The importer runs against **a small test folde
 test vault, before touching the real vault. Then AutumnsGarden is imported **markdown-only first**: folders
 and frontmatter verbatim, `.obsidian/` config and `thumbnails/` never imported, dataview blocks left as code
 fences. Attachments come in a second pass (D12 capability exists from day one; the import pass is split).
-
 ## D12 — Attachments: images from day one, PDFs later
 
 Settled 2026-12-18 (Q&A round 2). Paste/drop an image → a content-addressed blob in `vault/attachments/`,
 riding the same sync cursor as notes, shown inline. Screenshots are the thing she would miss first, so the
 blob table and sync path are designed in from the start. PDFs are a later slice (viewer, thumbnails).
-
 ## D13 — AI slice, first feature: ask your notes
 
 Settled 2026-12-18 (Q&A round 2), **deliberately open-ended** ("this one is open ended on purpose"). First
 feature is RAG Q&A that cites `[[notes]]`: embeddings computed locally with the box's Ollama
 (`nomic-embed-text`), generation via OpenRouter following the house `decide` contract. No fixed model or
 feature contract yet; provider boundaries go in the service doc before the first call.
-
 ## D14 — Integrations: an ingest API, not raw file drops
 
 Settled 2026-12-18 (Q&A round 2). Other services send docs through `POST /api/ingest` with a per-service
 token and structured JSON (title, body, metadata) → one canonical note per service/doc, created through the
 same single-writer path as everything else. The pitch names Sepia, pixelsort-go, Harbor and Outpost; which
 gets wired first is settled when that slice is scheduled.
-
 ## D15 — Desktop app: a real local-folder replica; toolkit open (not Tauri)
 
 Settled 2026-12-18 (Q&A round 2). When the desktop app lands (after the PWA) it owns a real folder of `.md`
@@ -123,7 +109,6 @@ files on the Mac, Obsidian-like, and syncs through the same sync client; the ser
 **She does not like the vibe of Tauri** ("we can explore our options later for this one") — the toolkit is
 open and revisited when that slice is scheduled. The sync client is written as a plain DOM-free TS module
 from day one so any shell can reuse it.
-
 ## D16 — Phone default: quick capture, appending to today's note
 
 Settled 2026-12-18 (Q&A round 2), **deliberately open-ended** as a gesture to design: "this is our chance to
@@ -132,7 +117,6 @@ the text lands at the end of today's daily note (under a timestamp) and the shee
 were; a desktop shortcut opens the same sheet. Daily notes default to `Journal/YYYY` to match the existing
 vault (a working default, revisit if the layout changes). Share-target and voice-first capture are named
 candidates for a later, nicer gesture.
-
 ## D17 — Visual and interaction direction
 
 Settled 2026-12-18 (Q&A rounds 2–3).
@@ -147,7 +131,6 @@ Settled 2026-12-18 (Q&A rounds 2–3).
   edit), highlights `==text==` and callouts `> [!note]`, embeds `![[Note]]` / `![[image.png]]`, math
   (`$...$` / `$$...$$`) and syntax highlighting in code fences, and **Mermaid** diagrams rendered from fenced
   code blocks (she called it "pela, pele" — the thing is Mermaid; not made by Obsidian, open source).
-
 ## D18 — pi-review caller runs from `@main`, a documented exception to pin-by-SHA
 
 Settled 2026-12-18 while onboarding the reviewer. The generated `.github/workflows/pi-review.yml` calls
@@ -160,7 +143,6 @@ every repository. Risk is bounded by `@main` being owner-only, the caller declar
 may use, and the review token staying `contents: read`. Every other action stays pinned by SHA. If the
 reviewer is ever pointed at untrusted fork code or the repo leaves the estate, drop the exception and pin a
 release SHA in the generator (a pi-extensions change, not one made from here).
-
 ## D19 — D18's security rationale was wrong; supersede it with the actual exposure
 
 Settled 2026-12-18, after pi-review read D18 back. D18 said the caller "declares which secrets the job may
@@ -173,7 +155,6 @@ rationale is replaced by this entry and by the corrected paragraph in `docs/CI.m
 risk: `@main` is owner-only, a bot-authored pull request receives no repository secrets, and the App
 installation token minted for the review is narrowed to `contents: read`. Revisit triggers are unchanged,
 and a narrower exposure needs an explicit secret mapping in the generator (a pi-extensions change).
-
 ## D20 — Supersede D19's bot-PR sentence: bot PRs from a same-repo branch do get the secrets
 
 Settled 2026-12-18, again from pi-review reading the docs back. D19 listed "a bot-authored pull request
@@ -187,7 +168,6 @@ other corrections hold; the risk bound in `docs/CI.md` and this entry is now the
 installation token narrowed to `contents: read` — with a bot-authored PR explicitly **not** one of them until
 `skipBots` is turned on. Bounds about GitHub's own behavior are worth checking against the condition before
 they are written down.
-
 ## D21 — Working name Reverie, provisional; nothing renamed yet
 
 Settled 2026-12-19 (Q&A round 4), explicitly **not final**: she is unhappy with Margio (D1) and said "let's just
@@ -197,7 +177,6 @@ homelab doc is renamed, and the repo keeps `margio` everywhere. When a final nam
 supersedes D1 and lists the rename scope. Note for that entry: Reverie is also a name she has considered for
 another grove service, so choosing it here means retiring it there. Her taste, for the next round of names:
 dreamy atmosphere, and the mouthfeel of Obsidian (firm, mineral, three beats), not sleep imagery.
-
 ## D22 — Capture is note-first, with a slip box (proposed)
 
 Proposed 2026-12-19 from Q&A round 5; she agreed with the direction ("what if we did that?"), not yet with
@@ -211,7 +190,6 @@ No Boilerplate's Obsidian videos: process daily while the thought is fresh. Ever
 file; the slip box is a view over `Inbox/` and the `fleeting` tag, not a second store. Open: what she meant
 exactly by "append to the journal with the specific date" (read here as the toggle above), and whether the
 slip box nudges daily.
-
 ## D23 — Link suggestions: embeddings propose, a small model picks among about ten, she decides (proposed)
 
 Proposed 2026-12-19. Her worry: a decision model "is limited to about 256 options". Answer: the model never
@@ -224,7 +202,6 @@ limit never binds. Offline or without the server, a plain word-overlap match giv
 suggestion is a tap; accepting one is an ordinary note edit (one new version). This pulls the embedding part of
 S11 earlier than the "ask your notes" part, and needs a `STACK.md` row and her approval of the model before it
 is built (BUILD S11 gates).
-
 ## D24 — Margin notes ("vines") are `^1` plus a `^1:` line (proposed)
 
 Proposed 2026-12-19. Inspired by `vines` in her Lattice repo (gutter notes pinned to an anchor: a side column
@@ -233,7 +210,6 @@ and a line `^1: the note` anywhere. A setting turns margin rendering on or off; 
 notes render as a list, so the file never changes and stays readable in any other editor. Math is parsed
 before the marker so `$n^2$` is unaffected. Open: she may prefer the standard footnote form `[^1]` (other
 tools render it); the mockup follows her wording.
-
 ## D25 — Widgets are fenced blocks; bookmarks are a markdown file (proposed)
 
 Proposed 2026-12-19. A widget is a fenced block whose first line is the word `widget` and a name, with `key:
@@ -241,14 +217,12 @@ value` lines inside: `tasks`, `recent`, `inbox`, `bookmarks` to start. It is pla
 nothing is lost without the app, and a widget only reads; it never writes. Bookmarks (notes, a heading or
 block, a pasted URL) live in `_margio/bookmarks.md` so they sync and survive like any note (D2, "everything is
 a markdown file"); suggestions to bookmark come from pasted links and often opened notes.
-
 ## D26 — Icons are Lucide, bundled (proposed)
 
 Proposed 2026-12-19, at her invitation ("Lucide icons... that's like house icon pack"). It matches the line in
 `STACK.md` ("Lucide components if any are needed, bundled") and the house sheet. The mockups inline Lucide
 1.94.0 (ISC). In the real build each icon is imported as a component and bundled; nothing is fetched at
 runtime. A `STACK.md` row is added in the same commit as this entry.
-
 ## D27 — A command palette, reached by pulling down from the top bar (proposed)
 
 Proposed 2026-12-19 from her idea ("a command palette like Obsidian and VS Code have... maybe we swipe down
@@ -257,7 +231,6 @@ from the top bar area... that's where we can put a little bit of everything"). I
 Ctrl+Shift+P. Phone: pull down from the top bar, with a visible handle and a tap as the fallback (a swipe is
 not discoverable and not testable in the mockups). New features may land as commands before they earn a
 button. Open: the gesture, ordering by use, and commands that act on a selection once the AI slice exists.
-
 ## D28 — Palette: pinned and recent commands, hold-to-pin, + also opens it, AI tasks are commands (proposed)
 
 Proposed 2026-12-19, building on D27 with her answers (Q&A round 5c). The palette has no mode pill. Pinned
@@ -267,7 +240,6 @@ from this note, turn the selection into tasks, summarize, draft from fleeting no
 commands in their own group, planned with the AI slice (S11). Standing rule: a new function in the app is
 registered as a command, so the palette is always the complete list of what the app can do. Pins and recents
 are per device, stored in settings, not in the vault. Open: the exact hold gesture on +, whether pins sync.
-
 ## D29 — Literature shelf and an embedded Listen player (proposed)
 
 Proposed 2026-12-19 (Q&A round 5e). Highlights and notes from Harbor (saved articles) and Glimmer (books) arrive
@@ -285,7 +257,6 @@ Glimmer origin, needs a frame-src entry in the notebook's CSP, and carries a per
 name only appears in docs (`GLIMMER_TOKEN_<CONSUMER>`). Nothing it plays is stored in the vault. Depends on
 Glimmer shipping its `/embed/{id}` route (its S6, surface still undecided); until then the notebook could link
 out. Open: whether a highlight made while listening saves straight to the source note.
-
 ## D30 — Markdown stays the truth; SQLite stays the index and history (proposed)
 
 Proposed 2026-12-19 (Q&A round 5f). Restates D8 and adds one thing. The files are the truth because the notebook
@@ -295,7 +266,6 @@ the rebuildable index plus the version and sync history. Because the history exi
 is one bundle: the vault directory plus a consistent copy of the database (`VACUUM INTO`), written by the
 `snapshot` command as a single archive. That gives the one-file backup she likes in SQLite-first apps without
 making the database the truth. Costs accepted: a file watcher, atomic writes, and a reindex on a rebuild.
-
 ## D31 — Every screen has a visible way in (proposed)
 
 Proposed 2026-12-19 (Q&A round 5g). Rule: every screen is reachable from a visible control, never only from the
@@ -305,7 +275,6 @@ Graph, Trash, Settings and the palette. Note-level screens (History, Links) live
 should carry a walker test that follows visible controls from the editor and fails on an unreachable screen, and
 the real app should carry the same test; neither exists yet. New screens added later must be added to More or the rail in the same commit. Graph moved
 off the phone tab bar to make room; she can say if it should come back.
-
 ## D32 — Books: link out to Glimmer first, no epub in the vault yet (proposed)
 
 Proposed 2026-12-19 (Q&A round 5g). Storing whole books is a later goal. Until then the notebook does not parse
@@ -313,7 +282,6 @@ epubs: a Literature note for a book carries its Glimmer link and an "Open in Gli
 in Glimmer. Revisit when Glimmer's own vault (its S5) lands, since two stores of the same book would break the
 one-copy rule. If books ever move here they are attachments (blobs next to the vault), and the epub parser is a
 `STACK.md` row decided then. Open: whether Literature notes for books should embed the cover.
-
 ## D33 — D30 settled: one storage mode, no SQLite-first or D1 mode (settled)
 
 Settled 2026-12-19 (Q&A round 5h). Markdown files are the truth and SQLite stays the index and history, as D8 and
@@ -321,13 +289,11 @@ D30 say. There is no SQLite-first mode and no storage-comparison spike. A hosted
 out of scope and is not designed for now. Reason in her words: the sync engine, file changes included, is far
 simpler when the files are the truth. Keep storage calls behind a narrow interface only because that is good
 structure anyway, not to prepare a second backend. The daily R2 backup and the one-bundle `snapshot` from D30 stand.
-
 ## D34 — Margin notes are standard footnotes (settled)
 
 Settled 2026-12-19 (Q&A round 5i). Amends D24: a margin note is `[^1]` in the text and a `[^1]: text` line,
 the standard footnote form, so other markdown tools read the vault. She will mostly never type it: the Margin
 note button and shortcut write both parts. Mockups updated. The `$n^2$` math case is unaffected.
-
 ## D35 — Ingest order, models, automatic frontmatter, daily notes, phone storage (proposed)
 
 Proposed 2026-12-19 (Q&A round 5i), from her answers.
@@ -349,7 +315,6 @@ Proposed 2026-12-19 (Q&A round 5i), from her answers.
 - **Journals:** her existing journal-to-Obsidian sync keeps running; importing them is a manual, later step.
 - **Phone storage (open):** a 2.6 GB vault cannot be fully replicated on a phone, and a lot of the data will live
   in browser storage. Needs a load-on-demand design for note bodies and attachments (G15). Not decided.
-
 ## D36 — Desktop: a sync agent first, a native Swift app as the later target (proposed)
 
 Proposed 2026-12-19 (Q&A round 5j). Amends D15. First, a small background agent mirrors a real folder of `.md`
@@ -361,7 +326,6 @@ Swift and this is a good first full app. Rules for the agent: the server stays c
 (JSON cases for base hashes, 409s, tombstones) must pass in both the TypeScript client and the agent, so the two
 cannot drift. The agent keeps every note body on the Mac but fetches large attachments when first opened.
 Open: the agent's language (Go is the working assumption) and whether it needs a menu-bar item.
-
 ## D37 — Phone: fast first, bodies load on demand (proposed)
 
 Proposed 2026-12-19 (Q&A round 5j). Speed beats completeness on the phone. The shell opens straight to capture
@@ -372,7 +336,6 @@ bodies are fetched when opened and search falls back to the server when online. 
 downloaded. Her worry about bulk sync is accepted: a full replica is a desktop concern only. Budgets to set and
 measure when the shell exists (not promised yet): time to a typing cursor from a cold start, and from a warm one.
 Open: the cache cap, and whether the title index is small enough to keep fully (about 2,110 notes, so likely).
-
 ## D38 — A capture door modelled on Harbor's, through a public append-only Worker (proposed)
 
 Proposed 2026-12-19 (Q&A round 5j). An iOS Shortcut posts text with a bearer token to a small public Cloudflare
@@ -386,7 +349,6 @@ or no network, keeps the text, and never claims success. A tailnet-only `/quick`
 as in Harbor. Open: a separate Worker for Margio or a shared one with Harbor (a separate one is the lower-blast
 radius default), and the token name, which goes in docs only. Needs a `STACK.md` row for the Worker's runtime
 if any dependency is added there.
-
 ## D39 — Storage and sync behaviour are options, not fixed modes (proposed)
 
 Proposed 2026-12-19 (Q&A round 5j). Amends D36 and D37. Keeping every note on the Mac is the default but a
@@ -395,7 +357,6 @@ the cache is, and whether attachments download automatically. Each device choose
 stored per device in settings, not in the vault. The defaults are the fast ones from D37 on the phone and
 everything on the Mac. Rule for the real app: a new storage or sync behaviour ships with its setting, and the
 sync engine never assumes a device holds a given note.
-
 ## D40 — Capture door: its own Worker, lands in Inbox, slip box files into folders (settled)
 
 Settled 2026-12-19 (Q&A round 5j). Resolves the two open points in D38. The Margio Worker is separate from
@@ -403,7 +364,6 @@ Harbor's, with its own queue and tokens. Shortcut text lands in `Inbox/` as a fl
 shows in the slip box. The slip box can move a note into any folder from its card (Move to folder), and a note
 can be sent back to the slip box from its menu, so filing is reversible both ways. Moves go through the normal
 single write path.
-
 ## D41 — One shared markdown export shape for every app (proposed)
 
 Proposed 2026-12-19 (Q&A round 5k). Every homelab app exports to the shape in `docs/EXPORT.md`: one file per
@@ -413,7 +373,6 @@ comments so a re-send updates only those and never her own words. Text only in v
 the central markdown repository (D30) and the apps' exports interchangeable. Harbor adapts first, Glimmer next.
 Open: the exact comment syntax after a fuzz test of the section parser, and the day this is requested from
 Harbor's and Glimmer's repos (this repo only documents the contract).
-
 ## D42 — Daily note day: midnight, one home zone, set in the vault (settled)
 
 Settled 2026-12-19 (Q&A round 5l). Settles the open part of D35 and review gap G9. The day starts at midnight by
@@ -424,7 +383,6 @@ daylight saving follows the zone automatically. The setting lives in `_margio/se
 syncs and survives a restore. The server computes "today" from this zone, never from the device or the wall clock
 in tests (the clock is injected). Edge cases to test: the spring and autumn clock changes, a note created at
 11:59 pm that syncs after midnight, and a zone change on a day that already has a note.
-
 ## D43 — Highlights made while listening (settled)
 
 Settled 2026-12-19 (Q&A round 5m). Closes the open point in D29. Reading a Glimmer book or a saved article: the
@@ -437,7 +395,6 @@ the edit is an ordinary note change through the single write path. Either way sh
 playback does not pause. Undo of a Glimmer highlight deletes it in Glimmer, which then pushes again. A highlight
 the push could not deliver is kept in Glimmer and retried, so nothing is lost. Needs Glimmer to push on change,
 which is a request to that repo.
-
 ## D44 — Phone cache default, gzip, and a batch bodies endpoint (settled, numbers to be measured)
 
 Settled 2026-12-19 (Q&A round 5n). Closes the open cache cap in D37, with the real numbers still to be measured.
@@ -455,7 +412,6 @@ Settled 2026-12-19 (Q&A round 5n). Closes the open cache cap in D37, with the re
   it matter, even if first measurements show a small win today.
 - **To measure before locking the cap:** total bytes of the `.md` files only, the largest note, bytes for 200
   typical opens, and first-sync time with and without the batch. Only numbers go in the repo, never note content.
-
 ## D45 — Reconciling D4, D15, invariants 10 and 12, and the intake sheet (proposed)
 
 Proposed 2026-12-19 (pi-review of PR #4). Supersedes the parts of earlier entries below; `PLAN.md` and
@@ -477,7 +433,6 @@ Proposed 2026-12-19 (pi-review of PR #4). Supersedes the parts of earlier entrie
   for services that do not. `Saved/<kind-slug>/` uses a normalised slug of `kind`, so free text can never become
   an unsafe path segment.
 - **Margin notes:** the `PLAN.md` remaining-questions item no longer lists `^1` versus `[^1]` as open (D34).
-
 ## D46 — The buildout phases: release cycle first, a thin v0.1.0 cutover, the good parts on a live vault (settled)
 
 Settled 2026-12-19 (Q&A round 6). The build order is grouped into seven phases in `PLAN.md` ("Buildout
@@ -506,7 +461,6 @@ phases"), with each slice's lands, done-when and gates under its phase in `docs/
 - **Nothing settled in D1 to D45 is reversed.** The gaps left open stay open: G5, G11, G12 are settled at the
   start of X1, G14 before the schema freezes at S3, the D22–D26 details not named above when their slice is
   scheduled.
-
 ## D47 — The name is Inky Letters, internal name ink (settled)
 
 Settled 2026-12-20 (Q&A round 7). Supersedes D1 (Margio) and closes D21 (Reverie, provisional). The visible
@@ -523,7 +477,6 @@ Home Screen name, mockups, and every live doc. Still external and hers to do: re
 rename the local checkout directory, and rename the homelab page and service entries from `margio` to `ink`
 (`homelab/docs/ink.md`, port map, Meridian snippets). Until those happen the remote URL and homelab still say
 `margio`.
-
 ## D48 — The rename is complete everywhere (settled)
 
 Settled 2026-12-20. Supersedes the "still external and hers to do" paragraph of D47. The GitHub repo is
@@ -531,7 +484,6 @@ Settled 2026-12-20. Supersedes the "still external and hers to do" paragraph of 
 (`homelab/docs/ink.md`, the README port map and Future Services entry, and the Meridian snippets); the
 homelab changelog entry for 2026-12-20 records it. No box, unit or data changes were needed because nothing is
 deployed yet. Live docs now name `ink` / Inky Letters; D1, D21 and D47 remain in this log as history.
-
 ## D49 — House-sheet alignment and Phase 1 clarifications (settled)
 
 Settled 2026-12-20 in the planning alignment pass before Phase 1. Aligns the plans with `homelab/docs/project-start.md`
@@ -572,7 +524,6 @@ Settled 2026-12-20 in the planning alignment pass before Phase 1. Aligns the pla
 - **Docs moved with it.** `PLAN.md`, `docs/BUILD.md`, `README.md`, `STACK.md`, `docs/CI.md`,
   `docs/STANDARDS.md`, `docs/TESTING.md`, `SECURITY.md` and `CLAUDE.md` are updated in the same commit as this
   entry.
-
 ## D50 — S1 implementation choices (settled)
 
 Settled 2026-12-20 while landing S1. None changes a settled call; these are the choices the spec left to
@@ -595,7 +546,6 @@ the slice:
   job runs the gitleaks action, and `make gitleaks` runs the same scan locally (the Sepia shape).
 - **Dependabot config is checked in** for Go, npm (`/web`), GitHub Actions and Docker so the digest pins
   have an update path.
-
 ## D51 — S9 implementation choices (settled)
 
 Settled 2026-12-20 while landing S9. None reverses an earlier call; it records the choices S9 made:
@@ -619,7 +569,6 @@ Settled 2026-12-20 while landing S9. None reverses an earlier call; it records t
 - **Box work stays hers.** The Meridian planning issue, tile/target/observe entries, homelab README/service
   page and the actual install on the potato are gates (docs/BUILD S9); the repository carries the snippets in
   `deploy/meridian/` and the commands in `docs/INSTALL.md`.
-
 ## D52 — S9 hardening from review (settled)
 
 Settled 2026-12-20. Supersedes the path-unit and publish-gating details of D51 as the review found them:
@@ -636,7 +585,6 @@ Settled 2026-12-20. Supersedes the path-unit and publish-gating details of D51 a
 - **Rollback refuses to touch a live database.** `rollback_container` restores the snapshot and removes the
   WAL/SHM files only when `docker compose stop` succeeded; otherwise it reports rollback failure and leaves
   the files untouched. The watcher suite now covers that path (`78` checks).
-
 ## D53 — Inky Letters moves to port 8902 (settled)
 
 Settled 2026-12-20. Supersedes the port in D7. Port **8901** was verified free and reserved for Inky
@@ -646,7 +594,6 @@ on `127.0.0.1:8901` on the potato. Two services cannot bind the same loopback po
 is 8903. The change touches the default address, compose mapping, `.env.example`, install/watch defaults,
 Meridian snippet, scripts and live docs; the host and tile probing use `http://localhost:8902/healthz` and
 `https://lepotato.taild95077.ts.net:8902`.
-
 ## D54 — S9 deployed on the potato (settled)
 
 Settled 2026-12-20. S9 is live: the digest-pinned multi-arch image `r56.f4815be` (digest
@@ -658,7 +605,6 @@ are live with one restart receipt in the control audit log, and the homelab READ
 changelog/post-boot check are updated. Idle memory baseline measured by `docker stats --no-stream ink`:
 **3.2 MiB** against the declared `mem_limit: 256m` / `memswap_limit: 384m`. Backups and the restore drill (S10)
 remain before any real vault import; no notes live on the box yet.
-
 ## D55 — The icon is the lamplit page (settled)
 
 Settled 2026-12-20, from six mockups in `mockups/icon/` and a combination of three of them. She picked the
@@ -687,7 +633,6 @@ Found in review: Go's type table has no entry for `.webmanifest`, so `http.FileS
 `text/plain`, and a source-file test cannot see that. The static handler now sets `application/manifest+json`
 for that one extension, and `internal/server` tests pin the type, that it does not leak onto other files, and
 that the manifest sits behind the identity lock like every other static file.
-
 ## D56 — `note.append` and create-if-absent (G5, settled)
 
 Settled 2026-12-20, as the gate before X1 freezes the sync contract. The push batch gains one op kind:
@@ -713,7 +658,6 @@ Settled 2026-12-20, as the gate before X1 freezes the sync contract. The push ba
 
 Reason: the daily note and capture are the commonest write in the app (G5), and a `create` race plus an
 adjacent-edit merge conflict almost every day would have taught her to fear the sync engine.
-
 ## D57 — Push orders per path, not globally (G11, settled)
 
 Settled 2026-12-20 (same gate). A conflict on one note no longer stops every other note.
@@ -736,7 +680,6 @@ Settled 2026-12-20 (same gate). A conflict on one note no longer stops every oth
 
 Reason: with one bisecting entry, an unresolved conflict frozen in the outbox silently stopped the phone from
 syncing every note (G11).
-
 ## D58 — An instance epoch, and a restore that never wipes (G12, settled)
 
 Settled 2026-12-20 (same gate). A server restored from an older backup must never make a device lose the newer
@@ -762,7 +705,6 @@ words it holds.
 
 Reason: G12. The naive answer to a server that came back shorter is a destructive resync, and the first real
 use of it would be the S10 restore drill — the one day the devices hold the only copy of the newest words.
-
 ## D59 — A restored server names the device's next mutation id (settled in the X1 spike)
 
 Settled 2026-12-20 while building X1. D58's restore diff has one collision the decision did not name: the
@@ -783,7 +725,6 @@ restored server they are a gap (`409`), and the device cannot learn the server's
 
 This is the rule the spike found to be missing, not a change to D58's behaviour: restore diffs and re-pushes,
 never wipes.
-
 ## D60 — The client reads the log before it pushes, and remembers the entry at its cursor
 
 Settled 2026-12-20 from the pi-review pass on X1 (PR #14). D58/D59's restore path had three gaps of the same
@@ -820,7 +761,6 @@ family — each one let a client act on a server whose log no longer said what t
   explicit content defaults to the **conflicted op's own content**, then the replica.
 
 All four are client rules in `web/src/lib/sync/client.ts`; the wire contract is unchanged.
-
 ## D61 — Version history coalesces a same-device editing window (G14, settled)
 
 Settled 2026-12-21 by Autumn, before the S3 schema froze. Saves debounce at about 500 ms; without a rule a
@@ -847,7 +787,6 @@ day of editing one journal note becomes thousands of `versions` rows in the hist
 
 Reason: G14. The alternative — keep every save forever — makes history unreadable and the DB grow without
 bound; diffs are a later optimisation and not needed for v1.
-
 ## D62 — Paths are NFC, and a case-fold collision is refused (G16, settled)
 
 Settled 2026-12-21 by Autumn, before the S3 schema froze. The desktop replica lives on a case-insensitive
@@ -871,7 +810,6 @@ macOS filesystem and macOS hands out NFD names, so a path has to mean one thing 
 
 Reason: G16. Normalising only (or allowing case variants) would let two notes share one file on the Mac
 replica and lose words the first time it synced.
-
 ## D63 — The S3 data-layer calls
 
 Settled 2026-12-21 while landing S3, each a small call the spec left open; all are reversible in a later
@@ -905,7 +843,6 @@ slice without touching the schema.
   library, pinned by the store's FTS5 test), so no `sqlite_fts5` build tag is needed in the Makefile or CI.
   The guard's STACK-row check covers direct `require`s; transitive `// indirect` modules ride with the
   direct row (`modernc.org/sqlite` pulls nine).
-
 ## D64 — Four data-safety fixes from the S3 review
 
 Settled 2026-12-21 from the pi-review pass on S3 (PR #16), each with a regression test.
@@ -927,7 +864,6 @@ Settled 2026-12-21 from the pi-review pass on S3 (PR #16), each with a regressio
   found), refuses a collision with an existing note or fold-equal live path, renames to NFC and applies.
   On a normalisation-insensitive filesystem (macOS) the NFD and NFC names are one file (`vault.SameFile`) and
   that is not a collision.
-
 ## D65 — The S4 gate calls (settled)
 
 Settled 2026-12-21 from Q&A round 9, before any S4 UI code. Each unblocks a gate named in `docs/BUILD.md` §7.
@@ -957,7 +893,6 @@ Settled 2026-12-21 from Q&A round 9, before any S4 UI code. Each unblocks a gate
 - **S4 ships as one PR**, not split.
 - **G6 audit ran read-only over AutumnsGarden** (2,107 notes) on 2026-12-21; the counts and the link rules
   they settle are in `docs/BUILD.md` §3.
-
 ## D66 — The S4 implementation calls
 
 Settled 2026-12-21 while landing S4, each a small call the spec left open; all are reversible in a later slice.
@@ -995,7 +930,6 @@ Settled 2026-12-21 while landing S4, each a small call the spec left open; all a
   Mermaid renders lazily with `securityLevel: 'strict'`, and its SVG gets `role="img"` + an accessible name.
 - **The web build size budget rises to 10 MB** (the editor bundle), and the CI `e2e` job runs Chromium and
   WebKit desktop plus WebKit phone against one real binary and one synthetic vault per project.
-
 ## D67 — S4 review fixes
 
 Settled 2026-12-21 from the pi-review pass on S4 (PR #18), each with a regression test.
@@ -1021,7 +955,6 @@ Settled 2026-12-21 from the pi-review pass on S4 (PR #18), each with a regressio
   than a conflicting `note.create`.
 - **Deleting a margin note is wired into the UI.** Each footnote item in Reading mode has a Remove button;
   `session.removeMarginNote` calls `deleteFootnote` (renumbering the rest, D65), saves, and offers Undo.
-
 ## D68 — S4 review follow-up
 
 Settled 2026-12-21 from the second pi-review pass on S4 (PR #18), each with a regression test.
@@ -1035,7 +968,6 @@ Settled 2026-12-21 from the second pi-review pass on S4 (PR #18), each with a re
   that label to `deleteFootnote`, which deletes that label wherever it appears and renumbers numeric labels
   after it (a named label is removed without renumbering), so notes with gaps or out-of-order references
   delete the right margin note.
-
 ## D69 — Remote image resolution under both page schemes
 
 Settled 2026-12-21 from the third pi-review pass on S4 (PR #18); supersedes D68's single-base sentence.
@@ -1046,7 +978,6 @@ Settled 2026-12-21 from the third pi-review pass on S4 (PR #18); supersedes D68'
   an https page. A src is remote if it resolves off-origin under either scheme (`http(s)://`, `//`, `///`,
   backslash forms, the single-slash spellings) or to a non-http(s) scheme; same-origin paths and the
   CSP-allowed `blob:`/`data:` URLs stay local. Tests cover each spelling and the Reading-mode gate.
-
 ## D70 — The note menu: rename, delete, and the order around S6a (settled)
 
 Settled 2026-12-21 from Q&A round 10, after she used the deployed S4 live.
@@ -1062,7 +993,6 @@ Settled 2026-12-21 from Q&A round 10, after she used the deployed S4 live.
   toast. A Trash screen to browse and restore (G3) stays with S8b.
 - **The clipped Settings/Updates panel** she hit live was a layout bug (`.prefs` was not a scroll container
   inside `.main`); fixed in PR #19, not a decision.
-
 ## D71 — A docs-only merge after a code merge does not lose the publish
 
 Settled 2026-12-21, found live when PR #19 (the settings/updates scroll fix) merged and then PR #20 (docs
@@ -1073,7 +1003,6 @@ publishable when every file changed between it and the tip is one of the docs-on
 docs, mockups, PLAN.md, README.md, SECURITY.md and LICENSE, none of which are in the final image (the last
 stage copies only the binary). The image is versioned from the tested commit; `:latest` moves after the scan
 as before.
-
 ## D72 — The note menu: rename rewrite, case-only moves, delete with Undo
 
 Settled 2026-12-21 while landing the note-menu slice (D70), each a small call the spec left open.
@@ -1103,7 +1032,6 @@ Settled 2026-12-21 while landing the note-menu slice (D70), each a small call th
   screen stays with S8b (G3).
 - **The phone toast sits above the tab bar.** The e2e run found Undo/Close covering the plus button on the
   phone; the toast now clears the 64 px tab bar below 760 px.
-
 ## D73 — Note menu review fixes
 
 Settled 2026-12-21 from the pi-review pass on the note-menu slice (PR #22), each with a regression test.
@@ -1122,7 +1050,6 @@ Settled 2026-12-21 from the pi-review pass on the note-menu slice (PR #22), each
 - **The session reloads backlinks after the sync.** Rename and Delete's Undo wait for their push to
   finish before reloading `/api/links/{path}`; loading before the move reached the server read an empty
   backlink set and lost the footer strip and backlink chips until the note was reopened.
-
 ## D74 — The S6a gate calls: capture and the slip box (settled)
 
 Settled 2026-12-21 from Q&A round 11, before any S6a code.
@@ -1140,7 +1067,6 @@ Settled 2026-12-21 from Q&A round 11, before any S6a code.
   overdue count, no streak (D29).
 - **The box stays on `r110.adcc2a7` for now.** The merged scroll fix and note menu are not deployed yet;
   refreshing the potato and updating the homelab docs wait for her ok.
-
 ## D75 — The S6a design calls: daily notes, capture and the slip box (settled)
 
 Settled 2026-12-21 from Q&A round 12 and the plan review, before any S6a code.
@@ -1183,7 +1109,6 @@ Settled 2026-12-21 from Q&A round 12 and the plan review, before any S6a code.
   of the sync triggers (visibilitychange, 30 s poll, Web Locks) stay S8a.
 - **Every new-note entry point opens the sheet:** the rail `+`, the phone tab bar `+`, and the note list's
   New note (`+` stays always in the middle, D74). The mockup's Capture settings page and templates wait.
-
 ## D76 — The S6a watcher race (fix)
 
 Settled 2026-12-21 from the S6a build.
@@ -1198,7 +1123,6 @@ Settled 2026-12-21 from the S6a build.
 - **A case-only rename on a case-insensitive filesystem still logs one `vault change not applied`
   warning.** The watcher's event for the old spelling resolves to the renamed row's fold and is refused
   as a collision; it applies nothing and is harmless. This predates S6a and is left as is.
-
 ## D77 — The S8a conflict calls (settled)
 
 Settled 2026-12-22 from Q&A round 13, before any S8a code.
@@ -1216,7 +1140,6 @@ Settled 2026-12-22 from Q&A round 13, before any S8a code.
 - **The box was refreshed.** On 2026-12-22 the watcher installed `r136.8ff0e45` (from `r117.149a2f5`); the
   homelab page and README digest are updated in the same pass. Later deploys still wait for her ok — the S9
   grant is spent.
-
 ## D78 — The S8a calls: the build header, the shell worker, the sync loop and the conflict screen
 
 Settled 2026-12-22 from the S8a plan review, Q&A round 14 and the build.
@@ -1270,7 +1193,6 @@ Settled 2026-12-22 from the S8a plan review, Q&A round 14 and the build.
 - **The e2e harness mirrors tailscale serve.** `web/e2e/server.mjs` runs the real binary one port up behind
   a tiny proxy that adds `Tailscale-User-Login` to every request, because Playwright cannot add its extra
   headers to the browser's own service-worker script fetch and production never has that gap.
-
 ## D79 — The S8b calls: device index (G1), device sizing, gzip, history, export and the first sync
 
 Settled 2026-12-22 from the S8b plan review and her go-ahead.
@@ -1316,7 +1238,6 @@ Settled 2026-12-22 from the S8b plan review and her go-ahead.
 - **`navigator.storage.persist()`** runs on first boot; the result is stored and shown in Settings > This
   device with an Ask again button. A pending outbox entry older than 48 hours shows the "slow software"
   warning in Settings > Sync with Export note offered, as the mockup draws it.
-
 ## D80 — The D44 numbers, and the medium cache cap they lock
 
 Measured 2026-12-22 with `scripts/measure-s8b.mjs`: a throwaway synthetic vault of **2,110 notes** (the
@@ -1336,7 +1257,6 @@ note content, and no real vault text is read.
 - Side finding for S5: reindexing 2,110 notes with no links takes ~14 s, but with a few wikilinks a note
   the same reindex goes past 3 minutes — `resolveLink` runs a `LIKE` scan over every live file for every
   link (`internal/store/index.go`). Right when the link index is S5's subject, not now.
-
 ## D81 — Where S8b's history, trash and first-sync screens live
 
 Settled 2026-12-22 from her taste answers while S8b was being built (Q&A round 16).
@@ -1351,7 +1271,6 @@ Settled 2026-12-22 from her taste answers while S8b was being built (Q&A round 1
   device's id is shown as "Another device" since the API carries ids, not names.
 - **The first-sync screen shows itself on a fresh device** while the index and bodies arrive, then stays
   reachable from Settings > Your data; it never blocks the phone's cold-start capture sheet.
-
 ## D82 — S8b review fixes: opening bodies, protecting the open note, first-sync completion
 
 Fixed 2026-12-22 after the pi-review round and the first e2e run on PR #27.
@@ -1375,7 +1294,6 @@ Fixed 2026-12-22 after the pi-review round and the first e2e run on PR #27.
   read too. Previously a sync that finished between the click and the first keystroke could reset the
   editor to the replica's older text and leave the debounced save with nothing to push (the CI e2e
   failure on `menu.spec` "delete confirms once"). Regression test in `session.test.ts`.
-
 ## D83 — The S10 backup calls: crypt remote, key custody, bundle, tile line, schedule and drill
 
 Settled 2026-12-23 while building S10. She said to do all the Cloudflare work with the `cf` CLI ("you can
@@ -1414,7 +1332,6 @@ use CF for all the cloudflare stuff, the cli ... lets make it happen. get starte
   SHA-256 manifest against the live `data/vault/` and the restored server's `/api/sync/snapshot` (note
   count and head hashes) against the live one; then push a newer note from a device whose cursor is above
   the restored head and see the push accepted rather than a wipe (G12: `TestG12RestoreFromBackupDiffsInsteadOfWiping`).
-
 ## D84 — The phone frame: safe-area insets grow the chrome instead of squeezing it (issue #30)
 
 Settled 2026-12-23 from her report that the installed PWA's top and bottom were blurred/pushed like the
@@ -1443,7 +1360,6 @@ chrome was stretched thin and the top was not usable.
   height and controls stacked above the inset, the scroll area ending above the tab bar, every screen's
   padding (More, Today), the drawer ending above the tab bar, the capture sheet and toast clearance, and the
   16 px input sizes.
-
 ## D85 — The iOS bottom band: default status bar, standalone 100vh, no root overflow lock (issue #30 follow-up)
 
 Settled 2026-12-23 from her r177 screenshots: the top sat right after the safe-area fix, but a dead band
@@ -1467,7 +1383,6 @@ one status-bar tall (62 px on her iPhone) showed at the bottom in every screen a
   growing a short standalone viewport. `overscroll-behavior: none` and `text-size-adjust: 100%` stay.
 - **Tests.** `web/src/lib/pwa.test.ts` pins the `default` status-bar meta (and no `black-translucent`) and
   the standalone `100vh` rule; the phone Playwright safe-area cases still pass with the variables.
-
 ## D86 — The installed app updates its shell itself (G10 follow-up)
 
 Settled 2026-12-23 from the r152-to-r177 stale-shell incident she hit while testing the phone frame: the
@@ -1507,7 +1422,6 @@ button was in Settings > Sync.
   update bar everywhere and Update reloads; the Settings > Sync banner still names both builds and its
   Reload works; and a typed capture draft (focus moved off the textarea) blocks Update and survives with
   the sheet still holding the words.
-
 ## D87 — Sync's empty lists were null, a retry control, and honest failure reasons (issue #35)
 
 Settled 2026-12-23 from her report that the phone PWA said it was Offline with Tailscale on, held notes
@@ -1551,7 +1465,6 @@ locally that would not go, and offered no way to force a reconnect.
   via Try again, a seeded refused entry staying flagged across a clean pass, an offline settings change
   counted after a failed Sync now, and a note captured offline waiting (count 1) then reaching the server
   on reconnect.
-
 ## D88 — Dangling wikilinks create the note, and `[[` opens a file picker (plan addition)
 
 Settled 2026-12-23 from her note while planning the next slices: tapping a `[[wikilink]]` with no note
@@ -1570,7 +1483,6 @@ named it left her with no way to create one, and there was no way to pick a file
   device-side search index and shared ranking so the picker works offline and the same matches power
   search and the quick switcher. The overlay's mockup frame (estate palette, anchored under the cursor,
   not a full-screen sheet on desktop) is looked at before S5 code, per D31.
-
 ## D89 — S5 links, backlinks, tags: the slice's calls and build scope
 
 Settled 2026-12-23/24 from the S5 plan review and her answers: build the full S5 slice now (ahead of
@@ -1624,7 +1536,6 @@ and as a card in the live editor.
   Folder tree work stays with issue #34.
 - **Shared fixtures.** One JSON fixture under `internal/vault/testdata/` pins markdown link/tag parsing,
   alias parsing and link resolution; both the Go tests and the TS Vitest suite read it.
-
 ## D90 — S5 landed: link index storage, aliases and picker details
 
 Settled 2026-12-24 while building S5 on D88–D89.
@@ -1657,7 +1568,6 @@ Settled 2026-12-24 while building S5 on D88–D89.
 - **Tag filter.** The note list's Tags tab rows are buttons that filter the Notes tab (and select it);
   Clear restores the list. Folder-tree expansion stays issue #34. Notes held in the replica compute tags
   from their body; index-only rows use the server's copied tag list.
-
 ## D91 — S5 review fixes
 
 Settled 2026-12-24 from pi-review on PR #39:
@@ -1675,7 +1585,6 @@ Settled 2026-12-24 from pi-review on PR #39:
   and removes the previous view's scroll/resize listeners, so a stale trigger cannot insert into a new note.
 - **Path-qualified create targets ending in `.md` work.** `createTargetFromLink` strips `.md` before splitting
   segments, so `[[Projects/Ink/Sync.md]]` creates `Projects/Ink/Sync.md` like the extensionless spelling.
-
 ## D92 — S5 review follow-up: self-links, batched edits and async picker accepts
 
 Settled 2026-12-24 from pi-review's second pass on PR #39:
@@ -1692,7 +1601,6 @@ Settled 2026-12-24 from pi-review's second pass on PR #39:
 - **An in-flight create acceptance is tied to its view.** `EditorPane.accept` captures the `EditorView` and
   picker token; if a note switch or dismissal changes either before `createLinkedNote` resolves, the old
   trigger is not inserted into the new note.
-
 ## D93 — S5 review follow-up: chain move rebases across edits and moves
 
 Settled 2026-12-24 from pi-review's third pass on PR #39:
@@ -1707,7 +1615,6 @@ Settled 2026-12-24 from pi-review's third pass on PR #39:
   the original local base hash to the new head, and appends its own rewrite step when the self-links
   change. Update content is rewritten through every step in order. A path's fix is removed only on a
   delete or when the batch stops using it (blocked/refused path), never after the first accepted edit.
-
 ## D94 — Swipes: back, the two panels, and swipe down to close
 
 Settled 2026-12-24 from her note while using the phone app: there was no way to swipe back, bring in a panel
@@ -1729,7 +1636,6 @@ or swipe a sheet closed, and she wants as much of that as the app can carry.
 - **Touch events, no library.** Mouse and trackpad are unaffected, and nothing is pushed to browser history,
   so an installed app has one back gesture, not two. In a Safari tab the very edge still belongs to Safari.
 - **Not included:** pull down from the top bar, which belongs to the command palette, not built yet.
-
 ## D95 — Closing the capture sheet keeps the words
 
 Settled 2026-12-24: Close, a tap outside, Escape and swipe down used to drop whatever was typed, against
@@ -1740,8 +1646,6 @@ Settled 2026-12-24: Close, a tap outside, Escape and swipe down used to drop wha
   refuses storage holds it in memory for the visit.
 - **No question on close.** Keeping the words costs nothing, so there is nothing to confirm.
 - **Discard** appears once there are words and takes a second tap. Saving clears the draft.
-
-
 ## D96 — Folders expand in place
 
 Settled 2026-12-24 (#34, her answer via the question tool: expandable folder rows). The drawer's Folders
@@ -1761,7 +1665,6 @@ tab listed folder counts but no way to see or open the notes inside a folder on 
   `(top level)` everywhere and always offers it in the folder list.
 - **Count in `--ink-dim`.** The count text sits on the row's hover fill in axe, where `--ink-faint` falls
   below 4.5:1.
-
 ## D97 — The importer is a dry run first, writing through the normal log (S3b)
 
 Settled 2026-12-24, S3b plan reviewed and approved with the skip rule ("all hidden trees + thumbnails/").
@@ -1793,7 +1696,6 @@ Settled 2026-12-24, S3b plan reviewed and approved with the skip rule ("all hidd
   with the running server's writer. Only `-apply` opens the store, to write through `ApplyLocal`.
 - **Exit codes.** 0 for a dry run or a successful apply; 1 for blocked or failed; 2 for usage.
 - **Coverage floor** 90% for `internal/importer` (it sits with the highest bars; the pure core carries it).
-
 ## D98 — The S6b calls: device search, the one box, and the meaning index through Nova
 
 Settled 2026-12-24 from the S6b plan review and her answers (qa round 27). S3c follows S6b.
@@ -1838,7 +1740,6 @@ Settled 2026-12-24 from the S6b plan review and her answers (qa round 27). S3c f
   `perplexity/pplx-embed-v1-0.6b` (her approval), key name `OPENROUTER_KEY` in `~/ink/.env`. Vectors live
   in SQLite as a rebuildable index, never the truth; the boundary is written in `homelab/docs/ink.md`
   before the first call, and she adds the key and triggers the real backfill.
-
 ## D99 — S6b review fixes: the picker's body index, slash mode's edges, the palette's keys
 
 Settled 2026-12-24 from pi-review's six findings on #45; each fix carries a regression test.
@@ -1867,7 +1768,6 @@ Settled 2026-12-24 from pi-review's six findings on #45; each fix carries a regr
   a slash typed into an empty box (nothing overwrites it); and the index refreshes after every body
   hydration a device performs, not only openNote's: `loadNoteIntoReplica` (Today and the slip box),
   `embedNote` and the hydration in `flushSave`.
-
 ## D100 — The meaning index: OpenRouter through Nova, note text only, a rebuildable table
 
 Settled 2026-12-24 with D98 (her answers: include the embedding index, through OpenRouter via Nova, model
@@ -1924,7 +1824,47 @@ Settled 2026-12-24 with D98 (her answers: include the embedding index, through O
   part-way through keeps (and never re-bills) the vectors the earlier batches returned. A partial write
   carries **no head hash**: rows of a half-embedded note are reused by chunk hash but never match a live
   head in `Related`; only a complete write stamps the note's head.
+## D101 — The S3c calls: four image types plus m4a, a mirrored tree, a 64 MiB cap (S3c gate)
 
+Settled 2026-12-25 from the S3c gate (qa round 29), against the real Journal's numbers: 1,326 images
+(1,319 png, 7 jpeg/jpg) and 30 `.m4a` voice memos; the 1,228 image embeds are bare-name wikilinks with a
+handful of `Journal/…` path links; 10 basenames repeat in different folders; the largest file is a
+47.1 MiB recording.
+
+- **Image types.** All four: `image/png`, `image/jpeg`, `image/gif`, `image/webp` — what sync already
+  validates for pastes. Plus `audio/mp4` for `.m4a` voice memos, imported in the same pass. The wav, mp3,
+  mov and py files in the Journal are named in the dry run and left behind.
+- **Layout: mirrored.** An attachment's vault path is the path it sat at beside its note (`Journal/…/x.png`),
+  mapped the same way the notes were, with its bytes still content-addressed under `<data>/blobs/<hash>`
+  (D63, D79). Bare-name links and `Journal/…` path links resolve untouched, and duplicate basenames in
+  different folders do not collide. Flat content-addressed names, or one flat name folder, would force
+  rewriting ~1,277 links inside the notes.
+- **Size cap raised.** `sync.MaxBlobBytes` 8 MiB → 64 MiB so the 10 images over 8 MiB and the 47.1 MiB
+  recording fit; `BUILD §6` limits and the tests that pin them change in the same commit as the constant.
+  Files over the cap are still reported by type and never imported (none in the real vault at 64 MiB).
+- **Staging rule.** The real attachments pass runs over the box's `~/ink-import-stage` (Journal only),
+  never over the whole `~/AutumnsGarden`: 262 unrelated non-md files outside Journal would be swept in.
+## D102 — The nightly backup: 30 days on the potato, the latest bundle and the blobs in R2
+
+Settled 2026-12-25 from qa round 29 (her call, after the attachments pass put ~1.7 GB of blobs in scope).
+
+- **Why.** A nightly full bundle carrying `blobs/` would be ~1.8 GB: ~14 min of upstream every night on
+  the potato's measured ~17 Mbps, and 30 kept nights ≈ 54 GB in R2 (and both would blow through the old
+  600 s upload / 120 s read-back timeouts).
+- **The bundle is `ink.db` + `vault/` only** (`ink-<date>.tar.gz`), built in a staging directory and moved
+  into `data/backups/` atomically. No blobs: content-addressed bytes are immutable and never deleted (no
+  GC), so the one live `data/blobs/` serves every one of the 30 local bundles.
+- **Local retention: 30 bundles** on the potato (`INK_BACKUP_KEEP`), pruned right after the new bundle is
+  in place and before anything remote, so a multi-night R2 outage or expired token never lets them pile
+  up. Only files named `ink-YYYY-MM-DD.tar.gz` are counted or deleted; `nightly.db`, the heartbeat, the
+  `pre-*` snapshots and foreign files are never touched.
+- **R2: one complete copy offsite.** `rclone copy data/blobs → <remote>:blobs/` (copy, never sync, never
+  delete — a hash uploads once and stays), verified by a listing that contains every local blob name; then
+  the bundle is `rclone copyto`'d and read back (sha256 compared); only after that is every older
+  `ink-*.tar.gz` object deleted, leaving exactly the newest. Blobs upload before the bundle so no bundle
+  lands naming a hash that is not offsite yet.
+- **Restore** is the latest bundle extracted (`ink.db` + `vault/`) with the blobs beside it — copied from
+  `<remote>:blobs/` or the local `data/blobs/`; the runbook is in `docs/INSTALL.md`.
 ## D103 — The Folders tab is a tree: top level first, children behind their parent
 
 Settled 2026-12-25 from her screenshot of the real Journal and her words: "those folders aren't hiding
