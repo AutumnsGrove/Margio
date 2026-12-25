@@ -82,7 +82,7 @@
       fig.dataset.loadState = 'loading';
       const target = fig.dataset.embed ?? '';
       void session
-        .loadAttachment(target, sourcePath)
+        .loadAttachment(target, fig.dataset.source ?? sourcePath)
         .then((att) => fillEmbed(fig, target, att))
         .catch(() => fillEmbed(fig, target, null));
     }

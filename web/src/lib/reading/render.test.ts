@@ -104,6 +104,21 @@ describe('renderReading: wikilinks and embeds', () => {
     expect(el.querySelector('a.wikilink')).toBeNull();
   });
 
+  it('tags attachment embeds inside a transclusion with the transcluded note as their source', async () => {
+    const html = await renderReading('![[Child]]', {
+      resolveEmbed: (target) =>
+        target === 'Child'
+          ? { path: 'Notes/Child.md', title: 'Child', content: '![[trail.png|200]] ![[voice.m4a]]' }
+          : undefined,
+    });
+    const host = document.createElement('div');
+    host.innerHTML = html;
+    const figs = host.querySelectorAll('figure.embed');
+    expect(figs).toHaveLength(2);
+    expect(figs[0].getAttribute('data-source')).toBe('Notes/Child.md');
+    expect(figs[1].getAttribute('data-source')).toBe('Notes/Child.md');
+  });
+
   it('renders a note transclusion as a link when no embed resolver is given', async () => {
     const el = await render('![[Slow software]]');
     expect(el.querySelector('a.wikilink')?.getAttribute('data-note')).toBe('Slow software');

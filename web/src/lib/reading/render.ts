@@ -53,10 +53,10 @@ function wikilinkHtml(
   if (link.embed) {
     if (link.image) {
       const width = link.width ? ` data-width="${link.width}"` : '';
-      return `<figure class="embed" data-embed="${target}" data-media="image"${width}><figcaption>${target}</figcaption></figure>`;
+      return `<figure class="embed" data-embed="${target}" data-media="image"${width}${source}><figcaption>${target}</figcaption></figure>`;
     }
     if (link.audio) {
-      return `<figure class="embed embed-audio" data-embed="${target}" data-media="audio"><figcaption>${target}</figcaption></figure>`;
+      return `<figure class="embed embed-audio" data-embed="${target}" data-media="audio"${source}><figcaption>${target}</figcaption></figure>`;
     }
     if (embedToken) return embedToken;
   }
