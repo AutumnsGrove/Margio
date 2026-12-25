@@ -14,6 +14,8 @@ User=@USER@
 WorkingDirectory=@INSTALL_DIR@
 Environment=PATH=/usr/local/bin:/usr/bin:/bin
 ExecStart=@INSTALL_DIR@/deploy/backup/backup.sh
-# The script's own bounds: snapshot 120 + upload 600 + read-back 120 + retention 60 each; this exceeds
-# their sum so a wedged run ends as a failure rather than a hung unit.
-TimeoutStartSec=1800
+# The script's own bounds: snapshot 120 + blob copy 3600 + blob listing 60 + upload 600 + read-back 120 +
+# two retention listings 60 each = 4620 s; this exceeds their sum so a wedged run ends as a failure
+# rather than a hung unit. The blob copy is the long one: the first run after an attachments import
+# uploads ~1.8 GB at the potato's ~17 Mbps (~14 min), and a slow link gets an hour before failing.
+TimeoutStartSec=5400

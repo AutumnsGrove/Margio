@@ -1924,3 +1924,46 @@ Settled 2026-12-24 with D98 (her answers: include the embedding index, through O
   part-way through keeps (and never re-bills) the vectors the earlier batches returned. A partial write
   carries **no head hash**: rows of a half-embedded note are reused by chunk hash but never match a live
   head in `Related`; only a complete write stamps the note's head.
+
+## D101 — The S3c calls: four image types plus m4a, a mirrored tree, a 64 MiB cap (S3c gate)
+
+Settled 2026-12-25 from the S3c gate (qa round 29), against the real Journal's numbers: 1,326 images
+(1,319 png, 7 jpeg/jpg) and 30 `.m4a` voice memos; the 1,228 image embeds are bare-name wikilinks with a
+handful of `Journal/…` path links; 10 basenames repeat in different folders; the largest file is a
+47.1 MiB recording.
+
+- **Image types.** All four: `image/png`, `image/jpeg`, `image/gif`, `image/webp` — what sync already
+  validates for pastes. Plus `audio/mp4` for `.m4a` voice memos, imported in the same pass. The wav, mp3,
+  mov and py files in the Journal are named in the dry run and left behind.
+- **Layout: mirrored.** An attachment's vault path is the path it sat at beside its note (`Journal/…/x.png`),
+  mapped the same way the notes were, with its bytes still content-addressed under `<data>/blobs/<hash>`
+  (D63, D79). Bare-name links and `Journal/…` path links resolve untouched, and duplicate basenames in
+  different folders do not collide. Flat content-addressed names, or one flat name folder, would force
+  rewriting ~1,277 links inside the notes.
+- **Size cap raised.** `sync.MaxBlobBytes` 8 MiB → 64 MiB so the 10 images over 8 MiB and the 47.1 MiB
+  recording fit; `BUILD §6` limits and the tests that pin them change in the same commit as the constant.
+  Files over the cap are still reported by type and never imported (none in the real vault at 64 MiB).
+- **Staging rule.** The real attachments pass runs over the box's `~/ink-import-stage` (Journal only),
+  never over the whole `~/AutumnsGarden`: 262 unrelated non-md files outside Journal would be swept in.
+
+## D102 — The nightly backup: 30 days on the potato, the latest bundle and the blobs in R2
+
+Settled 2026-12-25 from qa round 29 (her call, after the attachments pass put ~1.7 GB of blobs in scope).
+
+- **Why.** A nightly full bundle carrying `blobs/` would be ~1.8 GB: ~14 min of upstream every night on
+  the potato's measured ~17 Mbps, and 30 kept nights ≈ 54 GB in R2 (and both would blow through the old
+  600 s upload / 120 s read-back timeouts).
+- **The bundle is `ink.db` + `vault/` only** (`ink-<date>.tar.gz`), built in a staging directory and moved
+  into `data/backups/` atomically. No blobs: content-addressed bytes are immutable and never deleted (no
+  GC), so the one live `data/blobs/` serves every one of the 30 local bundles.
+- **Local retention: 30 bundles** on the potato (`INK_BACKUP_KEEP`), pruned right after the new bundle is
+  in place and before anything remote, so a multi-night R2 outage or expired token never lets them pile
+  up. Only files named `ink-YYYY-MM-DD.tar.gz` are counted or deleted; `nightly.db`, the heartbeat, the
+  `pre-*` snapshots and foreign files are never touched.
+- **R2: one complete copy offsite.** `rclone copy data/blobs → <remote>:blobs/` (copy, never sync, never
+  delete — a hash uploads once and stays), verified by a listing that contains every local blob name; then
+  the bundle is `rclone copyto`'d and read back (sha256 compared); only after that is every older
+  `ink-*.tar.gz` object deleted, leaving exactly the newest. Blobs upload before the bundle so no bundle
+  lands naming a hash that is not offsite yet.
+- **Restore** is the latest bundle extracted (`ink.db` + `vault/`) with the blobs beside it — copied from
+  `<remote>:blobs/` or the local `data/blobs/`; the runbook is in `docs/INSTALL.md`.
