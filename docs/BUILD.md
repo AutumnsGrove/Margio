@@ -740,8 +740,9 @@ land in. "Done when" is the gate — a slice is not done because the code exists
   `internal/embedder` over Nova's `embed`/`embed/openrouter` (v0.5.0, STACK row), migration
   `0003_embeddings` and the store queries, `internal/embedjob`, `ink embed [-data DIR] [-env FILE]
   [-model ID] [-apply]` (dry run by default, counts only), `GET /api/related` and Related by meaning under
-  the search results (anchored on the top word hit, hidden offline or with no index). S6b is done when the
-  real backfill has run on the box (her key and her run; the boundary is in `homelab/docs/ink.md`).
+  the search results (anchored on the top word hit, hidden offline or with no index). **Done 2026-12-25**:
+  deployed `r265.45c07ff`; the real backfill ran on the box through the boundary in `homelab/docs/ink.md`
+  (7,419 chunks, 1,185 notes, 62 calls, $0.0130; rerun a no-op).
 
 ### S7 — Graph
 
