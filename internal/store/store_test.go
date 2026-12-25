@@ -711,12 +711,25 @@ func TestBlobPutAndEngineBlobOp(t *testing.T) {
 	if res.Result != sync.ResultOK {
 		t.Fatalf("blob.put: %+v", res)
 	}
+	// S3c (D101): audio/mp4 is an accepted attachment type (m4a voice memos).
+	m4a := []byte("\x00\x00\x00\x18ftypM4A synthetic-voice-memo")
+	audio, err := s.PutBlob(ctx, "audio/mp4", m4a)
+	if err != nil || audio.MediaType != "audio/mp4" {
+		t.Fatalf("PutBlob(audio/mp4) = %+v, %v", audio, err)
+	}
+	res = pushOne(t, eng, "dev1", 2, sync.Op{
+		Kind: sync.KindBlobPut, Path: "Journal/2024/attachments/Recording 1.m4a",
+		Hash: audio.Hash, Size: audio.Size, MediaType: "audio/mp4",
+	})
+	if res.Result != sync.ResultOK {
+		t.Fatalf("audio blob.put: %+v", res)
+	}
 	got, err := s.BlobByHash(ctx, blob.Hash)
 	if err != nil || string(got.Data) != string(png) || got.MediaType != "image/png" {
 		t.Fatalf("BlobByHash = %+v, %v", got, err)
 	}
 	// blob.put with bytes that were never uploaded is refused.
-	missing := pushOne(t, eng, "dev1", 2, sync.Op{
+	missing := pushOne(t, eng, "dev1", 3, sync.Op{
 		Kind: sync.KindBlobPut, Path: "attachments/other.png",
 		Hash: strings.Repeat("ab", 32), Size: 10, MediaType: "image/png",
 	})

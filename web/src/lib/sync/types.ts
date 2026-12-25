@@ -188,7 +188,8 @@ export interface ReplicaTx {
   deleteOutbox(seq: number): Promise<void>;
   /** Attachment bytes in the replica's `blobs` store, by content hash. */
   getBlob(hash: string): Promise<Blob | undefined>;
-  putBlob(hash: string, blob: Blob): Promise<void>;
+  /** Bytes go in as an ArrayBuffer + media type: WebKit cannot put a Blob in an object store (S3c). */
+  putBlob(hash: string, bytes: ArrayBuffer, type: string): Promise<void>;
   getAttachment(path: string): Promise<AttachmentRecord | undefined>;
   putAttachment(rec: AttachmentRecord): Promise<void>;
   allAttachments(): Promise<AttachmentRecord[]>;

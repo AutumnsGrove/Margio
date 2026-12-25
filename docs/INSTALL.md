@@ -271,6 +271,24 @@ The apply is safe while the service runs: each note is written through the same 
 sees identical head hashes, so it is a no-op. The container path is `~/AutumnsGarden` on the box; adjust
 `-v` for another folder. A blocked apply exits 1 and writes nothing.
 
+**Attachments (S3c, D101).** `-mode attachments` walks the same folder for everything that is not
+markdown: images (`.png`, `.jpg`/`.jpeg`, `.gif`, `.webp`) and `.m4a` voice memos, up to the 64 MiB blob
+cap. Each file maps to the mirrored vault path the notes took (`Journal/…/x.png` sits beside its note),
+its bytes go into the content store by hash, and its path is registered through the same log as device
+`import`; a second run is a no-op. The dry run opens the live index read-only and writes nothing; it
+reports by type what it would import, what is already identical, what is over the cap or an unsupported
+type (reported and left behind, never imported), collisions and invalid names. Run it with the same
+`-from` root the notes used — a staging folder holding only `Journal/`, not the whole `~/AutumnsGarden`,
+whose other folders carry attachments no imported note references:
+
+```bash
+docker run --rm --user 1000:1000 --read-only --tmpfs /tmp --cap-drop ALL \
+  --security-opt no-new-privileges \
+  -v "$HOME/ink-import-stage:/import:ro" -v "$HOME/ink/data:/data" \
+  --entrypoint /ink "$IMAGE" import -data /data -from /import -mode attachments
+# then, with -apply (after a snapshot) once the report is read
+```
+
 **Test folder first.** The Desktop `AmberSync Test Vault` (with a few synthetic notes of varied kinds) is
 imported and its report checked with her before any real folder; then a small real folder copy; then the
 real `AutumnsGarden` pass. Done when a dry run writes nothing, a second run adds no versions, imported

@@ -194,7 +194,7 @@ func TestImportFlags(t *testing.T) {
 		want string
 	}{
 		{"missing -from", []string{"import"}, 2, "-from"},
-		{"attachments not yet", []string{"import", "-from", t.TempDir(), "-mode", "attachments"}, 2, "S3c"},
+		{"unknown mode", []string{"import", "-from", t.TempDir(), "-mode", "wat"}, 2, "notes or attachments"},
 		{"missing source dir", []string{"import", "-data", t.TempDir(), "-from", filepath.Join(t.TempDir(), "absent")}, 1, "import"},
 	}
 	for _, c := range cases {

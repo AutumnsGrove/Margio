@@ -10,6 +10,7 @@ import { languages } from '@codemirror/language-data';
 import { EditorState, type Extension } from '@codemirror/state';
 import { EditorView, drawSelection, dropCursor, keymap } from '@codemirror/view';
 
+import type { AttachmentLoader } from '../attachments';
 import { livePreviewField } from './decorations';
 import { renderMermaidLazy, type MermaidRender } from './widgets';
 
@@ -25,6 +26,8 @@ export interface LivePreviewConfig {
   renderMermaid?: MermaidRender;
   /** True when a wikilink target has no live note (D89). */
   isDangling?: (target: string) => boolean;
+  /** Loads an attachment embed's bytes on demand from the replica (S3c, D101). */
+  loadAttachment?: AttachmentLoader;
 }
 
 export function livePreviewExtensions(config: LivePreviewConfig = {}): Extension[] {
@@ -39,6 +42,7 @@ export function livePreviewExtensions(config: LivePreviewConfig = {}): Extension
     livePreviewField({
       renderMermaid: config.renderMermaid ?? renderMermaidLazy,
       isDangling: config.isDangling,
+      loadAttachment: config.loadAttachment,
     }),
     EditorView.updateListener.of((update) => {
       if (update.docChanged && config.onChange) config.onChange(update.state.sliceDoc());

@@ -338,3 +338,60 @@ describe('a new note in a folder from the Folders tab (D96)', () => {
     expect(session.captureFolder).toBe('Inbox');
   });
 });
+
+describe('attachment embeds on demand (S3c)', () => {
+  type WithInternals = { replica: IdbReplica };
+
+  it('resolves a bare name to the attachment, reads the replica blob and caches the URL', async () => {
+    const replica = await IdbReplica.open('att-load', new IDBFactory());
+    await replica.transaction(async (tx) => {
+      await tx.putAttachment({
+        path: 'Journal/2024/attachments/IMG_1.png',
+        hash: 'h-att',
+        size: 3,
+        mediaType: 'image/png',
+        updatedAt: 2,
+        deleted: false,
+      });
+      await tx.putBlob('h-att', new Uint8Array([1, 2, 3]).buffer, 'image/png');
+      await tx.putAttachment({
+        path: 'Journal/2024/attachments/Voice.m4a',
+        hash: 'h-voice',
+        size: 5,
+        mediaType: 'audio/mp4',
+        updatedAt: 3,
+        deleted: false,
+      });
+    });
+    const session = new InkSession();
+    (session as unknown as WithInternals).replica = replica;
+    const original = URL.createObjectURL;
+    let made = 0;
+    URL.createObjectURL = () => {
+      made++;
+      return 'blob:unit-attachment';
+    };
+    try {
+      const att = await session.loadAttachment('IMG_1.png', 'Journal/2024/note.md');
+      expect(att).toEqual({
+        path: 'Journal/2024/attachments/IMG_1.png',
+        mediaType: 'image/png',
+        url: 'blob:unit-attachment',
+      });
+      // Same hash → the cached object URL is reused, not minted twice.
+      await session.loadAttachment('IMG_1.png', 'Journal/2024/note.md');
+      expect(made).toBe(1);
+      // Held attachment with no bytes on this device and no transport: url is null.
+      const voice = await session.loadAttachment('Voice.m4a', 'Journal/2024/note.md');
+      expect(voice).toEqual({
+        path: 'Journal/2024/attachments/Voice.m4a',
+        mediaType: 'audio/mp4',
+        url: null,
+      });
+      // Nothing by that name → null.
+      expect(await session.loadAttachment('nope.png', 'Journal/2024/note.md')).toBeNull();
+    } finally {
+      URL.createObjectURL = original;
+    }
+  });
+});

@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { buildDecorations } from './decorations';
 import { editorState, lineSeparatorOf, livePreviewExtensions } from './livePreview';
 import {
+  AudioEmbedWidget,
   CalloutTitleWidget,
   EmbedWidget,
   FrontmatterWidget,
@@ -95,6 +96,15 @@ describe('live preview decorations', () => {
     const embed = seen.find((s) => s.widget instanceof EmbedWidget)?.widget as EmbedWidget;
     expect(embed.target).toBe('trail.png');
     expect(embed.width).toBe(300);
+  });
+
+  it('renders an audio embed as its own widget, not a note card (S3c)', () => {
+    const doc = '![[Recording 1.m4a]] ![[Slow software]]\n';
+    const seen = decos(doc, cursorEnd(doc));
+    const audio = seen.find((s) => s.widget instanceof AudioEmbedWidget)
+      ?.widget as AudioEmbedWidget;
+    expect(audio.target).toBe('Recording 1.m4a');
+    expect(seen.some((s) => s.widget instanceof NoteEmbedWidget)).toBe(true);
   });
 
   it('renders a note embed as a card and marks a dangling wikilink', () => {

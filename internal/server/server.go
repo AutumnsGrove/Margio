@@ -358,6 +358,7 @@ func buildCSP(index []byte) string {
 		scriptSrc,
 		"style-src 'self' 'unsafe-inline'",
 		"img-src 'self' blob: data: https:",
+		"media-src 'self' blob:",
 		"font-src 'self' data:",
 		"connect-src 'self'",
 		"frame-ancestors 'none'",

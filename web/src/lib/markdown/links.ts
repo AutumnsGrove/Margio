@@ -24,6 +24,8 @@ export interface WikiLink {
   embed: boolean;
   /** True when an embed points at an image by extension. */
   image: boolean;
+  /** True when an embed points at an audio attachment by extension (`![[voice.m4a]]`, S3c). */
+  audio: boolean;
   /** The text shown for a wikilink: the display text, else the target with its heading. */
   display: string;
   start: number;
@@ -32,6 +34,7 @@ export interface WikiLink {
 
 const WIKILINK = /(!?)\[\[([^\]\n]+)\]\]/g;
 const IMAGE_EXT = /\.(png|jpe?g|webp|gif|svg)$/i;
+const AUDIO_EXT = /\.m4a$/i;
 
 function parsePipe(inner: string): { head: string; pipe?: string } {
   const at = inner.indexOf('|');
@@ -59,6 +62,7 @@ export function parseWikiInner(
   }
   if (target === '' && !heading) return undefined;
   const image = embed && IMAGE_EXT.test(target);
+  const audio = embed && AUDIO_EXT.test(target);
   let width: number | undefined;
   if (embed && pipe) {
     const m = /^(\d+)(?:\s*x\s*\d+)?$/.exec(pipe);
@@ -69,7 +73,7 @@ export function parseWikiInner(
   else if (pipe !== undefined && pipe !== '') display = pipe;
   // `[[Note#Heading]]` keeps the heading as an anchor, not display text; only `|display` changes it (D89).
   else display = target;
-  return { inner, target, heading, block, pipe, width, embed, image, display };
+  return { inner, target, heading, block, pipe, width, embed, image, audio, display };
 }
 
 /** Every wikilink and embed in a piece of markdown, in order. */

@@ -64,11 +64,13 @@ class MemReplica implements Replica {
         this.entries.delete(seq);
       },
       getBlob: async (hash) => this.blobs.get(hash),
-      putBlob: async (hash, blob) => {
-        this.blobs.set(hash, blob);
+      putBlob: async (hash, bytes, type) => {
+        this.bump();
+        this.blobs.set(hash, new Blob([bytes], { type }));
       },
       getAttachment: async (path) => this.attachments.get(path),
       putAttachment: async (rec) => {
+        this.bump();
         this.attachments.set(rec.path, structuredClone(rec));
       },
       allAttachments: async () => [...this.attachments.values()].map((a) => structuredClone(a)),
@@ -1319,6 +1321,25 @@ describe('the phone cache and attachments (S8b)', () => {
     await phone.client.fetchBlob(hash);
     expect(server.blobGets).toBe(1); // second read comes from the replica
     expect(await phone.client.fetchBlob('f'.repeat(64))).toBeNull();
+  });
+
+  it('still returns attachment bytes when the replica write fails (S3c)', async () => {
+    const server = new FakeServer();
+    const laptop = makeClient('dev-a', server);
+    await laptop.ready;
+    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 9, 9]);
+    const hash = await laptop.client.saveAttachment('attachments/pic.png', png, 'image/png');
+    await laptop.client.sync();
+
+    const phone = makeClient('dev-b', server);
+    await phone.ready;
+    await phone.client.sync();
+    phone.replica.crashAfterWrite = 1; // the IndexedDB write fails (WebKit's Blob refusal, disk full)
+    const fetched = await phone.client.fetchBlob(hash);
+    expect(fetched).not.toBeNull();
+    expect(new Uint8Array(await fetched!.arrayBuffer())).toEqual(png);
+    expect(fetched?.type).toBe('image/png');
+    expect(phone.replica.blobs.has(hash)).toBe(false);
   });
 
   it('records who and when deleted a note for the trash list, and syncs the tombstone', async () => {

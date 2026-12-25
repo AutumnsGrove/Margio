@@ -22,6 +22,23 @@ export const DB_VERSION = 4;
 
 const STORES = ['notes', 'outbox', 'meta', 'blobs', 'attachments', 'links'] as const;
 
+/**
+ * Attachment bytes are stored in IndexedDB as an ArrayBuffer with their media type, not as a Blob:
+ * WebKit refuses to put a Blob into an object store ("Error preparing Blob/File data to be stored in
+ * object store", S3c). Older installs that stored a Blob directly still read back through storedBlob.
+ */
+interface StoredBlob {
+  type: string;
+  bytes: ArrayBuffer;
+}
+
+function storedBlob(raw: unknown): Blob | undefined {
+  if (raw === undefined || raw === null) return undefined;
+  if (raw instanceof Blob) return raw;
+  const rec = raw as StoredBlob;
+  return new Blob([rec.bytes], { type: rec.type });
+}
+
 function request<T>(req: IDBRequest<T>): Promise<T> {
   return new Promise((resolve, reject) => {
     req.onsuccess = () => resolve(req.result);
@@ -75,19 +92,22 @@ export class IdbReplica implements Replica {
   getBlob(hash: string): Promise<Blob | undefined> {
     return new Promise((resolve, reject) => {
       const req = this.db.transaction('blobs', 'readonly').objectStore('blobs').get(hash);
-      req.onsuccess = () => resolve(req.result as Blob | undefined);
+      req.onsuccess = () => resolve(storedBlob(req.result));
       req.onerror = () => reject(req.error ?? new Error('indexeddb blob read failed'));
     });
   }
 
   /** Stores an attachment blob under its content hash, idempotent by hash. */
   putBlob(hash: string, blob: Blob): Promise<void> {
-    return new Promise((resolve, reject) => {
-      const tx = this.db.transaction('blobs', 'readwrite');
-      tx.objectStore('blobs').put(blob, hash);
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error ?? new Error('indexeddb blob write failed'));
-    });
+    return blob.arrayBuffer().then(
+      (bytes) =>
+        new Promise<void>((resolve, reject) => {
+          const tx = this.db.transaction('blobs', 'readwrite');
+          tx.objectStore('blobs').put({ type: blob.type, bytes } satisfies StoredBlob, hash);
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error ?? new Error('indexeddb blob write failed'));
+        }),
+    );
   }
 
   /** One attachment's index row (D79); its bytes stay in the `blobs` store. */
@@ -152,9 +172,9 @@ export class IdbReplica implements Replica {
       deleteOutbox: async (seq) => {
         await request(store('outbox').delete(seq));
       },
-      getBlob: async (hash) => (await request(store('blobs').get(hash))) as Blob | undefined,
-      putBlob: async (hash, blob) => {
-        await request(store('blobs').put(blob, hash));
+      getBlob: async (hash) => storedBlob(await request(store('blobs').get(hash))),
+      putBlob: async (hash, bytes, type) => {
+        await request(store('blobs').put({ type, bytes } satisfies StoredBlob, hash));
       },
       getAttachment: async (path) =>
         (await request(store('attachments').get(path))) as AttachmentRecord | undefined,
