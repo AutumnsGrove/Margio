@@ -730,3 +730,17 @@ Seen in her screenshot of the synced vault and said directly:
 > open things up."
 
 → D103: the Folders tab is a real nested tree, closed to the top level until a folder is opened.
+
+## Round 31 — 2026-12-25 — the real attachments apply on the box
+
+Asked via the qna tool after the box dry run over `~/ink-import-stage` (rest of the round 29 gates already
+answered):
+
+- **Apply the real attachments pass now?** "Apply now" — with the report in hand (1,356 files, 1,674.6 MiB;
+  1,319 png, 7 jpeg, 30 m4a; 0 over the 64 MiB cap; 4 unsupported left behind; 0 collisions). Applied on the
+  live vault: 1,356 attachments, 1,335 blobs, 1,732,553,542 bytes; rerun a no-op; dangling attachment
+  targets 1,267 → 79. The nightly backup ran right after: `backup ok: ink-2026-12-25.tar.gz (26M), 1198
+  note(s), 1335 blob(s), 0 old remote backup(s) removed, 0 old local backup(s) removed, remote r2inkcrypt:`
+  with `r2inkcrypt:blobs/` holding all 1,335.
+
+→ D101 landed on the box; deployed `r286.d24f368`.

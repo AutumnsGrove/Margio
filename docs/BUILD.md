@@ -777,7 +777,10 @@ land in. "Done when" is the gate — a slice is not done because the code exists
   `Engine.ApplyLocalBlob`; inline images and audio in Reading mode and the live-preview editor from the
   replica on demand (replica blobs stored as `{type, bytes}` records because WebKit refuses Blobs in
   IndexedDB); `make check`, Vitest and the `attachments` Playwright spec green on Chromium, WebKit and
-  the phone. The real pass on the box is gated on her go.
+  the phone. **The real pass ran 2026-12-25 on the box** (after the `r286.d24f368` deploy and her go): dry
+  run over `~/ink-import-stage` (1,356 to import, 1,674.6 MiB; 4 unsupported, 0 over the cap, 0 collisions),
+  then `-apply` — 1,356 attachments written, 1,335 blobs, 1,732,553,542 bytes, rerun a no-op, dangling
+  attachment targets 1,267 → 79; the nightly backup ran right after and seeded R2's `blobs/` (1,335).
 
 ### R — Release `v1.0.0`
 
