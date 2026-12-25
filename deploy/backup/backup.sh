@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Inky Letters' nightly backup (docs/INSTALL.md): the vault and a consistent database snapshot, bundled,
-# encrypted by rclone's crypt remote, uploaded to the project's own R2 bucket, verified by read-back and
-# pruned to 30 nights. Writes data/backups/heartbeat only after a run succeeds; doctor and the Meridian
-# tile read that file.
+# Inky Letters' nightly backup (docs/INSTALL.md, D102): the vault and a consistent database snapshot,
+# bundled and rolled 30 nights on the potato, with the latest bundle and every attachment blob by content
+# hash kept in the project's R2 bucket through rclone's crypt remote. Writes data/backups/heartbeat only
+# after a run succeeds; doctor and the Meridian tile read that file.
 #
 #   bash deploy/backup/backup.sh
 #
@@ -12,14 +12,21 @@
 #      INTO, then read back as a database). The file name is deliberately not the watcher's
 #      `pre-update.db`: the watcher reads "that file exists" as proof its own snapshot ran, and a backup
 #      must never satisfy that check.
-#   2. One bundle: `ink-<date>.tar.gz` holding `ink.db` (the snapshot), `vault/` (every note, paths
-#      verbatim) and `blobs/` (attachment bytes by hash, D63). Checked with tar before it is trusted.
-#   3. `rclone copyto` the bundle to the remote. The remote is a `crypt` remote over the bucket (default
+#   2. One bundle: `ink-<date>.tar.gz` holding `ink.db` (the snapshot) and `vault/` (every note, paths
+#      verbatim). No blobs: attachment bytes are content-addressed and never deleted, so the one live
+#      `blobs/` directory serves every one of the 30 local bundles. Built in a staging directory and
+#      moved into place atomically; checked with tar before it is trusted.
+#   3. Attachment blobs: `rclone copy` the blobs directory to `<remote>:blobs/` (copy, never sync and
+#      never delete). A hash uploads once and stays. Uploaded before the bundle, so a bundle never lands
+#      before the bytes its `blobs` table names; then every local blob name must be in the remote listing.
+#   4. `rclone copyto` the bundle to the remote. The remote is a `crypt` remote over the bucket (default
 #      `r2inkcrypt:`), so the bucket never sees a plaintext note; the credentials live in the deploy
 #      user's rclone config, never in this repository, the container or `.env`.
-#   4. Read the object back and compare SHA-256 with the local bundle.
-#   5. Retention: keep the newest 30 `ink-YYYY-MM-DD.tar.gz` objects, delete the rest.
-#   6. Write `data/backups/heartbeat` (UTC timestamp) so a backup that stopped is visible.
+#   5. Read the bundle back and compare SHA-256 with the local bundle.
+#   6. Remote retention: keep only the newest bundle object, deleting the rest after this one is verified
+#      (always one complete copy offsite). Local retention: keep the newest `$KEEP` (30) bundles on the
+#      potato and delete the rest.
+#   7. Write `data/backups/heartbeat` (UTC timestamp) so a backup that stopped is visible.
 #
 # Exits non-zero on any failure and prints one summary line on success. Copy, never sync. The restore
 # runbook and the drill are in docs/INSTALL.md.
@@ -29,6 +36,7 @@ DIR="${INK_INSTALL_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}"
 DATA="${INK_DATA_DIR:-$DIR/data}"
 KEEP="${INK_BACKUP_KEEP:-30}"
 SERVICE="${INK_SERVICE:-ink}"
+LOCAL_DIR="$DATA/backups"
 
 # The remote comes from INK_BACKUP_REMOTE in .env (no secret in it: the credentials live in rclone's own
 # config). The default is the crypt remote over the ink-backups bucket this project owns.
@@ -40,7 +48,7 @@ REMOTE="${REMOTE:-r2inkcrypt:}"
 REMOTE="${REMOTE%/}"
 
 cd "$DIR"
-mkdir -p "$DATA/backups"
+mkdir -p "$LOCAL_DIR"
 
 fail() { # <detail>
 	echo "backup: $*" >&2
@@ -73,7 +81,7 @@ sha256() {
 
 # 1. A fresh snapshot through the running container. Delete last night's file first: a snapshot command
 #    that exits 0 without writing must not leave yesterday's database to be uploaded under today's name.
-snap="$DATA/backups/nightly.db"
+snap="$LOCAL_DIR/nightly.db"
 snap_log="$(mktemp)"
 trap 'rm -f "$snap_log"' EXIT
 rm -f "$snap"
@@ -84,36 +92,54 @@ if ! timeout 120 docker compose exec -T "$SERVICE" /ink snapshot -data /data -ou
 fi
 [ -s "$snap" ] || fail "the snapshot command reported success but backups/nightly.db is empty or missing, nothing was uploaded"
 
-# 2. One bundle: ink.db at the root with vault/ and blobs/ beside it, so restoring is extracting into an
-#    empty data directory. Built in a temp dir that is removed on exit.
-stage="$(mktemp -d)"
+# 2. The daily bundle: ink.db at the root with vault/ beside it, no blobs (D102). Built in a staging
+#    directory on the same filesystem and moved into place, so a reader never sees a half-written bundle.
+stage="$(mktemp -d "$LOCAL_DIR/.stage.XXXXXX")"
 trap 'rm -rf "$stage" "$snap_log"' EXIT
 cp "$snap" "$stage/ink.db"
 stamp="$(date -u +%Y-%m-%d)"
 name="ink-$stamp.tar.gz"
-bundle="$stage/$name"
-if ! tar -czf "$bundle" -C "$stage" ink.db -C "$DATA" vault blobs; then
+bundle="$LOCAL_DIR/$name"
+if ! tar -czf "$stage/bundle.tar.gz" -C "$stage" ink.db -C "$DATA" vault; then
 	fail "could not build the bundle, nothing was uploaded"
 fi
 # Integrity check: the whole archive must open, and carry both halves.
-if ! listing="$(tar -tzf "$bundle" 2>&1)"; then
+if ! listing="$(tar -tzf "$stage/bundle.tar.gz" 2>&1)"; then
 	fail "the bundle failed its integrity check: $(printf '%s' "$listing" | tr '\n' ' ')"
 fi
 # grep reads the listing from a here-string rather than a pipe: grep -q exits on the first match, and a
 # producer still writing to a pipe would die of SIGPIPE, failing the pipefail pipeline on a large vault.
 grep -qx 'ink.db' <<<"$listing" || fail "the bundle is missing ink.db"
 grep -q '^vault/' <<<"$listing" || fail "the bundle is missing vault/"
-grep -q '^blobs/' <<<"$listing" || fail "the bundle is missing blobs/"
+mv "$stage/bundle.tar.gz" "$bundle"
 local_sum="$(sha256 "$bundle")"
 notes="$(find "$DATA/vault" -type f -name '*.md' 2>/dev/null | wc -l | tr -d ' ')"
 
-# 3. Upload to the encrypted remote. copyto, never sync: this script never deletes an object except by
-#    the retention step below.
+# 3. Attachment bytes, content-addressed and copied once (never synced or deleted). Before the bundle:
+#    the bundle's blobs table names hashes that must already be offsite the moment the bundle lands.
+blob_count=0
+local_blobs="$(ls -1 "$DATA/blobs" 2>/dev/null | LC_ALL=C sort || true)"
+if [ -n "$local_blobs" ]; then
+	blob_count="$(printf '%s\n' "$local_blobs" | wc -l | tr -d ' ')"
+	if ! timeout 3600 rclone copy "$DATA/blobs" "$(remote_path blobs)"; then
+		fail "blob upload to $(remote_path blobs) failed"
+	fi
+	if ! remote_blobs="$(timeout 60 rclone lsf "$(remote_path blobs)" | LC_ALL=C sort)"; then
+		fail "could not list $(remote_path blobs) to verify the blobs"
+	fi
+	missing="$(comm -23 <(printf '%s\n' "$local_blobs") <(printf '%s\n' "$remote_blobs") || true)"
+	if [ -n "$missing" ]; then
+		fail "blob verification failed, not in $(remote_path blobs): $(printf '%s' "$missing" | tr '\n' ' ')"
+	fi
+fi
+
+# 4. Upload the bundle to the encrypted remote. copyto, never sync: this script deletes an object only
+#    in the retention steps, and never a blob.
 if ! timeout 600 rclone copyto "$bundle" "$(remote_path "$name")"; then
 	fail "upload to $(remote_path "$name") failed"
 fi
 
-# 4. Read it back and compare: an upload that reported success is not a backup until the object is the
+# 5. Read it back and compare: an upload that reported success is not a backup until the object is the
 #    same bytes.
 if ! timeout 120 rclone copyto "$(remote_path "$name")" "$stage/readback.tar.gz"; then
 	fail "read-back of $(remote_path "$name") failed; the upload was not verified"
@@ -123,30 +149,43 @@ if [ "$local_sum" != "$remote_sum" ]; then
 	fail "read-back of $(remote_path "$name") does not match the bundle (sha256 $remote_sum, want $local_sum)"
 fi
 
-# 5. Retention: keep the newest $KEEP backups. Only objects named like ours are counted or deleted; the
-#    listing's failure is fatal, never a silent skip.
-removed=0
+# 6a. Remote retention: one complete copy offsite, so keep only the newest bundle object. Only objects
+#     named like ours are counted or deleted; the listing's failure is fatal, never a silent skip. This
+#     runs only after the new bundle verified above, so there is never a moment with nothing offsite.
+remote_removed=0
 if ! remote_listing="$(timeout 60 rclone lsf "$REMOTE")"; then
 	fail "could not list $REMOTE, so retention did not run"
 fi
-ours="$(printf '%s\n' "$remote_listing" | grep -E '^ink-[0-9]{4}-[0-9]{2}-[0-9]{2}\.tar\.gz$' | sort || true)"
-total=0
+ours="$(printf '%s\n' "$remote_listing" | grep -E '^ink-[0-9]{4}-[0-9]{2}-[0-9]{2}\.tar\.gz$' | grep -v -x -F "$name" | LC_ALL=C sort || true)"
 if [ -n "$ours" ]; then
-	total="$(printf '%s\n' "$ours" | wc -l | tr -d ' ')"
-fi
-excess=$((total - KEEP))
-if [ "$excess" -gt 0 ]; then
-	oldest="$(sed -n "1,${excess}p" <<<"$ours")"
 	while IFS= read -r old; do
 		[ -n "$old" ] || continue
 		timeout 60 rclone deletefile "$(remote_path "$old")" || fail "could not delete old backup $(remote_path "$old")"
-		removed=$((removed + 1))
+		remote_removed=$((remote_removed + 1))
+	done <<<"$ours"
+fi
+
+# 6b. Local retention: the newest $KEEP daily bundles stay on the potato. Only files named like ours are
+#     counted or deleted, so nightly.db, the heartbeat, the pre-* snapshots and foreign files are safe.
+local_removed=0
+local_listing="$(ls -1 "$LOCAL_DIR" | grep -E '^ink-[0-9]{4}-[0-9]{2}-[0-9]{2}\.tar\.gz$' | LC_ALL=C sort || true)"
+local_total=0
+if [ -n "$local_listing" ]; then
+	local_total="$(printf '%s\n' "$local_listing" | wc -l | tr -d ' ')"
+fi
+excess=$((local_total - KEEP))
+if [ "$excess" -gt 0 ]; then
+	oldest="$(sed -n "1,${excess}p" <<<"$local_listing")"
+	while IFS= read -r old; do
+		[ -n "$old" ] || continue
+		rm -f "$LOCAL_DIR/$old" || fail "could not delete old local backup $old"
+		local_removed=$((local_removed + 1))
 	done <<<"$oldest"
 fi
 
-# 6. The heartbeat: a timestamp on success only, written atomically for doctor and the tile.
-heartbeat="$DATA/backups/heartbeat"
+# 7. The heartbeat: a timestamp on success only, written atomically for doctor and the tile.
+heartbeat="$LOCAL_DIR/heartbeat"
 printf '%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >"$heartbeat.tmp"
 mv "$heartbeat.tmp" "$heartbeat"
 
-echo "backup ok: $name ($(du -h "$bundle" | cut -f1)), $notes note(s), $removed old backup(s) removed, remote $REMOTE"
+echo "backup ok: $name ($(du -h "$bundle" | cut -f1)), $notes note(s), $blob_count blob(s), $remote_removed old remote backup(s) removed, $local_removed old local backup(s) removed, remote $REMOTE"
