@@ -1918,5 +1918,7 @@ Settled 2026-12-24 with D98 (her answers: include the embedding index, through O
   start, `breakAt - OverlapChars`, moves forward to the first word boundary in the window, or to the cut
   when the window holds none because it is one unbroken token), and a whitespace run wider than the
   overlap is skipped whole, so no chunk is ever whitespace-only (`FuzzChunk` rejects blank chunks too).
-  The job drops stale paths first and then writes after every batch, so a provider failure part-way
-  through keeps (and never re-bills) the vectors the earlier batches returned.
+  The job drops stale paths first, packs pending chunks into batches by note (a note is only split when it
+  alone exceeds a batch), and after every batch writes every chunk it has a vector for — a note straddling
+  a batch boundary gets the chunks it has so far and is completed on a later pass — so a provider failure
+  part-way through keeps (and never re-bills) the vectors the earlier batches returned.
