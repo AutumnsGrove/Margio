@@ -87,13 +87,7 @@ test.describe('attachment embeds (S3c)', () => {
     const id = Math.random().toString(36).slice(2, 8);
     const image = `trail-${id}.png`;
     const voice = `voice-${id}.m4a`;
-    await seedAttachment(
-      request,
-      page,
-      `Journal/2024/attachments/${image}`,
-      'image/png',
-      TINY_PNG,
-    );
+    await seedAttachment(request, page, `Journal/2024/attachments/${image}`, 'image/png', TINY_PNG);
     await seedAttachment(
       request,
       page,

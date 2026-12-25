@@ -101,7 +101,8 @@ describe('live preview decorations', () => {
   it('renders an audio embed as its own widget, not a note card (S3c)', () => {
     const doc = '![[Recording 1.m4a]] ![[Slow software]]\n';
     const seen = decos(doc, cursorEnd(doc));
-    const audio = seen.find((s) => s.widget instanceof AudioEmbedWidget)?.widget as AudioEmbedWidget;
+    const audio = seen.find((s) => s.widget instanceof AudioEmbedWidget)
+      ?.widget as AudioEmbedWidget;
     expect(audio.target).toBe('Recording 1.m4a');
     expect(seen.some((s) => s.widget instanceof NoteEmbedWidget)).toBe(true);
   });

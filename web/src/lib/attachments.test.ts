@@ -52,7 +52,11 @@ describe('fillEmbed (S3c)', () => {
     expect(missing.dataset.loadState).toBe('missing');
     expect(missing.querySelector('.embed-missing')!.textContent).toBe('not available');
     const offline = placeholder(null, 'image');
-    fillEmbed(offline, 'trail.png', { path: 'Journal/trail.png', mediaType: 'image/png', url: null });
+    fillEmbed(offline, 'trail.png', {
+      path: 'Journal/trail.png',
+      mediaType: 'image/png',
+      url: null,
+    });
     expect(offline.querySelector('.embed-missing')!.textContent).toBe('not on this device');
   });
 });

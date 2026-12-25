@@ -762,12 +762,22 @@ land in. "Done when" is the gate — a slice is not done because the code exists
 ### S3c — Attachments pass
 
 - **Lands**: the AutumnsGarden attachments pass (`ink import --mode attachments`) under the size and type
-  rules (G15: 8 MiB, four image types; what is over the limit is reported, not silently dropped); the
-  attachments path layout; images shown inline in notes from the replica on demand.
+  rules (G15, settled D101: 64 MiB cap, four image types plus `audio/mp4`; what is over the limit is
+  reported by type, never silently dropped); the mirrored path layout; images and audio shown inline in
+  notes from the replica on demand.
 - **Done when**: the dry run lists files over the limit by type; the pass imports what fits, sample images
   render inline, a second run is a no-op; the vault's blob total is recorded.
 - **Gates**: the size/type plan and attachment path layout (what happens to over-limit files, G15) are hers
   before the real pass.
+- **Landed 2026-12-25** (D101): `sync.MaxBlobBytes` 64 MiB and `audio/mp4`; `ink import -mode attachments`
+  (dry run reads the live file index read-only; scans non-markdown with the notes skip rules, mirrored
+  vault paths, reports by type what would import, what is already identical, over the limit or
+  unsupported, collisions and invalid names; `-apply` stores bytes by hash and registers each path
+  through the log as device `import`, rerun a no-op); `store.LiveFilesReadOnly` and
+  `Engine.ApplyLocalBlob`; inline images and audio in Reading mode and the live-preview editor from the
+  replica on demand (replica blobs stored as `{type, bytes}` records because WebKit refuses Blobs in
+  IndexedDB); `make check`, Vitest and the `attachments` Playwright spec green on Chromium, WebKit and
+  the phone. The real pass on the box is gated on her go.
 
 ### R — Release `v1.0.0`
 

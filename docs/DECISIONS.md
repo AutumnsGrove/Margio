@@ -1945,6 +1945,16 @@ handful of `Journal/…` path links; 10 basenames repeat in different folders; t
   Files over the cap are still reported by type and never imported (none in the real vault at 64 MiB).
 - **Staging rule.** The real attachments pass runs over the box's `~/ink-import-stage` (Journal only),
   never over the whole `~/AutumnsGarden`: 262 unrelated non-md files outside Journal would be swept in.
+- **Inline from the replica.** Images and audio embeds fill in place in Reading mode and the live-preview
+  editor only when their note is open: the target resolves among the replica's live attachment rows with
+  the wikilink ranking, and `fetchBlob` reads the replica or fetches once into IndexedDB (never the HTTP
+  cache, D79). Replica blobs are stored as `{type, bytes}` records with legacy Blob values read back as
+  Blobs, because WebKit refuses to put a Blob into an object store; a failed replica write still returns
+  the bytes for display. Images honour `|width`; audio is a native control with `preload="none"` and an
+  accessible name; a missing target says "not available" and bytes not held say "not on this device".
+- **One write path.** `Engine.ApplyLocalBlob` behaves like a pushed `blob.put` (file row, version,
+  `sync_log` row) with device `import` and no device mutation record; a rerun at the same live path and
+  hash is a no-op.
 
 ## D102 — The nightly backup: 30 days on the potato, the latest bundle and the blobs in R2
 

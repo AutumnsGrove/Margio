@@ -1242,7 +1242,8 @@ export class InkSession {
     if (!att) return null;
     const mediaType = att.mediaType ?? '';
     const cached = this.attachmentUrls.get(att.hash);
-    if (cached) return { path: att.path, mediaType: cached.mediaType || mediaType, url: cached.url };
+    if (cached)
+      return { path: att.path, mediaType: cached.mediaType || mediaType, url: cached.url };
     let blob: Blob | null = null;
     try {
       blob = this.client
