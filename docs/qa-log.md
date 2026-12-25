@@ -701,3 +701,23 @@ Asked via the question tool after #45 and #46 merged:
   rerun was a free no-op.
 
 → D100; deployed `r265.45c07ff`, schema 3, 7,419 chunks embedded for $0.0130.
+
+## Round 29 — 2026-12-25 — the S3c gates and the nightly backup's shape
+
+Asked via the qna tool before the S3c attachments pass and the backup rework began: the handoff's four
+S3c gates, plus the backup question that came up once ~1.7 GB of attachments made 30 nights in R2 cost
+~54 GB.
+
+- **Image types:** "All four (PNG, JPEG, GIF, WebP)" — matching what sync already accepts for pastes.
+- **Path layout:** "Mirrored folder tree" — each image imported at the path it sits at beside its note,
+  so every existing link resolves untouched; over flat content-addressed names, which would rewrite
+  ~1,277 bare-name links inside the notes.
+- **Over 8 MiB:** "Raise the cap to fit them" — so the cap grows to 64 MiB (the largest file is a
+  47.1 MiB `.m4a` recording).
+- **Voice memos:** "Include m4a now" — audio joins the pass.
+- **Backup shape:** "Lean local + incremental R2" — 30 daily db+vault bundles on the potato beside the one
+  live `blobs/`, and R2 keeps only the latest bundle plus the blobs copied once by hash; chosen over
+  30 full bundles local + 1 full bundle in R2 after the potato's upstream measured ~17 Mbps (a full
+  bundle nightly would be ~14 min of uploading).
+
+→ D101 (the S3c calls), D102 (the backup shape).

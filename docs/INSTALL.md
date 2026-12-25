@@ -86,7 +86,7 @@ The container keeps everything under `/data`, which is the host's `~/ink/data`:
 | `vault/` | The vault directory: the `.md` files in their folders. **This is the truth** — deleting `ink.db` and running `ink reindex` rebuilds the index and heads from it (history is the only thing lost) |
 | `ink.db` (+ `-wal`, `-shm`) | SQLite (WAL, mode `0600`): the index (FTS5, links, tags) plus the version and sync history |
 | `blobs/` | Attachment bytes by content hash until S3c decides the vault layout (D63) |
-| `backups/` | `pre-update.db` (written by `ink snapshot`, the file the watcher restores on a failed update), `nightly.db` (the nightly backup's staging snapshot) and `heartbeat` (written by the nightly backup; doctor and the tile read it) |
+| `backups/` | `ink-YYYY-MM-DD.tar.gz` (the 30 rolling nightly bundles: `ink.db` + `vault/`, D102), `pre-update.db` (written by `ink snapshot`, the file the watcher restores on a failed update), `nightly.db` (the nightly backup's staging snapshot) and `heartbeat` (written by the nightly backup; doctor and the tile read it) |
 
 ```bash
 docker compose -f ~/ink/docker-compose.yml exec ink /ink doctor     # config, data dir, .env, db, heartbeat
@@ -115,13 +115,20 @@ live in that user's rclone config. The job:
 1. takes a fresh database snapshot through the running container:
    `docker compose exec -T ink /ink snapshot -data /data -out backups/nightly.db` (a separate file from the
    watcher's `pre-update.db` so the two never collide);
-2. builds one bundle `ink-YYYY-MM-DD.tar.gz` holding `ink.db` (the snapshot), `vault/` (every note, paths
-   verbatim) and `blobs/` (every attachment's bytes by hash), and checks that the archive opens and carries
-   all three;
-3. uploads with `rclone copyto` (never `sync`) through the crypt remote to the `ink-backups` bucket;
-4. reads the object back and compares SHA-256 with the local bundle;
-5. keeps the newest 30 `ink-*.tar.gz` objects on the remote and deletes the rest;
-6. writes `data/backups/heartbeat` (UTC timestamp) only on success.
+2. builds one bundle `ink-YYYY-MM-DD.tar.gz` holding `ink.db` (the snapshot) and `vault/` (every note,
+   paths verbatim) — no blobs (D102): build in a staging directory, check that the archive opens and carries
+   both halves, then move it into `data/backups/` atomically;
+3. copies the attachment bytes with `rclone copy` (never `sync`, never delete) to `blobs/` on the crypt
+   remote — content-addressed, so a hash uploads once and stays — and checks that the remote listing
+   contains every local blob name; this runs before the bundle so a bundle never lands naming a hash that
+   is not offsite yet;
+4. uploads the bundle with `rclone copyto` (never `sync`) through the crypt remote to the `ink-backups`
+   bucket;
+5. reads the bundle back and compares SHA-256 with the local copy;
+6. keeps only the newest `ink-*.tar.gz` bundle on the remote (deleting the older ones only after the new
+   one verified, so there is always one complete copy offsite) and the newest 30 bundles in
+   `data/backups/` on the potato;
+7. writes `data/backups/heartbeat` (UTC timestamp) only on success.
 
 The crypt layer means the bucket never sees plaintext notes. The R2 token and the crypt passphrase live in
 `~/.config/rclone/rclone.conf` on the potato (mode `0600`); the passphrase's **recovery copy is kept off the
@@ -162,7 +169,9 @@ sudo systemctl list-timers ink-backup.timer
 sudo systemctl start ink-backup.service                    # run one now
 journalctl -u ink-backup.service -n 12 --no-pager          # one "backup ok: …" line
 docker compose -f ~/ink/docker-compose.yml exec ink /ink doctor   # backup heartbeat ok
-rclone lsf r2inkcrypt:                                     # ink-YYYY-MM-DD.tar.gz objects
+rclone lsf r2inkcrypt:                                     # the latest ink-YYYY-MM-DD.tar.gz and blobs/
+rclone lsf r2inkcrypt:blobs | wc -l                       # every attachment by hash, copied once
+ls ~/ink/data/backups/ink-*.tar.gz | wc -l                 # the 30 rolling local bundles
 ```
 
 `GET /api/status` carries `backup_age` (e.g. `"2h ago"`, `"none yet"`, `"unknown"`), derived from the
@@ -172,20 +181,23 @@ heartbeat file; the Meridian tile shows it as its `backup` vital (the tile's sni
 
 ### Restoring
 
-The bundle holds `ink.db`, `vault/` and `blobs/` at its root, so a restore is: get the bundle, extract into
-an empty data directory, start the container, run `doctor`.
+The latest bundle holds `ink.db` and `vault/` at its root, and the attachment bytes sit beside it under
+`r2inkcrypt:blobs/` (content-addressed by hash, D102), so a restore is: get the latest bundle and the
+blobs, extract into an empty data directory, start the container, run `doctor`.
 
 ```bash
 cd ~/ink
-NEWEST=$(rclone lsf r2inkcrypt: | sort | tail -n 1)
+NEWEST=$(rclone lsf r2inkcrypt: | grep '^ink-[0-9]\{4\}-[0-9]\{2\}-[0-9]\{2\}\.tar\.gz$' | sort | tail -n 1)
 rclone copyto "r2inkcrypt:$NEWEST" /tmp/ink-restore.tar.gz
+rclone copy r2inkcrypt:blobs /tmp/ink-restore-blobs      # every attachment by hash, once
 
 # Rehearse into an empty directory first (the drill), or replace data/ for a real restore:
 sudo systemctl stop ink-backup.timer                       # keep a restore from racing a backup
 docker compose stop ink
 mv data "data.broken-$(date -u +%Y%m%dT%H%M%SZ)"
 mkdir -p data && chmod 750 data
-tar -xzf /tmp/ink-restore.tar.gz -C data                   # ink.db, vault/ and blobs/
+tar -xzf /tmp/ink-restore.tar.gz -C data                   # ink.db and vault/
+mkdir -p data/blobs && cp -a /tmp/ink-restore-blobs/. data/blobs/
 sudo chown -R 1000:1000 data
 docker compose start ink
 docker compose exec ink /ink doctor                        # db readable; backup heartbeat warns until the next run
@@ -193,7 +205,9 @@ sudo systemctl start ink-backup.timer
 ```
 
 The restored `ink.db` is a whole database: never copy a `-wal` or `-shm` beside it. The heartbeat is not in
-the bundle, so `doctor` warns `none yet` until the next nightly backup runs; that is not an error.
+the bundle, so `doctor` warns `none yet` until the next nightly backup runs; that is not an error. To roll
+back to an older day on a box whose disk survived, extract that day's `data/backups/ink-*.tar.gz` beside the
+existing `data/blobs/` instead (blobs are never deleted, so it already holds every hash any day names).
 
 **The G12 epoch check.** Clients keep a cursor (`head_seq`). A restore from a backup is the same database —
 the same `X-Ink-Epoch` — with a *lower* `head_seq` than a device that has synced since. When a device sees
@@ -209,6 +223,10 @@ empty directory, confirm the restored vault's file count and SHA-256 manifest ma
 `/api/sync/snapshot` — then start the restored server on a scratch port, push a newer note from a fictional
 device whose cursor is ahead of the restored head, and see the push accepted instead of the device being
 wiped. Record the date and the two numbers in `homelab/docs/ink.md`.
+
+The bundle shape changed 2026-12-25 (D102): the bundle is `ink.db` + `vault/` only and `blobs/` comes from
+`r2inkcrypt:blobs` beside it, so the next drill restores the two together. The record below predates that
+split and its bundle carried a (then empty) `blobs/` inside.
 
 **Last drilled: 2026-12-23**, on the potato, `r170.c50a4c3`, from `ink-2026-12-23.tar.gz` (8.0K): the
 `vault/` + `blobs/` SHA-256 manifest matched live (3 files, 3 `.md` notes); the restored server's

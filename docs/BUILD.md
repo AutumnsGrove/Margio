@@ -654,6 +654,10 @@ land in. "Done when" is the gate — a slice is not done because the code exists
   the tile shows its heartbeat; a restore with a client that has a newer cursor re-pushes the newer notes
   instead of losing them.
 - **Gates**: bucket/remote creation and the token are hers.
+- **Changed 2026-12-25** (D102, before the attachments pass): the bundle is `ink.db` + `vault/` only; 30
+  bundles roll in `data/backups/` on the potato; R2 keeps the latest bundle and the blob store copied once
+  by content hash (never synced or deleted), the blob listing checked and the bundle read back before the
+  older remote bundle is deleted.
 
 ### S3b — Import, and the cutover
 
