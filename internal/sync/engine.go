@@ -915,6 +915,36 @@ func (e *Engine) ApplyLocal(ctx context.Context, device, path string, content []
 // race an in-app write that is moving the file away in the same transaction.
 type LocalSource func() (content []byte, exists, apply bool, err error)
 
+// ApplyLocalBlob registers an attachment whose bytes are already in the blob store (S3c, D101): the
+// same files row, version and sync_log entry a pushed blob.put makes, attributed to device (import for
+// the attachments pass) with no device mutation record. A second call for the same live path and hash
+// is a no-op, so a rerun of the import writes nothing.
+func (e *Engine) ApplyLocalBlob(ctx context.Context, device, path, hash string, size int64, mediaType string) error {
+	return e.store.Update(ctx, func(tx Tx) error {
+		cur, err := tx.File(ctx, path)
+		if err != nil {
+			return err
+		}
+		if cur != nil && !cur.Deleted && cur.Kind == FileAttachment && cur.HeadHash == hash {
+			return nil
+		}
+		res, err := e.applyBlobPut(ctx, tx, device, e.stamp(), Op{
+			Kind: KindBlobPut, Path: path, Hash: hash, Size: size, MediaType: mediaType,
+		})
+		if err != nil {
+			return err
+		}
+		switch res.Result {
+		case ResultOK:
+			return nil
+		case ResultTooLarge:
+			return fmt.Errorf("%w: %s", ErrTooLarge, res.Reason)
+		default:
+			return wrapInvalid(res.Reason)
+		}
+	})
+}
+
 // ApplyLocalSource is ApplyLocal with the on-disk read taken inside the write lock (see LocalSource).
 func (e *Engine) ApplyLocalSource(ctx context.Context, device, path string, source LocalSource) error {
 	path = vault.Normalize(path)
