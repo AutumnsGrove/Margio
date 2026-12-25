@@ -19,7 +19,9 @@ type EmbedNote struct {
 	Content string
 }
 
-// EmbeddingRow is one stored chunk vector.
+// EmbeddingRow is one stored chunk vector. HeadHash is the note's head hash when the chunk was embedded;
+// it is empty for the rows of a note that is only partly embedded (a backfill that stopped part-way), so
+// those rows are kept for reuse but never match a live head in Related.
 type EmbeddingRow struct {
 	Path      string
 	Chunk     int
@@ -143,8 +145,6 @@ func validateEmbeddingRow(r EmbeddingRow) error {
 		return fmt.Errorf("%w: embedding path", sync.ErrInvalid)
 	case strings.TrimSpace(r.ChunkHash) == "":
 		return fmt.Errorf("%w: embedding chunk hash", sync.ErrInvalid)
-	case strings.TrimSpace(r.HeadHash) == "":
-		return fmt.Errorf("%w: embedding head hash", sync.ErrInvalid)
 	case strings.TrimSpace(r.Model) == "":
 		return fmt.Errorf("%w: embedding model", sync.ErrInvalid)
 	case r.Chunk < 0:
@@ -157,7 +157,8 @@ func validateEmbeddingRow(r EmbeddingRow) error {
 
 // ReplaceNoteEmbeddings writes the chunk rows of one or more notes in one serialized writer transaction,
 // replacing whatever rows those paths held before: a note that shrank loses its old chunks. A refused
-// row writes nothing at all.
+// row writes nothing at all. An empty HeadHash marks rows of an incomplete note: they are never treated
+// as the note's current embedding.
 func (s *Store) ReplaceNoteEmbeddings(ctx context.Context, rows []EmbeddingRow) error {
 	if len(rows) == 0 {
 		return nil

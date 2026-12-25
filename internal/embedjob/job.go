@@ -212,7 +212,6 @@ func run(ctx context.Context, st Store, emb Embedder, opts Options, batchSize in
 					Path:      plan.note.Path,
 					Chunk:     c.index,
 					ChunkHash: c.hash,
-					HeadHash:  plan.note.Hash,
 					Model:     model,
 					Dims:      v.Dims,
 					Vector:    v.Vector,
@@ -220,6 +219,14 @@ func run(ctx context.Context, st Store, emb Embedder, opts Options, batchSize in
 			}
 			if len(rows) == 0 {
 				continue
+			}
+			// Only a complete note is stamped with its live head, which is what makes Related read it as
+			// current. A partial write keeps its vectors for reuse but carries no head hash, so a
+			// half-embedded note is never related from a subset of its chunks.
+			if !missing {
+				for i := range rows {
+					rows[i].HeadHash = plan.note.Hash
+				}
 			}
 			if err := st.ReplaceNoteEmbeddings(ctx, rows); err != nil {
 				return fmt.Errorf("embedjob: write rows: %w", err)
