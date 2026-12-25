@@ -1914,3 +1914,9 @@ Settled 2026-12-24 with D98 (her answers: include the embedding index, through O
   and another model is a new decision here. This supersedes D13's and PLAN's "embeddings computed locally
   with the box's Ollama (`nomic-embed-text`)" line: the box runs no embedding model now, and S11's
   retrieval reads the vectors built here.
+- **Chunk edges and batching (review round)**: every chunk after the first starts at a word (the overlap
+  start, `breakAt - OverlapChars`, moves forward to the first word boundary in the window, or to the cut
+  when the window holds none because it is one unbroken token), and a whitespace run wider than the
+  overlap is skipped whole, so no chunk is ever whitespace-only (`FuzzChunk` rejects blank chunks too).
+  The job drops stale paths first and then writes after every batch, so a provider failure part-way
+  through keeps (and never re-bills) the vectors the earlier batches returned.
