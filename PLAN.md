@@ -17,7 +17,8 @@ all 2026-12-21**; **Phase 4 has landed**: **S8b (on the phone), 2026-12-22**; **
 2026-12-23** (live on `r170.c50a4c3`: nightly encrypted backup in `ink-backups`, heartbeat on the tile,
 restore drill passed); **S5 (links, backlinks, tags) landed 2026-12-24**; phone swipes and the kept capture
 draft landed 2026-12-24 (D94, D95); **S3b (import) landed 2026-12-24** — the real vault and cutover follow
-its gates (D97).
+its gates (D97). **The Mac mirror landed 2026-12-26** (D104): `cmd/inkagent` + `mac/InkySync`, a two-way
+notes mirror of `~/InkVault` with a menu bar, until the desktop app arrives.
 This file is the source of truth for **what** and **why**; if another doc disagrees, this one wins and the
 other doc is wrong. Settled calls are numbered in
 `docs/DECISIONS.md` (D1–D97), her own words are in `docs/qa-log.md`, and the build brief — invariants,
@@ -315,7 +316,7 @@ Why the phases are in this order:
 | S11 | 7 | AI: ask your notes (local embeddings, OpenRouter answers citing `[[notes]]`) — optional, open-ended | not started |
 | S12 | 7 | Ingest API: `POST /api/ingest` with per-service tokens; wire service docs (Sepia, pixelsort-go, Harbor, Glimmer, Outpost; order at scheduling; Harbor and Glimmer highlights land in `Literature/`, D29) | not started |
 | S12b | 7 | Capture door: its own Cloudflare Worker + queue, server poll, iOS Shortcut (D38, D40) | not started |
-| S13 | 7 | Desktop: a small sync agent mirroring a real folder, shared sync fixtures with the TS client (D36); a SwiftUI Mac app later | later |
+| S13 | 7 | Desktop: a small sync agent mirroring a real folder, shared sync fixtures with the TS client (D36); a SwiftUI Mac app later | **mirror agent started 2026-12-26** — `internal/agent` + `cmd/inkagent` and the `mac/InkySync` menu bar app (D104): two-way notes mirror of `~/InkVault`, conflicts keep both; shared TS fixtures and attachments mode still to do |
 | R0.1 | 5 | Release `v0.1.0`: the daily driver cutover | not started |
 | R | 6 | Release `v1.0.0` | not started |
 

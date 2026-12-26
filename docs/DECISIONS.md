@@ -1997,3 +1997,32 @@ flat, indented rows and its own-notes-only count.
   the capture sheet in that exact folder path.
 - **Root stays separate.** A real folder named `(top level)` is still its own row apart from the vault root,
   keyed by the real path as D96 settled.
+
+## D104 — The Mac mirror: a Go folder agent and a menu-bar wrapper until the desktop app
+
+Settled 2026-12-26 from her request (mirror ink into a real folder on the Mac so CameraSync's journal
+transcripts upload themselves, with a menu bar that says what is syncing) and Q&A round 32.
+
+- **Folder `~/InkVault`** (configurable through `~/.config/ink-agent/config.json` or `INK_FOLDER`). A fresh
+  mirror folder, not in place over `~/Obsidian/AutumnsGarden`; CameraSync's
+  `transcription.journal_base_dir` is pointed at `~/InkVault/Journal` so camera transcripts land in the
+  mirrored vault.
+- **Two-way, notes only.** Local `.md` creates, edits and deletes become normal sync ops through the
+  contract (`note.create`/`note.update`/`note.delete` with contiguous mutation ids, the D60 preflight and
+  snapshot resync); server changes pull down through `/api/sync/since`; hidden files/dirs and non-`.md`
+  files are skipped. Local renames are create + delete in v0. Attachments stay on the server for now.
+- **Conflicts keep both, never overwrite.** A 409 on create/update/delete fetches the server head, writes it
+  at the path, saves the local words beside it as `<name> (conflict YYYY-MM-DD HHMMSS).md` and queues that
+  copy as a new note; a deleted-on-server conflict keeps the local copy as a new note; a local delete
+  against a changed server keeps the server copy. The menu bar shows the count until dismissed.
+- **Agent `cmd/inkagent` over `internal/agent`** (Go, stdlib plus existing dependencies): state, outbox and
+  notices in `~/.config/ink-agent/state.json` (0600), live status in `status.json`, control commands in
+  `control`, one instance via `flock`, 1 s folder scan and 5 s server poll, backoff 2 s→60 s, atomic note
+  writes through `os.OpenRoot`; POSTs carry the server URL as `Origin` so they pass the CSRF guard behind
+  tailscale serve. This is the early form of the D36 agent; it is not yet held to the shared TS fixtures.
+- **Menu bar `InkySync`** (`mac/InkySync`, a thin AppKit `NSStatusItem` app built with `swiftc` and bundling
+  `inkagent`): icon plus short status text ("Uploading 3", "Downloading 2", "Synced", "1 conflict",
+  "Paused", "Retrying"); menu with Sync now, Open folder, Pause/Resume, Dismiss conflict notice, Start at
+  login and Quit. Installs to `~/Applications` and writes the `com.autumnsgrove.inkysync` LaunchAgent.
+- **No new dependency and no secret**: Swift/AppKit is the system toolchain; the tailnet URL relies on
+  `tailscale serve`'s identity header.

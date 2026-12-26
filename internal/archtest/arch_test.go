@@ -71,6 +71,7 @@ func TestImportRules(t *testing.T) {
 	cmdAllowed := map[string]string{
 		module + "/cmd/ink":        module + "/internal/cli",
 		module + "/cmd/covercheck": module + "/internal/covercheck",
+		module + "/cmd/inkagent":   module + "/internal/agent",
 	}
 	for _, p := range listPackages(t) {
 		if allowed, isCmd := cmdAllowed[p.ImportPath]; isCmd {
