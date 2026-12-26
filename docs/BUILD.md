@@ -836,4 +836,10 @@ land in. "Done when" is the gate — a slice is not done because the code exists
 - **Lands**: a small sync agent (D36) that owns a real local folder of `.md` files and syncs against the same
   API, passing the shared sync fixtures the TS client passes; a native SwiftUI app is the later target.
   Edits made in the folder while the agent was not running become normal changes on the next start.
-- **Gate**: agent language and menu-bar item are hers. Do not start before v1 ships.
+- **Landed 2026-12-26 (early mirror, D104)**: `internal/agent` + `cmd/inkagent` mirror `~/InkVault` in two
+  ways (notes only) over the sync API; `mac/InkySync` is a menu-bar wrapper (icon + status text, Sync now,
+  Open folder, Pause, Start at login, Quit) bundling the agent, installed to `~/Applications`. Conflicts
+  keep both sides as conflict copies. Still open: shared TS sync fixtures, attachments mirroring, and the
+  native SwiftUI app.
+- **Gate**: agent language and menu-bar item are hers (settled D104: Go + AppKit menu bar). Do not start
+  before v1 ships; the mirror is the temporary exception for CameraSync's transcripts.

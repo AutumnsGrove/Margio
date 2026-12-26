@@ -28,3 +28,6 @@ web/playwright-report/
 
 # untracked agent handoff (read once, then delete)
 /HANDOFF.md
+
+# mac app build output
+mac/build/

@@ -371,3 +371,29 @@ sudo rm -f /etc/systemd/system/ink-{update.path,update.service,update-signal.ser
 sudo systemctl daemon-reload
 cd ~/ink && docker compose down
 ```
+
+## The Mac mirror (until the desktop app)
+
+The temporary way to get ink notes onto the Mac as a real folder, so other tools (such as CameraSync's
+journal transcriptions) can write `.md` files into the vault and have them upload themselves. It is the
+early desktop sync agent (D104): a Go agent (`cmd/inkagent`) and a menu bar wrapper (`mac/InkySync`).
+
+```bash
+mac/InkySync/install.sh
+```
+
+- **Mirror folder:** `~/InkVault` (configurable in `~/.config/ink-agent/config.json`; the installer accepts
+  `INK_FOLDER` / `INK_SERVER` overrides). CameraSync's `transcription.journal_base_dir` points at
+  `~/InkVault/Journal`.
+- **What syncs:** notes only (`.md`), two ways — local creates/edits/deletes upload through the sync API,
+  server changes pull down. Hidden and non-`.md` files are skipped; attachments stay on the server for now.
+- **Conflicts:** nothing is overwritten silently. The server head lands at the path and the local words are
+  saved beside it as `<name> (conflict YYYY-MM-DD HHMMSS).md` and uploaded as a new note; the menu bar shows
+  a conflict count until dismissed.
+- **Menu bar:** `InkySync` shows the live status ("Uploading 3", "Downloading 2", "Synced", "1 conflict",
+  "Paused", "Retrying") and has Sync now, Open folder, Pause/Resume, Dismiss conflict notice, Start at login
+  and Quit. The installer copies the app to `~/Applications/InkySync.app` and writes the
+  `com.autumnsgrove.inkysync` LaunchAgent.
+- **Files:** config in `~/.config/ink-agent/config.json`, state/outbox in `state.json` (0600), live status in
+  `status.json`, control commands in `control`, agent log in `agent.log`. Run one pass by hand with
+  `inkagent -config ~/.config/ink-agent/config.json -once`.
