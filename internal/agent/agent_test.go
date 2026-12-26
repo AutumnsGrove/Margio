@@ -530,3 +530,203 @@ func TestTransportSurfacesAPIErrorCode(t *testing.T) {
 		t.Fatalf("isAPICode(gap) = false")
 	}
 }
+
+func TestRunOnceTakesTheAgentLock(t *testing.T) {
+	ink := newTestInk(t, "epoch-one")
+	folder := filepath.Join(t.TempDir(), "InkVault")
+	dir := t.TempDir()
+	lock, err := lockDir(dir)
+	if err != nil {
+		t.Fatalf("lock: %v", err)
+	}
+	if err := RunOnce(context.Background(), testConfig(ink.srv.URL, folder), dir, &bytes.Buffer{}); err == nil || !strings.Contains(err.Error(), "already running") {
+		t.Fatalf("RunOnce while locked = %v, want already running", err)
+	}
+	unlockDir(lock)
+	if err := RunOnce(context.Background(), testConfig(ink.srv.URL, folder), dir, &bytes.Buffer{}); err != nil {
+		t.Fatalf("RunOnce after unlock: %v", err)
+	}
+}
+
+func TestPullPreservesLocalEditAfterScan(t *testing.T) {
+	ink := newTestInk(t, "epoch-one")
+	ink.push(t, sync.Op{Kind: sync.KindCreate, Path: "note.md", Content: "one"})
+	folder := filepath.Join(t.TempDir(), "InkVault")
+	a, newErr := New(testConfig(ink.srv.URL, folder), t.TempDir())
+	if newErr != nil {
+		t.Fatalf("new agent: %v", newErr)
+	}
+	defer func() { _ = a.Close() }()
+	ctx := context.Background()
+	if _, err := a.Sync(ctx); err != nil {
+		t.Fatalf("first sync: %v", err)
+	}
+	snap, _ := ink.engine.Snapshot(ctx, "")
+	baseHash := snap.Files[0].HeadHash
+	ink.push(t, sync.Op{Kind: sync.KindUpdate, Path: "note.md", BaseHash: baseHash, Content: "server two"})
+	if err := a.scanLocal(); err != nil {
+		t.Fatalf("scan: %v", err)
+	}
+	// The edit lands after the scan and before the pull, as it would during a real sync pass.
+	writeFile(t, filepath.Join(folder, "note.md"), "local two")
+	var rep Report
+	if err := a.pull(ctx, &rep); err != nil {
+		t.Fatalf("pull: %v", err)
+	}
+	if got := readFile(t, filepath.Join(folder, "note.md")); got != "server two" {
+		t.Fatalf("note.md = %q, want server head", got)
+	}
+	copyPath := findConflictCopy(t, folder)
+	if got := readFile(t, filepath.Join(folder, copyPath)); got != "local two" {
+		t.Fatalf("conflict copy = %q, want local words", got)
+	}
+}
+
+func TestPullDeletePreservesLocalEditAfterScan(t *testing.T) {
+	ink := newTestInk(t, "epoch-one")
+	ink.push(t, sync.Op{Kind: sync.KindCreate, Path: "note.md", Content: "one"})
+	folder := filepath.Join(t.TempDir(), "InkVault")
+	a, newErr := New(testConfig(ink.srv.URL, folder), t.TempDir())
+	if newErr != nil {
+		t.Fatalf("new agent: %v", newErr)
+	}
+	defer func() { _ = a.Close() }()
+	ctx := context.Background()
+	if _, err := a.Sync(ctx); err != nil {
+		t.Fatalf("first sync: %v", err)
+	}
+	snap, _ := ink.engine.Snapshot(ctx, "")
+	baseHash := snap.Files[0].HeadHash
+	ink.push(t, sync.Op{Kind: sync.KindDelete, Path: "note.md", BaseHash: baseHash})
+	if err := a.scanLocal(); err != nil {
+		t.Fatalf("scan: %v", err)
+	}
+	writeFile(t, filepath.Join(folder, "note.md"), "local after scan")
+	var rep Report
+	if err := a.pull(ctx, &rep); err != nil {
+		t.Fatalf("pull: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(folder, "note.md")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("deleted note still on disk: %v", err)
+	}
+	copyPath := findConflictCopy(t, folder)
+	if got := readFile(t, filepath.Join(folder, copyPath)); got != "local after scan" {
+		t.Fatalf("conflict copy = %q, want local words", got)
+	}
+}
+
+func findConflictCopy(t *testing.T, folder string) string {
+	t.Helper()
+	var found string
+	_ = filepath.WalkDir(folder, func(p string, d os.DirEntry, err error) error {
+		if err == nil && !d.IsDir() && strings.Contains(d.Name(), "(conflict") {
+			rel, relErr := filepath.Rel(folder, p)
+			if relErr == nil {
+				found = filepath.ToSlash(rel)
+			}
+		}
+		return nil
+	})
+	if found == "" {
+		t.Fatalf("no conflict copy under %s", folder)
+	}
+	return found
+}
+
+func TestPendingDeleteRecreatedFileKeepsCopy(t *testing.T) {
+	ink := newTestInk(t, "epoch-one")
+	ink.push(t, sync.Op{Kind: sync.KindCreate, Path: "note.md", Content: "original"})
+	folder := filepath.Join(t.TempDir(), "InkVault")
+	a, newErr := New(testConfig(ink.srv.URL, folder), t.TempDir())
+	if newErr != nil {
+		t.Fatalf("new agent: %v", newErr)
+	}
+	defer func() { _ = a.Close() }()
+	ctx := context.Background()
+	if _, err := a.Sync(ctx); err != nil {
+		t.Fatalf("first sync: %v", err)
+	}
+	// Delete locally, then let the push fail so the delete op keeps its assigned mutation id.
+	if removeErr := os.Remove(filepath.Join(folder, "note.md")); removeErr != nil {
+		t.Fatalf("remove: %v", removeErr)
+	}
+	if err := a.scanLocal(); err != nil {
+		t.Fatalf("scan delete: %v", err)
+	}
+	a.transport = NewTransport(ink.srv.URL, &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		if req.Method == http.MethodPost && req.URL.Path == "/api/sync/push" {
+			return nil, errors.New("push down")
+		}
+		return http.DefaultTransport.RoundTrip(req)
+	})})
+	if _, err := a.Sync(ctx); err == nil {
+		t.Fatalf("expected failing push to fail the sync")
+	}
+	if len(a.state.Outbox) != 1 || a.state.Outbox[0].MutationID == 0 {
+		t.Fatalf("expected one assigned delete op, got %+v", a.state.Outbox)
+	}
+	// The file comes back before the retry.
+	writeFile(t, filepath.Join(folder, "note.md"), "recreated words")
+	a.transport = NewTransport(ink.srv.URL, nil)
+	if _, err := a.Sync(ctx); err != nil {
+		t.Fatalf("retry sync: %v", err)
+	}
+	if _, ok := ink.content(t, "note.md"); ok {
+		t.Fatalf("delete did not settle on the server")
+	}
+	copyPath := findConflictCopy(t, folder)
+	if got := readFile(t, filepath.Join(folder, copyPath)); got != "recreated words" {
+		t.Fatalf("conflict copy = %q", got)
+	}
+	if got, ok := ink.content(t, copyPath); !ok || got != "recreated words" {
+		t.Fatalf("conflict copy on server = %q, %v", got, ok)
+	}
+}
+
+func TestResyncKeepsEditedNoteAbsentFromNewSnapshot(t *testing.T) {
+	first := newTestInk(t, "epoch-one")
+	first.push(t, sync.Op{Kind: sync.KindCreate, Path: "old.md", Content: "old"})
+	folder := filepath.Join(t.TempDir(), "InkVault")
+	a, newErr := New(testConfig(first.srv.URL, folder), t.TempDir())
+	if newErr != nil {
+		t.Fatalf("new agent: %v", newErr)
+	}
+	defer func() { _ = a.Close() }()
+	ctx := context.Background()
+	if _, err := a.Sync(ctx); err != nil {
+		t.Fatalf("first sync: %v", err)
+	}
+	// Edit locally after the last sync, without running a scan/push.
+	writeFile(t, filepath.Join(folder, "old.md"), "local edit since sync")
+	// A rebuilt server with a new epoch and a head at or above our cursor, whose snapshot lacks old.md.
+	second := newTestInk(t, "epoch-two")
+	second.push(t,
+		sync.Op{Kind: sync.KindCreate, Path: "one.md", Content: "1"},
+		sync.Op{Kind: sync.KindCreate, Path: "two.md", Content: "2"},
+	)
+	a.transport = NewTransport(second.srv.URL, nil)
+	rep, err := a.Sync(ctx)
+	if err != nil {
+		t.Fatalf("resync: %v", err)
+	}
+	if !rep.Resynced {
+		t.Fatalf("resynced = false, want true")
+	}
+	if got := readFile(t, filepath.Join(folder, "one.md")); got != "1" {
+		t.Fatalf("one.md = %q", got)
+	}
+	if _, statErr := os.Stat(filepath.Join(folder, "old.md")); !errors.Is(statErr, os.ErrNotExist) {
+		t.Fatalf("old.md should be gone from disk: %v", statErr)
+	}
+	copyPath := findConflictCopy(t, folder)
+	if got := readFile(t, filepath.Join(folder, copyPath)); got != "local edit since sync" {
+		t.Fatalf("conflict copy = %q", got)
+	}
+	if got, ok := second.content(t, copyPath); !ok || got != "local edit since sync" {
+		t.Fatalf("conflict copy on server = %q, %v", got, ok)
+	}
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }

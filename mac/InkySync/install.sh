@@ -38,13 +38,21 @@ else
   echo "kept existing $config"
 fi
 
-# One pass before the menu bar starts so the folder is populated and any existing local notes upload.
-"$app/Contents/MacOS/inkagent" -config "$config" -once
-
+# Stop a running instance first: the one-shot pass takes the agent's single-instance lock.
 if pgrep -x InkySync >/dev/null 2>&1; then
   osascript -e 'tell application "InkySync" to quit' >/dev/null 2>&1 || true
-  sleep 1
+  for _ in 1 2 3 4 5 6; do
+    pgrep -x InkySync >/dev/null 2>&1 || break
+    sleep 0.5
+  done
 fi
+if pgrep -x inkagent >/dev/null 2>&1; then
+  pkill -x inkagent 2>/dev/null || true
+  sleep 0.5
+fi
+
+# One pass before the menu bar starts so the folder is populated and any existing local notes upload.
+"$app/Contents/MacOS/inkagent" -config "$config" -once
 
 # Start at login: write the LaunchAgent (the menu bar's Start at login checkbox toggles this file).
 launch_agents="$HOME/Library/LaunchAgents"

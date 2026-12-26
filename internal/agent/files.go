@@ -87,7 +87,24 @@ func (a *Agent) scanLocal() error {
 		if idx := a.pendingIndexForPath(p); idx >= 0 {
 			op := a.state.Outbox[idx]
 			if op.MutationID != 0 {
-				continue // already assigned: let the push finish before queueing more
+				// Already assigned: let the push finish before queueing more. If a delete is in flight
+				// and the file reappeared, keep the new words as a conflict copy now; the delete will
+				// still settle on the server and this copy uploads as a new note.
+				if op.Kind == sync.KindDelete {
+					content, err := a.contentFor(p, &lf)
+					if err != nil {
+						return err
+					}
+					if err := a.createConflictCopy(p, content, "File was recreated while a delete was pending: kept your copy"); err != nil {
+						return err
+					}
+					if err := a.removeLocal(p); err != nil {
+						return err
+					}
+					a.touch()
+					changed = true
+				}
+				continue
 			}
 			switch op.Kind {
 			case sync.KindDelete:
@@ -142,6 +159,12 @@ func (a *Agent) scanLocal() error {
 
 	for _, p := range sortedKeys(a.state.Files) {
 		if _, ok := present[p]; ok {
+			continue
+		}
+		// A conflict copy written during this scan is on disk but was not in the walk's snapshot.
+		if _, exists, err := a.readNote(p); err != nil {
+			return err
+		} else if exists {
 			continue
 		}
 		fsState := a.state.Files[p]
@@ -387,12 +410,29 @@ func (a *Agent) handleConflict(ctx context.Context, idx int, res sync.Result, re
 		serverContent = c
 	}
 	if op.Kind == sync.KindDelete {
+		existing, exists, err := a.readNote(op.Path)
+		if err != nil {
+			return err
+		}
 		if res.HeadDeleted {
+			if exists {
+				// The file reappeared after the delete was queued: keep those words as a new note.
+				if err := a.createConflictCopy(op.Path, existing, "File was recreated while a delete was pending: kept your copy"); err != nil {
+					return err
+				}
+				rep.Conflicts++
+			}
 			delete(a.state.Files, op.Path)
 			if err := a.removeLocal(op.Path); err != nil {
 				return err
 			}
 		} else {
+			if exists && sync.Hash(existing) != sync.Hash(serverContent) {
+				if err := a.createConflictCopy(op.Path, existing, "Deleted locally but changed here: kept your copy"); err != nil {
+					return err
+				}
+				rep.Conflicts++
+			}
 			if err := a.writeNote(op.Path, serverContent); err != nil {
 				return err
 			}
@@ -499,15 +539,54 @@ func (a *Agent) applyNoteBody(path, head, body string) error {
 		return nil
 	}
 	h := sync.Hash(body)
-	if fsState, ok := a.state.Files[p]; ok && fsState.LocalHash == h {
-		a.state.Files[p] = FileState{HeadHash: head, LocalHash: h}
-		a.touch()
-		return nil
+	fsState, tracked := a.state.Files[p]
+	existing, exists, err := a.readNote(p)
+	if err != nil {
+		return err
+	}
+	if exists {
+		diskHash := sync.Hash(existing)
+		if diskHash == h {
+			a.state.Files[p] = FileState{HeadHash: head, LocalHash: diskHash}
+			a.touch()
+			return nil
+		}
+		// The file changed on disk after this pass scanned it (or is untracked): its words are not in
+		// the outbox yet, so keep them beside the server body instead of overwriting them.
+		if !tracked || fsState.LocalHash != diskHash {
+			if err := a.createConflictCopy(p, existing, "Local edit raced with a server change: kept your copy"); err != nil {
+				return err
+			}
+		}
 	}
 	if err := a.writeNote(p, body); err != nil {
 		return err
 	}
 	a.state.Files[p] = FileState{HeadHash: head, LocalHash: h}
+	a.touch()
+	return nil
+}
+
+// applyServerDelete removes a locally mirrored note after the server deleted or moved it. If the bytes on
+// disk differ from the last tracked local hash (an edit made after the scan), they are kept as a conflict
+// copy first so no word is lost.
+func (a *Agent) applyServerDelete(p, message string) error {
+	existing, exists, err := a.readNote(p)
+	if err != nil {
+		return err
+	}
+	if exists {
+		fsState, tracked := a.state.Files[p]
+		if !tracked || fsState.LocalHash != sync.Hash(existing) {
+			if err := a.createConflictCopy(p, existing, message); err != nil {
+				return err
+			}
+		}
+	}
+	if err := a.removeLocal(p); err != nil {
+		return err
+	}
+	delete(a.state.Files, p)
 	a.touch()
 	return nil
 }
@@ -521,21 +600,17 @@ func (a *Agent) applyLogEntry(e sync.LogEntry, bodies map[string]string, busy ma
 		if busy[e.Path] {
 			return nil
 		}
-		if err := a.removeLocal(e.Path); err != nil {
+		if err := a.applyServerDelete(e.Path, "Remote delete raced with a local edit: kept your copy"); err != nil {
 			return err
 		}
-		delete(a.state.Files, e.Path)
-		a.touch()
 	case sync.LogMove:
 		from := e.FromPath
 		if from == "" || !strings.HasSuffix(from, ".md") || busy[from] {
 			return nil
 		}
-		if err := a.removeLocal(from); err != nil {
+		if err := a.applyServerDelete(from, "Remote move raced with a local edit: kept your copy"); err != nil {
 			return err
 		}
-		delete(a.state.Files, from)
-		a.touch()
 		if busy[e.Path] {
 			return nil
 		}
@@ -865,6 +940,19 @@ func (a *Agent) resync(ctx context.Context, rep *Report) error {
 				delete(a.state.Files, p)
 			}
 		} else {
+			existing, exists, readErr := a.readNote(p)
+			if readErr != nil {
+				return readErr
+			}
+			if exists {
+				fsState := a.state.Files[p]
+				if fsState.LocalHash != sync.Hash(existing) {
+					if err := a.createConflictCopy(p, existing, "Server removed this note during resync: kept your copy"); err != nil {
+						return err
+					}
+					rep.Conflicts++
+				}
+			}
 			if err := a.removeLocal(p); err != nil {
 				return err
 			}

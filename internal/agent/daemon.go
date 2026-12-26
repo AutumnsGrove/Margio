@@ -52,8 +52,23 @@ func lockDir(dir string) (*os.File, error) {
 	return f, nil
 }
 
-// RunOnce performs one sync pass (scan, push, pull) and writes the final status file.
+func unlockDir(f *os.File) {
+	// #nosec G115 -- a unix file descriptor always fits in int.
+	_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
+	_ = f.Close()
+}
+
+// RunOnce performs one sync pass (scan, push, pull) and writes the final status file. It takes the same
+// single-instance lock as the daemon, so it cannot run beside a live agent.
 func RunOnce(ctx context.Context, cfg Config, dir string, out io.Writer) error {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return fmt.Errorf("create config dir: %w", err)
+	}
+	lock, err := lockDir(dir)
+	if err != nil {
+		return err
+	}
+	defer unlockDir(lock)
 	a, err := New(cfg, dir)
 	if err != nil {
 		return err
@@ -81,11 +96,7 @@ func RunDaemon(ctx context.Context, cfg Config, dir string, out io.Writer) error
 	if err != nil {
 		return err
 	}
-	defer func() {
-		// #nosec G115 -- a unix file descriptor always fits in int.
-		_ = syscall.Flock(int(lock.Fd()), syscall.LOCK_UN)
-		_ = lock.Close()
-	}()
+	defer unlockDir(lock)
 
 	a, err := New(cfg, dir)
 	if err != nil {
